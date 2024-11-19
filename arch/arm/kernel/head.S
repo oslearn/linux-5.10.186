@@ -174,6 +174,12 @@ ENDPROC(stext)
  *  r0, r3, r5-r7 corrupted
  *  r4 = physical page table address
  */
+/* 设置初始页面表。我们只设置运行内核所需的最基本的内容，这通常意味着映射内核代码。
+r8 = 物理偏移，r9 = cpuid，r10 = 处理器信息
+返回：
+r0、r3、r5-r7 可能被破坏
+r4 = 物理页表地址
+ */
 __create_page_tables:
 	pgtbl	r4, r8				@ page table address
 

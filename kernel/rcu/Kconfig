@@ -35,6 +35,7 @@ config TINY_RCU
 	  designed for UP systems from which real-time response
 	  is not required.  This option greatly reduces the
 	  memory footprint of RCU.
+	  #该选项选择了为不需要实时响应的单处理器(UP)系统设计的RCU实现。此选项大大减少了RCU的内存占用。
 
 config RCU_EXPERT
 	bool "Make expert-level adjustments to RCU configuration"

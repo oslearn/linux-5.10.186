@@ -131,6 +131,7 @@ EXPORT_SYMBOL(system_state);
  * Boot command-line arguments
  */
 #define MAX_INIT_ARGS CONFIG_INIT_ENV_ARG_LIMIT
+/* 环境变量最大个数 */
 #define MAX_INIT_ENVS CONFIG_INIT_ENV_ARG_LIMIT
 
 extern void time_init(void);
@@ -138,12 +139,14 @@ extern void time_init(void);
 void (*__initdata late_time_init)(void);
 
 /* Untouched command line saved by arch-specific code. */
+/* 有个疑问就是这里命令行参数字符串是哪来的 */
 char __initdata boot_command_line[COMMAND_LINE_SIZE];
 /* Untouched saved command line (eg. for /proc) */
 char *saved_command_line;
 /* Command line for parameter parsing */
 static char *static_command_line;
 /* Untouched extra command line */
+/* 额外的命令行参数，仅在定义了 CONFIG_BOOT_CONFIG 的时候会有特殊用途 */
 static char *extra_command_line;
 /* Extra init arguments */
 static char *extra_init_args;
@@ -187,7 +190,9 @@ static int __init set_reset_devices(char *str)
 
 __setup("reset_devices", set_reset_devices);
 
+/* 系统支持的初始化参数 */
 static const char *argv_init[MAX_INIT_ARGS+2] = { "init", NULL, };
+/* 系统支持的环境变量 */
 const char *envp_init[MAX_INIT_ENVS+2] = { "HOME=/", "TERM=linux", NULL, };
 static const char *panic_later, *panic_param;
 
@@ -196,24 +201,32 @@ extern const struct obs_kernel_param __setup_start[], __setup_end[];
 static bool __init obsolete_checksetup(char *line)
 {
 	const struct obs_kernel_param *p;
+	/* 是否发现了早期参数 */
 	bool had_early_param = false;
 
 	p = __setup_start;
 	do {
 		int n = strlen(p->str);
+		/* 对参数名进行对比 */
 		if (parameqn(line, p->str, n)) {
 			if (p->early) {
+			/* 如果为early参数，则 */
 				/* Already done in parse_early_param?
 				 * (Needs exact match on param part).
 				 * Keep iterating, as we can have early
 				 * params and __setups of same names 8( */
+				/* 已经在 parse_early_param 中完成了吗？
+				（需要对参数部分进行精确匹配）。
+				继续迭代，因为可能会有相同名称的早期参数和 __setups。 */
 				if (line[n] == '\0' || line[n] == '=')
 					had_early_param = true;
 			} else if (!p->setup_func) {
+				/* early=0，且setup_func=NULL */
 				pr_warn("Parameter %s is obsolete, ignored\n",
 					p->str);
 				return true;
 			} else if (p->setup_func(line + n))
+			/* early=0 执行setup_func，且返回为1，直接返回true */
 				return true;
 		}
 		p++;
@@ -244,6 +257,8 @@ static int __init quiet_kernel(char *str)
 early_param("debug", debug_kernel);
 early_param("quiet", quiet_kernel);
 
+
+/* 可通过命令行参数设置对应的 控制台打印等级 */
 static int __init loglevel(char *str)
 {
 	int newlevel;
@@ -489,6 +504,7 @@ early_param("bootconfig", warn_bootconfig);
 #endif
 
 /* Change NUL term back to "=", to make "param" the whole string. */
+/* 将 NUL 终止符改回 "="，使得 "param" 成为整个字符串。 */
 static void __init repair_env_string(char *param, char *val)
 {
 	if (val) {
@@ -532,15 +548,19 @@ static int __init set_init_arg(char *param, char *val,
 static int __init unknown_bootoption(char *param, char *val,
 				     const char *unused, void *arg)
 {
+	/* 计算参数名长度 */
 	size_t len = strlen(param);
 
+	/* 将命令行参数修改为 param=val的形式 */
 	repair_env_string(param, val);
 
 	/* Handle obsolete-style parameters */
+	/* 处理废弃风格的参数， 如果返回为true，则说明是early param，直接返回 */
 	if (obsolete_checksetup(param))
 		return 0;
 
 	/* Unused module parameter. */
+	/* 检查参数中是否包含. 如果包含则说明是未使用的模块参数 */
 	if (strnchr(param, len, '.'))
 		return 0;
 
@@ -548,26 +568,32 @@ static int __init unknown_bootoption(char *param, char *val,
 		return 0;
 
 	if (val) {
+		/* val不为空，则遍历环境变量 */
 		/* Environment option */
 		unsigned int i;
 		for (i = 0; envp_init[i]; i++) {
 			if (i == MAX_INIT_ENVS) {
+				//后续流程中触发panic
 				panic_later = "env";
 				panic_param = param;
 			}
+			/* 判断是否传入的是环境变量 */
 			if (!strncmp(param, envp_init[i], len+1))
 				break;
 		}
 		envp_init[i] = param;
 	} else {
+		/* 如果val为空，说明是命令行选项 */
 		/* Command line option */
 		unsigned int i;
 		for (i = 0; argv_init[i]; i++) {
 			if (i == MAX_INIT_ARGS) {
+				//后续流程中会触发panic
 				panic_later = "init";
 				panic_param = param;
 			}
 		}
+		/* 设置命令行选项为当前参数 */
 		argv_init[i] = param;
 	}
 	return 0;
@@ -679,6 +705,7 @@ noinline void __ref rest_init(void)
 	struct task_struct *tsk;
 	int pid;
 
+	/* 开启调度 */
 	rcu_scheduler_starting();
 	/*
 	 * We need to spawn init first so that it obtains pid 1, however
@@ -743,6 +770,7 @@ static int __init do_early_param(char *param, char *val,
 
 void __init parse_early_options(char *cmdline)
 {
+	/* 解析lvele为0的early参数 */
 	parse_args("early options", cmdline, NULL, 0, 0, 0, NULL,
 		   do_early_param);
 }
@@ -757,7 +785,9 @@ void __init parse_early_param(void)
 		return;
 
 	/* All fall through to do_early_param. */
+	/* 将启动命令行进行拷贝，然后进行分析 */
 	strlcpy(tmp_cmdline, boot_command_line, COMMAND_LINE_SIZE);
+	/* 对启动命令行参数进行解析 */
 	parse_early_options(tmp_cmdline);
 	done = 1;
 }
@@ -846,6 +876,11 @@ void __init __weak arch_call_rest_init(void)
 	rest_init();
 }
 
+/**
+ * @brief 内核真正的入口点
+ * 
+ * @return asmlinkage 
+ */
 asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 {
 	char *command_line;
@@ -864,10 +899,12 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	 * Interrupts are still disabled. Do necessary setups, then
 	 * enable them.
 	 */
+	/* 启动核初始化 */
 	boot_cpu_init();
 	page_address_init();
 	pr_notice("%s", linux_banner);
 	early_security_init();
+	/* 对不同体系架构进行初始化操作 这里command_line将指向boot_command_line */
 	setup_arch(&command_line);
 	setup_boot_config(command_line);
 	setup_command_line(command_line);
@@ -882,6 +919,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	pr_notice("Kernel command line: %s\n", saved_command_line);
 	/* parameters may set static keys */
 	jump_label_init();
+	/* 对早期命令参数进行解析 */
 	parse_early_param();
 	after_dashes = parse_args("Booting kernel",
 				  static_command_line, __start___param,
@@ -946,6 +984,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	/* init some links before init_ISA_irqs() */
 	early_irq_init();
 	init_IRQ();
+	/* 初始化内核时钟系统 */
 	tick_init();
 	rcu_init_nohz();
 	init_timers();
@@ -962,6 +1001,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	 * - random_init() to initialize the RNG from from early entropy sources
 	 */
 	random_init(command_line);
+	/* 栈保护 */
 	boot_init_stack_canary();
 
 	perf_event_init();
@@ -1032,6 +1072,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	key_init();
 	security_init();
 	dbg_late_init();
+	/*  */
 	vfs_caches_init();
 	pagecache_init();
 	signals_init();
@@ -1068,14 +1109,22 @@ static void __init do_ctors(void)
 #endif
 }
 
+
+
+
+
+
+/* initcall 黑名单 相关 */
 #ifdef CONFIG_KALLSYMS
 struct blacklist_entry {
 	struct list_head next;
 	char *buf;
 };
 
+/* 定义黑名单链表头 */
 static __initdata_or_module LIST_HEAD(blacklisted_initcalls);
 
+/* 增加黑名单 */
 static int __init initcall_blacklist(char *str)
 {
 	char *str_entry;
@@ -1104,6 +1153,7 @@ static int __init initcall_blacklist(char *str)
 	return 1;
 }
 
+/* 黑名单检查 */
 static bool __init_or_module initcall_blacklisted(initcall_t fn)
 {
 	struct blacklist_entry *entry;
@@ -1144,6 +1194,11 @@ static bool __init_or_module initcall_blacklisted(initcall_t fn)
 }
 #endif
 __setup("initcall_blacklist=", initcall_blacklist);
+
+
+
+
+/*  */
 
 static __init_or_module void
 trace_initcall_start_cb(void *data, initcall_t fn)
@@ -1198,16 +1253,21 @@ static inline void do_trace_initcall_finish(initcall_t fn, int ret)
 }
 #endif /* !TRACEPOINTS_ENABLED */
 
+/**
+ * fn：待调用的initcall函数
+*/
 int __init_or_module do_one_initcall(initcall_t fn)
 {
 	int count = preempt_count();
 	char msgbuf[64];
 	int ret;
 
+	/* 参数检查 */
 	if (initcall_blacklisted(fn))
 		return -EPERM;
 
 	do_trace_initcall_start(fn);
+	/* 调用initcall 函数 */
 	ret = fn();
 	do_trace_initcall_finish(fn, ret);
 
@@ -1239,6 +1299,8 @@ extern initcall_entry_t __initcall6_start[];
 extern initcall_entry_t __initcall7_start[];
 extern initcall_entry_t __initcall_end[];
 
+
+/* 这里符号的定义来源于include/asm-generic/vmlinux.lds.h这个文件 */
 static initcall_entry_t *initcall_levels[] __initdata = {
 	__initcall0_start,
 	__initcall1_start,
@@ -1269,10 +1331,16 @@ static int __init ignore_unknown_bootoption(char *param, char *val,
 	return 0;
 }
 
+/**
+ * level：当前需要处理的initcall level
+ * command_line：命令行的拷贝
+*/
 static void __init do_initcall_level(int level, char *command_line)
 {
 	initcall_entry_t *fn;
 
+	/* 对命令行参数进行解析 */
+	/* 从这里也可以看出，这里命令行参数也是分了level的，只有在响应的levle下，才会解析执行 */
 	parse_args(initcall_level_names[level],
 		   command_line, __start___param,
 		   __stop___param - __start___param,
@@ -1280,6 +1348,7 @@ static void __init do_initcall_level(int level, char *command_line)
 		   NULL, ignore_unknown_bootoption);
 
 	trace_initcall_level(initcall_level_names[level]);
+	/* 遍历该level下的所有成员 */
 	for (fn = initcall_levels[level]; fn < initcall_levels[level+1]; fn++)
 		do_one_initcall(initcall_from_entry(fn));
 }
@@ -1294,6 +1363,7 @@ static void __init do_initcalls(void)
 	if (!command_line)
 		panic("%s: Failed to allocate %zu bytes\n", __func__, len);
 
+	//依次获得每个levellevel对应的成员数量
 	for (level = 0; level < ARRAY_SIZE(initcall_levels) - 1; level++) {
 		/* Parser modifies command_line, restore it each time */
 		strcpy(command_line, saved_command_line);
@@ -1317,9 +1387,11 @@ static void __init do_basic_setup(void)
 	init_irq_proc();
 	do_ctors();
 	usermodehelper_enable();
+	/* 执行各模块初始化相关的操作 */
 	do_initcalls();
 }
 
+/* early initcall */
 static void __init do_pre_smp_initcalls(void)
 {
 	initcall_entry_t *fn;
@@ -1404,10 +1476,17 @@ void __weak free_initmem(void)
 	free_initmem_default(POISON_FREE_INITMEM);
 }
 
+/**
+ * @brief init进程入口函数
+ * 
+ * @param[] unused 
+ * @return int 
+ */
 static int __ref kernel_init(void *unused)
 {
 	int ret;
 
+	/* 内核初始化相关 */
 	kernel_init_freeable();
 	/* need to finish all async __init code before freeing the memory */
 	async_synchronize_full();
@@ -1486,6 +1565,11 @@ void __init console_on_rootfs(void)
 	fput(file);
 }
 
+/**
+ * @brief 初始化相关函数
+ * 
+ * @return noinline 
+ */
 static noinline void __init kernel_init_freeable(void)
 {
 	/*
@@ -1521,18 +1605,22 @@ static noinline void __init kernel_init_freeable(void)
 	/* Initialize page ext after all struct pages are initialized. */
 	page_ext_init();
 
+	/* 执行初始化操作 */
 	do_basic_setup();
 
 	kunit_run_all_tests();
 
+	/* 在rootfs中创建/dev/console */
 	console_on_rootfs();
 
 	/*
 	 * check if there is an early userspace init.  If yes, let it do all
 	 * the work
 	 */
+	/* 检查是否存在早期用户空间初始化。 如果是，让它完成所有工作 */
 	if (init_eaccess(ramdisk_execute_command) != 0) {
 		ramdisk_execute_command = NULL;
+		/* 这里面会加载访问根文件系统的驱动 */
 		prepare_namespace();
 	}
 

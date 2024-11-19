@@ -139,6 +139,7 @@ static void mb86s70_gpio_set(struct gpio_chip *gc, unsigned gpio, int value)
 	spin_unlock_irqrestore(&gchip->lock, flags);
 }
 
+/*  */
 static int mb86s70_gpio_to_irq(struct gpio_chip *gc, unsigned int offset)
 {
 	int irq, index;

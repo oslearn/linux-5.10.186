@@ -18,6 +18,7 @@
  */
 
 #ifndef __ARCH_IRQ_STAT
+/* 每个cpu定义的软中断pending状态 */
 DECLARE_PER_CPU_ALIGNED(irq_cpustat_t, irq_stat);	/* defined in asm/hardirq.h */
 #define __IRQ_STAT(cpu, member)	(per_cpu(irq_stat.member, cpu))
 #endif

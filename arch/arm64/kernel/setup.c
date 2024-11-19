@@ -54,6 +54,7 @@
 static int num_standard_resources;
 static struct resource *standard_resources;
 
+/* 指令fdt存放的实际物理地址 */
 phys_addr_t __fdt_pointer __initdata;
 
 /*
@@ -79,6 +80,9 @@ static struct resource mem_res[] = {
 
 /*
  * The recorded values of x0 .. x3 upon kernel entry.
+ */
+/* 用于保存bootloader传递到内核的x0-x3四个寄存器的值
+x0:fdt位置
  */
 u64 __cacheline_aligned boot_args[4];
 
@@ -168,15 +172,19 @@ static void __init smp_build_mpidr_hash(void)
 		pr_warn("Large number of MPIDR hash buckets detected\n");
 }
 
+/* 读取DTB文件 */
 static void __init setup_machine_fdt(phys_addr_t dt_phys)
 {
 	int size;
+	/* 建立PTE entry映射才能访问物理内存  获得fdt的虚拟地址 */
 	void *dt_virt = fixmap_remap_fdt(dt_phys, &size, PAGE_KERNEL);
 	const char *name;
 
 	if (dt_virt)
+	/* 对该内存进行保留 */
 		memblock_reserve(dt_phys, size);
 
+	/* early_init_dt_scan 扫描DTB中的节点，主要是/root, /chosen, memory */
 	if (!dt_virt || !early_init_dt_scan(dt_virt)) {
 		pr_crit("\n"
 			"Error: invalid device tree blob at physical address %pa (virtual address 0x%p)\n"
@@ -189,6 +197,7 @@ static void __init setup_machine_fdt(phys_addr_t dt_phys)
 	}
 
 	/* Early fixups are done, map the FDT as read-only now */
+	/* 对fdt的内存空间进行映射，也即在memblock中添加 */
 	fixmap_remap_fdt(dt_phys, &size, PAGE_KERNEL_RO);
 
 	name = of_flat_dt_get_machine_name();
@@ -288,6 +297,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	init_mm.end_data   = (unsigned long) _edata;
 	init_mm.brk	   = (unsigned long) _end;
 
+	/* 指向启动命令行 */
 	*cmdline_p = boot_command_line;
 
 	/*
@@ -297,9 +307,11 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	 */
 	arm64_use_ng_mappings = kaslr_requires_kpti();
 
+	/* 建立固定映射的一个框架，内部内容没有填充 */
 	early_fixmap_init();
 	early_ioremap_init();
 
+	/* 对设备树进行解析 */
 	setup_machine_fdt(__fdt_pointer);
 
 	/*
@@ -307,6 +319,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	 * cpufeature code and early parameters.
 	 */
 	jump_label_init();
+	/* 对命令行中的early 参数进行解析并调用回调函数 */
 	parse_early_param();
 
 	/*

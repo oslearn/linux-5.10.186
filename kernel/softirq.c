@@ -52,7 +52,7 @@ DEFINE_PER_CPU_ALIGNED(irq_cpustat_t, irq_stat);
 EXPORT_PER_CPU_SYMBOL(irq_stat);
 #endif
 
-/* 软中断数组 */
+/* 软中断数组，每个软中断类型都对应向量表中的一个条目，该条目包含了软中断的处理函数和其他相关信息 */
 static struct softirq_action softirq_vec[NR_SOFTIRQS] __cacheline_aligned_in_smp;
 
 DEFINE_PER_CPU(struct task_struct *, ksoftirqd);
@@ -82,6 +82,8 @@ static void wakeup_softirqd(void)
  * right now. Let ksoftirqd handle this at its own rate, to get fairness,
  * unless we're doing some of the synchronous softirqs.
  */
+/* 如果 ksoftirqd 被调度，我们现在不想处理待处理的软中断。让 ksoftirqd 按照自己的速率来处理，
+以确保公平，除非我们正在处理某些同步软中断。 */
 #define SOFTIRQ_NOW_MASK ((1 << HI_SOFTIRQ) | (1 << TASKLET_SOFTIRQ))
 static bool ksoftirqd_running(unsigned long pending)
 {
@@ -128,6 +130,7 @@ void __local_bh_disable_ip(unsigned long ip, unsigned int cnt)
 	 * We must manually increment preempt_count here and manually
 	 * call the trace_preempt_off later.
 	 */
+	/* 增加软中断标识位 */
 	__preempt_count_add(cnt);
 	/*
 	 * Were softirqs turned off above:
@@ -172,6 +175,7 @@ EXPORT_SYMBOL(_local_bh_enable);
 
 void __local_bh_enable_ip(unsigned long ip, unsigned int cnt)
 {
+	/* 确保函数不在中断上下文中调用 */
 	WARN_ON_ONCE(in_irq());
 	lockdep_assert_irqs_enabled();
 #ifdef CONFIG_TRACE_IRQFLAGS
@@ -180,22 +184,27 @@ void __local_bh_enable_ip(unsigned long ip, unsigned int cnt)
 	/*
 	 * Are softirqs going to be turned on now:
 	 */
+	/* 检查软中断是否被禁用，若是，则调用 lockdep_softirqs_on(ip); 记录软中断开启的状态。 */
 	if (softirq_count() == SOFTIRQ_DISABLE_OFFSET)
 		lockdep_softirqs_on(ip);
 	/*
 	 * Keep preemption disabled until we are done with
 	 * softirq processing:
 	 */
+	/* 在完成软中断处理之前，请保持抢占功能禁用。 */
 	preempt_count_sub(cnt - 1);
 
+	/* 如果当前不在中断上下文且有待处理的软中断，那么调用 do_softirq(); 执行这些软中断。 */
 	if (unlikely(!in_interrupt() && local_softirq_pending())) {
 		/*
 		 * Run softirq if any pending. And do it in its own stack
 		 * as we may be calling this deep in a task call stack already.
 		 */
+		/* 如果有待处理的软中断，则运行它。并在自己的栈中执行，因为我们可能已经在任务调用栈的较深层中调用这一过程。 */
 		do_softirq();
 	}
 
+	/* 减少抢占计数以恢复状态 */
 	preempt_count_dec();
 #ifdef CONFIG_TRACE_IRQFLAGS
 	local_irq_enable();
@@ -216,6 +225,13 @@ EXPORT_SYMBOL(__local_bh_enable_ip);
  * The two things to balance is latency against fairness -
  * we want to handle softirqs as soon as possible, but they
  * should not be able to lock up the box.
+ */
+/* 
+我们最多重启软中断处理 MAX_SOFTIRQ_RESTART 次，但如果 need_resched() 被设置或超过 2 毫秒，
+则中断循环。MAX_SOFTIRQ_TIME 在大多数情况下提供了一个良好的上限，但在某些情况下，例如 stop_machine()，
+时间片可能停止增加，因此我们还需要 MAX_SOFTIRQ_RESTART 的限制，以确保我们最终能从这个方法返回。
+
+这些限制是通过实验确定的。两个需要平衡的方面是延迟与公平性 — 我们希望尽快处理软中断，但它们不应能锁定系统。
  */
 #define MAX_SOFTIRQ_TIME  msecs_to_jiffies(2)
 #define MAX_SOFTIRQ_RESTART 10
@@ -253,10 +269,14 @@ static inline bool lockdep_softirq_start(void) { return false; }
 static inline void lockdep_softirq_end(bool in_hardirq) { }
 #endif
 
+
+/* 软中断处理函数 */
 asmlinkage __visible void __softirq_entry __do_softirq(void)
 {
+	/* 软中断处理时间上限 */
 	unsigned long end = jiffies + MAX_SOFTIRQ_TIME;
 	unsigned long old_flags = current->flags;
+	/* 软中断处理次数上限 */
 	int max_restart = MAX_SOFTIRQ_RESTART;
 	struct softirq_action *h;
 	bool in_hardirq;
@@ -268,17 +288,21 @@ asmlinkage __visible void __softirq_entry __do_softirq(void)
 	 * softirq. A softirq handled, such as network RX, might set PF_MEMALLOC
 	 * again if the socket is related to swapping.
 	 */
+	/* 屏蔽 PF_MEMALLOC，因为当前任务上下文是为软中断借用的。如果与交换相关的套接字正在处理
+	的软中断（例如网络接收）可能会再次设置 PF_MEMALLOC。 */
 	current->flags &= ~PF_MEMALLOC;
 
 	/* 读取__softirq_pending字段，判断是否有处理请求 */
 	pending = local_softirq_pending();
 	account_irq_enter_time(current);
 
+	/* 设置软中断标识，也即关闭中断下半部锁 */
 	__local_bh_disable_ip(_RET_IP_, SOFTIRQ_OFFSET);
 	in_hardirq = lockdep_softirq_start();
 
 restart:
 	/* Reset the pending bitmask before enabling irqs */
+	/* 开中断前先清空软中断pending位 */
 	set_softirq_pending(0);
 
 	/* 软中断处理时会打开本地中断，也即在中断下半部处理时会将中断打开，因此可以继续响应其他中断 */
@@ -294,14 +318,18 @@ restart:
 		h += softirq_bit - 1;
 
 		vec_nr = h - softirq_vec;
+		/* 获取当前的抢占标识状态 */
 		prev_count = preempt_count();
 
+		/* 统计当前cpu上该软中断的处理次数 */
 		kstat_incr_softirqs_this_cpu(vec_nr);
 
+		/* 无关 */
 		trace_softirq_entry(vec_nr);
 		/* 执行软中断处理函数 */
 		h->action(h);
 		trace_softirq_exit(vec_nr);
+		/* 如果软中断处理过程中，抢占锁的次数发生了变化，则告警，并恢复 */
 		if (unlikely(prev_count != preempt_count())) {
 			pr_err("huh, entered softirq %u %s %p with preempt_count %08x, exited with %08x?\n",
 			       vec_nr, softirq_to_name[vec_nr], h->action,
@@ -312,6 +340,7 @@ restart:
 		pending >>= softirq_bit;
 	}
 
+	/* 如果是在线程中处理软中断 */
 	if (__this_cpu_read(ksoftirqd) == current)
 		rcu_softirq_qs();
 	local_irq_disable();
@@ -325,13 +354,14 @@ restart:
 		    --max_restart)
 			goto restart;
 
-		/* 唤醒内核线程 */
+		/* 唤醒内核线程，也即当存在待处理软中断，且执行条件不满足，则唤醒线程来处理 */
 		wakeup_softirqd();
 	}
 
+	/* trace相关 */
 	lockdep_softirq_end(in_hardirq);
 	account_irq_exit_time(current);
-	/* 打开下半部 */
+	/* 打开下半部，也即去除软中断标识 */
 	__local_bh_enable(SOFTIRQ_OFFSET);
 	WARN_ON_ONCE(in_interrupt());
 	current_restore_flags(old_flags, PF_MEMALLOC);
@@ -468,6 +498,7 @@ void irq_exit(void)
 /*
  * This function must run with irqs disabled!
  */
+/* 在关中断场景下触发软中断 */
 inline void raise_softirq_irqoff(unsigned int nr)
 {
 	__raise_softirq_irqoff(nr);
@@ -481,10 +512,15 @@ inline void raise_softirq_irqoff(unsigned int nr)
 	 * Otherwise we wake up ksoftirqd to make sure we
 	 * schedule the softirq soon.
 	 */
+	/* 如果我们处于中断或软中断中，那么就结束了（这也捕获了禁用软中断的代码）。
+	实际上，在我们从中断或软中断返回时，将会运行软中断。
+
+		否则，我们会唤醒 ksoftirqd，以确保我们尽快调度软中断。 */
 	if (!in_interrupt())
 		wakeup_softirqd();
 }
 
+/* 触发软中断 */
 void raise_softirq(unsigned int nr)
 {
 	unsigned long flags;
@@ -498,9 +534,11 @@ void __raise_softirq_irqoff(unsigned int nr)
 {
 	lockdep_assert_irqs_disabled();
 	trace_softirq_raise(nr);
+	/* 设置当前核 nr对应软中断的pending标识 */
 	or_softirq_pending(1UL << nr);
 }
 
+/* 软中断注册接口函数 */
 void open_softirq(int nr, void (*action)(struct softirq_action *))
 {
 	softirq_vec[nr].action = action;

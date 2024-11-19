@@ -9,8 +9,11 @@
 #ifdef CONFIG_SHADOW_CALL_STACK
 	scs_sp	.req	x18
 
+	/* 获取当前任务对应的影子栈到scs_sp */
 	.macro scs_load_current
+	/* 读取当前任务 */
 	get_current_task scs_sp
+	/* 获取当前任务对应的影子栈到scs_sp */
 	ldr	scs_sp, [scs_sp, #TSK_TI_SCS_SP]
 	.endm
 

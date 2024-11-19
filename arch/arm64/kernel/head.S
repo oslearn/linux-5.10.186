@@ -128,11 +128,18 @@ x19/x20	__primary_switch()							调用者保存的临时寄存器
 x24		__primary_switch() .. relocate_kernel()		当前的 RELR 位移
  */
 SYM_CODE_START(primary_entry)
+	/* 保存bootloader传入的四个参数 x0:dts位置  到boot_args */
 	bl	preserve_boot_args
 	bl	el2_setup			// Drop to EL1, w0=cpu_boot_mode
+	/* 在Linux内核启动代码中，ADRP指令用于获取内核在内存中的起始页地址。
+	由于内核启动时MMU还未打开，此时获取的是物理地址 */
+	/* 也即kernel image在内存中的物理地址 */
 	adrp	x23, __PHYS_OFFSET
+	/* 也即这里进行计算内核在2M对齐要求下的偏移 */
 	and	x23, x23, MIN_KIMG_ALIGN - 1	// KASLR offset, defaults to 0
+	/* 保存前面el2_setup获得的w0中的启动模式 */
 	bl	set_cpu_boot_mode_flag
+	/* 创建页表 */
 	bl	__create_page_tables
 	/*
 	 * The following calls CPU setup code, see arch/arm64/mm/proc.S for
@@ -141,15 +148,18 @@ SYM_CODE_START(primary_entry)
 	 * the TCR will have been set.
 	 */
 	bl	__cpu_setup			// initialise processor
+	/* 由于前面已经准备好页表，因此这里面很快就会打开MMU了 */
 	b	__primary_switch
 SYM_CODE_END(primary_entry)
 
 /*
  * Preserve the arguments passed by the bootloader in x0 .. x3
  */
+/* 保存bootloader传递过来的四个参数 x0~x3 到boot_args */
 SYM_CODE_START_LOCAL(preserve_boot_args)
 	mov	x21, x0				// x21=FDT 将dtb的地址暂存在x21寄存器中，释放出x0以便后续做临时变量使用 fdt：设备树相关
 
+	/* 本质上是通过adrp将符号地址变成运行时地址，这里也即获取到的是符号的物理地址 */
 	adr_l	x0, boot_args			// record the contents of x0保存了boot_args变量的地址
 	stp	x21, x1, [x0]			// x0 .. x3 at kernel entry  保存x0和x1的值到boot_args[0]和boot_args[1]
 	stp	x2, x3, [x0, #16]   //保存x2和x3的值到boot_args[2]和boot_args[3]
@@ -158,6 +168,7 @@ SYM_CODE_START_LOCAL(preserve_boot_args)
 						// MMU off
 
 	mov	x1, #0x20			// 4 x 8 bytes
+	/* 也即这里对boot_args开始的32字节，4 int 失效dcache */
 	b	__inval_dcache_area		// tail call
 SYM_CODE_END(preserve_boot_args)
 
@@ -263,6 +274,22 @@ SYM_CODE_END(preserve_boot_args)
  * Preserves:	vstart, flags
  * Corrupts:	tbl, rtbl, vend, istart, iend, tmp, count, sv
  */
+/* 
+为指定的虚拟地址范围映射内存。每一层页表都支持多个条目。如果某一层需要n个条目，则假定下一层页表由n页组成。
+    tbl:	页表的位置
+    rtbl:	用于第一级页表条目的地址（通常为 tbl + PAGE_SIZE）
+    vstart:	范围开始的虚拟地址
+    vend:	范围结束的虚拟地址 - 我们映射 [vstart, vend - 1]
+    flags:	用于映射最后一级条目的标志
+    phys:	对应于 vstart 的物理地址 - 物理内存是连续的
+    pgds:	pgd 条目的数量
+
+临时变量：istart, iend, tmp, count, sv - 这些需要使用不同的寄存器
+保留：vstart, flags
+破坏：tbl, rtbl, vend, istart, iend, tmp, count, sv
+
+ */
+
 	.macro map_memory, tbl, rtbl, vstart, vend, flags, phys, pgds, istart, iend, tmp, count, sv
 	sub \vend, \vend, #1
 	add \rtbl, \tbl, #PAGE_SIZE
@@ -298,6 +325,11 @@ SYM_CODE_END(preserve_boot_args)
  *   - first few MB of the kernel linear mapping to jump to once the MMU has
  *     been enabled
  */
+/* 
+设置初始页面。我们只设置运行内核所需的最基本的内容。以下sections是必需的：
+- 进行一致性映射以启用MMU（低地址，TTBR0）
+- 内核线性映射的前几MB，以便在启用MMU后跳转到该地址
+ */
 SYM_FUNC_START_LOCAL(__create_page_tables)
 	mov	x28, lr
 
@@ -307,9 +339,13 @@ SYM_FUNC_START_LOCAL(__create_page_tables)
 	 * the kernel image, and thus are clean to the PoC per the boot
 	 * protocol.
 	 */
+	/* 使初始化页表失效，以避免潜在的脏缓存行被驱逐。其他页表作为内核映像的一部分在
+	只读数据段中分配，因此根据启动协议，它们对处理器来说是干净的 */
 	adrp	x0, init_pg_dir
 	adrp	x1, init_pg_end
+	/* x1 初始页表的空间大小 */
 	sub	x1, x1, x0
+	/* 清空dcache */
 	bl	__inval_dcache_area
 
 	/*
@@ -318,6 +354,7 @@ SYM_FUNC_START_LOCAL(__create_page_tables)
 	adrp	x0, init_pg_dir
 	adrp	x1, init_pg_end
 	sub	x1, x1, x0
+	/* 对页表空间进行清空 */
 1:	stp	xzr, xzr, [x0], #16
 	stp	xzr, xzr, [x0], #16
 	stp	xzr, xzr, [x0], #16
@@ -325,12 +362,15 @@ SYM_FUNC_START_LOCAL(__create_page_tables)
 	subs	x1, x1, #64
 	b.ne	1b
 
+	/* 设置pte的标识(PTE_ATTRINDX(MT_NORMAL) | SWAPPER_PTE_FLAGS) */
 	mov	x7, SWAPPER_MM_MMUFLAGS
 
 	/*
 	 * Create the identity mapping.
 	 */
+	/* 创建线性映射 */
 	adrp	x0, idmap_pg_dir
+	/* 读取一比一映射区域的起始基地址 */
 	adrp	x3, __idmap_text_start		// __pa(__idmap_text_start)
 
 #ifdef CONFIG_ARM64_VA_BITS_52
@@ -339,8 +379,10 @@ SYM_FUNC_START_LOCAL(__create_page_tables)
 	mov	x5, #52
 	cbnz	x6, 1f
 #endif
+	/* 获取虚拟地址的位数 */
 	mov	x5, #VA_BITS_MIN
 1:
+	/* 保存虚拟地址的位数到vabits_actual变量 */
 	adr_l	x6, vabits_actual
 	str	x5, [x6]
 	dmb	sy
@@ -358,18 +400,32 @@ SYM_FUNC_START_LOCAL(__create_page_tables)
 	 * this number conveniently equals the number of leading zeroes in
 	 * the physical address of __idmap_text_end.
 	 */
+/* 如果系统内存位于物理地址空间中的较高位置，则 VA_BITS 可能太小，
+无法创建覆盖系统 RAM 的 ID 映射。在这种情况下，请为 ID 映射使用扩展的虚拟范围，
+并在需要时配置额外的转换级别。
+
+计算 TCR_EL1.T0SZ 的最大允许值，以便可以映射整个 ID 映射区域。
+由于 T0SZ == (64 - #bits used)，因此这个数值恰好等于 __idmap_text_end 
+的物理地址中前导零的数量。 */
 	adrp	x5, __idmap_text_end
+	/* clz：计算最高位1前0的个数 */
 	clz	x5, x5
+	/* TCR_T0SZ(VA_BITS_MIN)：计算没有使用的地址位数，64-48 */
 	cmp	x5, TCR_T0SZ(VA_BITS_MIN) // default T0SZ small enough?
+	/* 大于等于，则跳转到1f 大于，说明存放的物理内存小于48bit位宽？ */
 	b.ge	1f			// .. then skip VA range extension
 
+	/* 小于：也即__idmap_text_end的实际的物理地址位于虚拟地址空间中的空洞或者内核地址区间 */
 	adr_l	x6, idmap_t0sz
 	str	x5, [x6]
 	dmb	sy
 	dc	ivac, x6		// Invalidate potentially stale cache line
 
+	/* 能运行到这里，说明实际的物理地址是超过了VA_BITS对应的地址空间大小的，因此还需要增加一个level */
 #if (VA_BITS < 48)
+/* 64位下：39+12-3 = 48 */
 #define EXTRA_SHIFT	(PGDIR_SHIFT + PAGE_SHIFT - 3)
+/* 也即附加的表项的索引位宽度计算 */
 #define EXTRA_PTRS	(1 << (PHYS_MASK_SHIFT - EXTRA_SHIFT))
 
 	/*
@@ -379,6 +435,9 @@ SYM_FUNC_START_LOCAL(__create_page_tables)
 	 * utilised, and that lowering T0SZ will always result in an additional
 	 * translation level to be configured.
 	 */
+	/* 如果 VA_BITS 小于 48，我们必须配置一个额外的表级别。首先，我们需要验证我们的假设，
+	即当前 VA_BITS 的值是选择的，使得所有转换级别都得到了充分利用，并且降低 T0SZ 总是会
+	导致需要配置一个额外的转换级别。 */
 #if VA_BITS != EXTRA_SHIFT
 #error "Mismatch between VA_BITS and page size/number of translation levels"
 #endif
@@ -390,14 +449,24 @@ SYM_FUNC_START_LOCAL(__create_page_tables)
 	 * If VA_BITS == 48, we don't have to configure an additional
 	 * translation level, but the top-level table has more entries.
 	 */
+	/* 如果 VA_BITS 等于 48，我们不需要配置额外的转换级别，但顶级表会有更多的条目。 */
 	mov	x4, #1 << (PHYS_MASK_SHIFT - PGDIR_SHIFT)
 	str_l	x4, idmap_ptrs_per_pgd, x5
 #endif
 1:
+	/* 获取用于pdg表项索引的bit位数 */
 	ldr_l	x4, idmap_ptrs_per_pgd
+	/* __idmap_text_start的地址 x3给到x5 */
 	mov	x5, x3				// __pa(__idmap_text_start)
 	adr_l	x6, __idmap_text_end		// __pa(__idmap_text_end)
 
+/* 
+x0=idmap_pg_dir
+x3=x5:__idmap_text_start
+x4=idmap_ptrs_per_pgd
+x6:__idmap_text_end
+
+ */
 	map_memory x0, x1, x3, x6, x7, x3, x4, x10, x11, x12, x13, x14
 
 	/*
@@ -446,12 +515,14 @@ SYM_FUNC_START_LOCAL(__primary_switched)
 	adrp	x4, init_thread_union
 	add	sp, x4, #THREAD_SIZE
 	adr_l	x5, init_task
+	/* 保存线程信息到sp_el0 */
 	msr	sp_el0, x5			// Save thread_info
 
 #ifdef CONFIG_ARM64_PTR_AUTH
 	__ptrauth_keys_init_cpu	x5, x6, x7, x8
 #endif
 
+	/* 设置EL1的异常向量表 */
 	adr_l	x8, vectors			// load VBAR_EL1 with virtual
 	msr	vbar_el1, x8			// vector table address
 	isb
@@ -465,8 +536,10 @@ SYM_FUNC_START_LOCAL(__primary_switched)
 
 	str_l	x21, __fdt_pointer, x5		// Save FDT pointer
 
+	/* 读取该符号对应的值 */
 	ldr_l	x4, kimage_vaddr		// Save the offset between
 	sub	x4, x4, x0			// the kernel virtual and
+	/* 将x4的内容保存到kimage_voffset+x5的地址处 */
 	str_l	x4, kimage_voffset, x5		// physical mappings
 
 	// Clear BSS
@@ -519,20 +592,27 @@ EXPORT_SYMBOL(kimage_vaddr)
  * booted in EL1 or EL2 respectively.
  */
 SYM_FUNC_START(el2_setup)
+	/* 将SP选择器（Stack Pointer Selector）设置为1，表示使用SP_EL1作为栈指针 */
 	msr	SPsel, #1			// We want to use SP_EL{1,2}
+	/* 读取当前异常级别寄存器的值到x0寄存器 */
 	mrs	x0, CurrentEL
 	cmp	x0, #CurrentEL_EL2
+	/* 如果x0等于EL2的异常级别，跳转到标签1处执行 */
 	b.eq	1f
+	/* 解sctlr_el1的值为 SCTLR_EL1_RES1 | ENDIAN_SET_EL1 */
 	mov_q	x0, (SCTLR_EL1_RES1 | ENDIAN_SET_EL1)
 	msr	sctlr_el1, x0
+	/* 设置w0的值为BOOT_CPU_MODE_EL1，表示从el1启动的 */
 	mov	w0, #BOOT_CPU_MODE_EL1		// This cpu booted in EL1
 	isb
 	ret
 
 1:	mov_q	x0, (SCTLR_EL2_RES1 | ENDIAN_SET_EL2)
+	/* 设置sctlr_el2 的值 */
 	msr	sctlr_el2, x0
 
 #ifdef CONFIG_ARM64_VHE
+	/* 也即 支持虚拟化主机扩展 功能 */
 	/*
 	 * Check for VHE being present. For the rest of the EL2 setup,
 	 * x2 being non-zero indicates that we do have VHE, and that the
@@ -546,9 +626,11 @@ SYM_FUNC_START(el2_setup)
 
 	/* Hyp configuration. */
 	mov_q	x0, HCR_HOST_NVHE_FLAGS
+	/* 寄存器的值为0，则跳转到指定位置 */
 	cbz	x2, set_hcr
 	mov_q	x0, HCR_HOST_VHE_FLAGS
 set_hcr:
+	/* 设置hcr_el2寄存器 */
 	msr	hcr_el2, x0
 	isb
 
@@ -562,6 +644,11 @@ set_hcr:
 	 * to transparently mess with the EL0 bits via CNTKCTL_EL1 access in
 	 * EL2.
 	 */
+	/* 允许非安全EL1和EL0访问物理定时器和计数器。对于VHE（虚拟化主机扩展），这不是必需的，
+	因为主机内核运行在EL2级别，而EL0的访问是在启动过程的后续阶段配置的。注意，
+	当HCR_EL2.E2H == 1时，CNTHCTL_EL2的位布局与CNTHCTL_EL1相同，并且CNTHCTL_EL1的访问
+	指令被重新定义为访问CNTHCTL_EL2。这允许设计为在EL1级别运行的内核通过在EL2级别使用
+	CNTHCTL_EL1访问来透明地操作EL0的位。 */
 	cbnz	x2, 1f
 	mrs	x0, cnthctl_el2
 	orr	x0, x0, #3			// Enable EL1 physical timers
@@ -638,6 +725,7 @@ set_hcr:
 
 	cbz	x2, install_el2_stub
 
+	/* cpu在EL2级别下启动的 */
 	mov	w0, #BOOT_CPU_MODE_EL2		// This CPU booted in EL2
 	isb
 	ret
@@ -685,11 +773,14 @@ SYM_FUNC_END(el2_setup)
  * Sets the __boot_cpu_mode flag depending on the CPU boot mode passed
  * in w0. See arch/arm64/include/asm/virt.h for more info.
  */
+/* 保存启动模式 */
 SYM_FUNC_START_LOCAL(set_cpu_boot_mode_flag)
+	/* 获取地址 */
 	adr_l	x1, __boot_cpu_mode
 	cmp	w0, #BOOT_CPU_MODE_EL2
 	b.ne	1f
 	add	x1, x1, #4
+	/* 保存启动模式 */
 1:	str	w0, [x1]			// This CPU has booted in EL1
 	dmb	sy
 	dc	ivac, x1			// Invalidate potentially stale cache line
@@ -710,6 +801,7 @@ SYM_FUNC_END(set_cpu_boot_mode_flag)
  * This is not in .bss, because we set it sufficiently early that the boot-time
  * zeroing of .bss would clobber it.
  */
+/* 启动阶段保存启动模式 */
 SYM_DATA_START(__boot_cpu_mode)
 	.long	BOOT_CPU_MODE_EL2
 	.long	BOOT_CPU_MODE_EL1

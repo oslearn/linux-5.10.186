@@ -28,10 +28,12 @@
 	msr	daifset, #0xf
 	.endm
 
+	/* 将daif设置为1，也即关闭所有的中断 */
 	.macro disable_daif
 	msr	daifset, #0xf
 	.endm
 
+	/* 也即使能所有的中断 */
 	.macro enable_daif
 	msr	daifclr, #0xf
 	.endm
@@ -41,6 +43,8 @@
 	.endm
 
 	/* IRQ is the lowest priority flag, unconditionally unmask the rest. */
+	/* IRQ是最低优先级标志，无条件地取消屏蔽其余的 */
+	/* 也即仅关中断，开其他的 */
 	.macro enable_da_f
 	msr	daifclr, #(8 | 4 | 1)
 	.endm
@@ -49,7 +53,9 @@
  * Save/restore interrupts.
  */
 	.macro	save_and_disable_irq, flags
+	/* 读取daif寄存器到flags */
 	mrs	\flags, daif
+	/* 设置为1，也即关irq */
 	msr	daifset, #2
 	.endm
 
@@ -58,12 +64,18 @@
 	.endm
 
 	.macro	enable_dbg
+	/* 这里设置d位为0，也即使能dbg */
 	msr	daifclr, #8
 	.endm
 
+/* 清除单步调试标识 */
+	/* flag：task的flag tmp：临时寄存器 */
 	.macro	disable_step_tsk, flgs, tmp
+	/* 测试flag的指定为是否为0，为0则跳转 */
 	tbz	\flgs, #TIF_SINGLESTEP, 9990f
+	/* 单步调试，读取寄存器 */
 	mrs	\tmp, mdscr_el1
+	/* 清楚该单步调试标识 */
 	bic	\tmp, \tmp, #DBG_MDSCR_SS
 	msr	mdscr_el1, \tmp
 	isb	// Synchronise with enable_dbg
@@ -259,9 +271,16 @@ alternative_endif
 	 * @sym: The name of the per-cpu variable
 	 * @tmp: scratch register
 	 */
+	/* dst:值存放位置
+	sym:要读取的变量名
+	tmp:临时寄存器
+	 */
 	.macro ldr_this_cpu dst, sym, tmp
+	/* 加载变量的地址到dst中 */
 	adr_l	\dst, \sym
+	/* 计算当前cpu的偏移量 */
 	this_cpu_offset \tmp
+	/* dst地址+变量偏移 的数据读取到dts中 */
 	ldr	\dst, [\dst, \tmp]
 	.endm
 
@@ -300,10 +319,17 @@ alternative_endif
 /*
  * dcache_line_size - get the safe D-cache line size across all CPUs
  */
+/* 计算并返回所有CPU上的安全D-cache行大小（以字节为单位）。 */
+/* 接受三个参数：reg（寄存器），tmp（临时寄存器）   ret:reg:dcach行size */
 	.macro	dcache_line_size, reg, tmp
+	/* 读取控制寄存器的值到tmp寄存器中 控制寄存器中包括了缓存行的大小 */
 	read_ctr	\tmp
+	/* 位操作指令，用于将tmp寄存器中的值进行无符号位字段移动。这里的#16和#19表示要移动的位数范围，
+	即从第16位到第19位。这个操作的目的是提取出缓存行大小的编码 */
 	ubfm		\tmp, \tmp, #16, #19	// cache line size encoding
+	/* 将数值4（代表一个字节的大小）移动到reg寄存器中 */
 	mov		\reg, #4		// bytes per word
+	/* 逻辑左移指令，将reg寄存器中的值左移tmp寄存器中的位数。这将实际计算出缓存行的大小（以字节为单位） */
 	lsl		\reg, \reg, \tmp	// actual cache line size
 	.endm
 
@@ -311,8 +337,12 @@ alternative_endif
  * raw_icache_line_size - get the minimum I-cache line size on this CPU
  * from the CTR register.
  */
+/* 三个参数：reg（寄存器），tmp（临时寄存器） */
 	.macro	raw_icache_line_size, reg, tmp
+	/* 使用mrs指令从ctr_el0寄存器中读取控制寄存器的值到tmp寄存器中。
+	ctr_el0是ARM处理器中的一个控制寄存器，用于存储与缓存相关的信息。 */
 	mrs	\tmp, ctr_el0			// read CTR
+	/* 使用and指令将tmp寄存器中的值与0xf进行按位与操作。这个操作的目的是提取出缓存行大小的编码。 */
 	and	\tmp, \tmp, #0xf		// cache line size encoding
 	mov	\reg, #4			// bytes per word
 	lsl	\reg, \reg, \tmp		// actual cache line size
@@ -519,6 +549,7 @@ USER(\label, ic	ivau, \tmp2)			// invalidate I line PoU
 
 /*
  * Return the current task_struct.
+ * 读取sp_el0中的内容到rd寄存器
  */
 	.macro	get_current_task, rd
 	mrs	\rd, sp_el0

@@ -18,6 +18,7 @@
  * Size of the PCI I/O space. This must remain a power of two so that
  * IO_SPACE_LIMIT acts as a mask for the low bits of I/O addresses.
  */
+/* PCI I/O 空间的大小。这必须保持为 2 的幂，以便 IO_SPACE_LIMIT 可以作为 I/O 地址低位的掩码。 */
 #define PCI_IO_SIZE		SZ_16M
 
 /*
@@ -30,10 +31,15 @@
  * keep a constant PAGE_OFFSET and "fallback" to using the higher end
  * of the VMEMMAP where 52-bit support is not available in hardware.
  */
+/* VMEMMAP_SIZE - 允许整个线性区域由一个 struct page 数组覆盖。
+如果我们配置了一个 52 位的内核虚拟地址，那么我们的 VMEMMAP_SIZE 需要覆盖从 52 位
+ PAGE_OFFSET 的开头直到 48 位的 PAGE_END 的内存区域。这允许我们保持一个恒定的
+  PAGE_OFFSET，并在硬件不支持 52 位的情况下“回退”到使用高端的 VMEMMAP。 */
 #define VMEMMAP_SIZE ((_PAGE_END(VA_BITS_MIN) - PAGE_OFFSET) \
 			>> (PAGE_SHIFT - STRUCT_PAGE_MAX_SHIFT))
 
 /*
+线性地址对应的虚拟地址的起始地址
  * PAGE_OFFSET - the virtual address of the start of the linear map, at the
  *               start of the TTBR1 address space.
  * PAGE_END - the end of the linear map, where all other kernel mappings begin.
@@ -43,12 +49,18 @@
 #define VA_BITS			(CONFIG_ARM64_VA_BITS)
 #define _PAGE_OFFSET(va)	(-(UL(1) << (va)))
 #define PAGE_OFFSET		(_PAGE_OFFSET(VA_BITS))
+/* 内核模块的地址空间，如果使能了kasan，则还会保留kasan的空间 */
 #define KIMAGE_VADDR		(MODULES_END)
+/* 影子区，一般为系统内存的1/8,具体的待分析 */
 #define BPF_JIT_REGION_START	(KASAN_SHADOW_END)
+/* BPF的空间 */
 #define BPF_JIT_REGION_SIZE	(SZ_128M)
+/* 因此之类会默认给BPF预留128M的空间 */
 #define BPF_JIT_REGION_END	(BPF_JIT_REGION_START + BPF_JIT_REGION_SIZE)
+/* 预留给模块的内存空间结束地址：这里包括了模块本身地址以及kasan和BPF的空间 ，因此默认就是128M */
 #define MODULES_END		(MODULES_VADDR + MODULES_VSIZE)
 #define MODULES_VADDR		(BPF_JIT_REGION_END)
+/* 给模块使用的内存空间的大小，默认为128M */
 #define MODULES_VSIZE		(SZ_128M)
 #define VMEMMAP_START		(-VMEMMAP_SIZE - SZ_2M)
 #define VMEMMAP_END		(VMEMMAP_START + VMEMMAP_SIZE)
@@ -72,6 +84,8 @@
  * address space for the shadow region respectively. They can bloat the stack
  * significantly, so double the (minimum) stack size when they are in use.
  */
+/* 通用和基于标签的 KASAN 分别需要内核虚拟地址空间的 1/8 和 1/16 用于阴影区域。
+它们可能会显著增加栈的大小，因此在使用时请将（最小）栈大小加倍。 */
 #ifdef CONFIG_KASAN
 #define KASAN_SHADOW_OFFSET	_AC(CONFIG_KASAN_SHADOW_OFFSET, UL)
 #define KASAN_SHADOW_END	((UL(1) << (64 - KASAN_SHADOW_SCALE_SHIFT)) \
@@ -179,6 +193,7 @@ extern u64			kimage_vaddr;
 /* the offset between the kernel virtual and physical mappings */
 extern u64			kimage_voffset;
 
+/* 计算kaslr的偏移量，kimage_vaddr为_text的值 KIMAGE_VADDR为MODULE end的值 */
 static inline unsigned long kaslr_offset(void)
 {
 	return kimage_vaddr - KIMAGE_VADDR;

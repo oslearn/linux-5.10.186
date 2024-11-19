@@ -813,6 +813,8 @@ static void __init rcu_bootup_announce(void)
  * the start of the grace period, this just sets a flag.  The caller must
  * have disabled preemption.
  */
+/* 注意，对于 PREEMPTION=n，处于安静状态。因为我们不需要知道经过了多少个安静状态，
+只需要知道在宽限期开始以来是否至少有一个安静状态，这只需设置一个标志。调用者必须禁用抢占。 */
 static void rcu_qs(void)
 {
 	RCU_LOCKDEP_WARN(preemptible(), "rcu_qs() invoked with preemption enabled!!!");

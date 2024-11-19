@@ -564,6 +564,11 @@ static void ssbs_thread_switch(struct task_struct *next)
  * This is *only* for exception entry from EL0, and is not valid until we
  * __switch_to() a user task.
  */
+/* 
+我们将当前任务存储在 sp_el0 中，但用户空间会破坏这个值。为了在从用户空间返回时能够恢复它，我们保持一个影子副本。
+
+这仅适用于从 EL0 进入异常，并且在我们 __switch_to() 一个用户任务之前，这个副本是无效的。
+ */
 DEFINE_PER_CPU(struct task_struct *, __entry_task);
 
 static void entry_task_switch(struct task_struct *next)
@@ -607,6 +612,7 @@ __notrace_funcgraph struct task_struct *__switch_to(struct task_struct *prev,
 	tls_thread_switch(next);
 	hw_breakpoint_thread_switch(next);
 	contextidr_thread_switch(next);
+	/* 这里会更新__entry_task，在异常处理流程中会使用到 */
 	entry_task_switch(next);
 	uao_thread_switch(next);
 	ssbs_thread_switch(next);

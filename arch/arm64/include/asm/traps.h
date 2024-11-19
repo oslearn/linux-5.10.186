@@ -57,6 +57,12 @@ static inline int in_entry_text(unsigned long ptr)
  * errors share the same encoding as an all-zeros encoding from a CPU that
  * doesn't support RAS.
  */
+/* 
+具有RAS扩展的CPU有一个实现定义的综合信息（Syndrome）位，指示该错误状态寄存器（ESR）是否具有
+RAS编码。没有此功能的CPU在相同位置上有一个ISS有效（ISS-Valid）位。
+如果该位被设置，则我们知道这不是一个RAS SError。
+如果该位未设置，我们需要知道CPU是否支持RAS。未分类的RAS错误与不支持RAS的CPU的全零编码共享相同的编码。
+ */
 static inline bool arm64_is_ras_serror(u32 esr)
 {
 	WARN_ON(preemptible());

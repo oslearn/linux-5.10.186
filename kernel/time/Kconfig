@@ -163,6 +163,16 @@ config CONTEXT_TRACKING_FORCE
 	  Say N otherwise, this option brings an overhead that you
 	  don't want in production.
 
+	  #支持完整的动态节拍（full dynticks）所需的主要前提条件是支持上下文跟踪子系统。
+	  #但为了使完整的动态节拍工作，还需要满足其他依赖项。
+
+	  #此选项用于在一个架构实现了上下文跟踪后端但尚未完成所有要求以使完整动态节拍功能正常工作时进行测试。
+	  #在没有完整动态节拍的情况下，无法测试对上下文跟踪的支持以及依赖于它的子系统：RCU 用户空间扩展沉默
+	  #状态和无时钟 CPU 时间核算。此选项通过在系统中所有 CPU 上强制上下文跟踪来解决缺少完整动态节拍子系统的问题。
+
+	  #如果您正在为上下文跟踪开发架构后端，请选择 Y。
+	  #如果不是，请选择 N，因为此选项会带来您在生产环境中不希望出现的额外开销。
+
 config NO_HZ
 	bool "Old Idle dynticks config"
 	depends on !ARCH_USES_GETTIMEOFFSET && GENERIC_CLOCKEVENTS

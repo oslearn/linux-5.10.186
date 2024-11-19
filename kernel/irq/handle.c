@@ -232,10 +232,12 @@ irqreturn_t handle_irq_event(struct irq_desc *desc)
 
 #ifdef CONFIG_GENERIC_IRQ_MULTI_HANDLER
 /* 运行时设置 */
+/* arm中也即gicv3设置 */
 int __init set_handle_irq(void (*handle_irq)(struct pt_regs *))
 {
 	if (handle_arch_irq)
 		return -EBUSY;
+	/* 具体ide与架构相关的中断handler设置函数 */
  	handle_arch_irq = handle_irq;
 	return 0;
 }

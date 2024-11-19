@@ -518,6 +518,9 @@ config IRQ_TIME_ACCOUNTING
 	  small performance impact.
 
 	  If in doubt, say N here.
+	  #选择此选项以启用细粒度任务中断时间统计。这是通过在软中断和硬中断状态之间的每次
+	  #转换时读取时间戳来实现的，因此可能会有轻微的性能影响。
+	  #如果不确定，请选择 N。
 
 config HAVE_SCHED_AVG_IRQ
 	def_bool y
@@ -1314,6 +1317,9 @@ config BOOT_CONFIG
 	  See <file:Documentation/admin-guide/bootconfig.rst> for details.
 
 	  If unsure, say Y.
+	  #额外的引导配置允许系统管理员在引导时将配置文件作为内核命令行的补充扩展。引导配置文件必须附加在
+	  #initramfs 的末尾，并带有校验和、大小和魔术字。详情请参见 file:Documentation/admin-guide/bootconfig.rst。
+	  #如果不确定，请选择 Y。
 
 choice
 	prompt "Compiler optimization level"

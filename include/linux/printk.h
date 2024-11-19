@@ -297,6 +297,16 @@ extern int kptr_restrict;
  * would prefix all pr_info, pr_emerg... messages in the file with the module
  * name.
  */
+/* 
+pr_fmt - 用于 pr_*() 宏生成 printk 格式字符串  
+@fmt: 从 pr_*() 宏传递的格式字符串  
+
+该宏可用于为 pr_*() 宏生成统一的格式字符串。一个常见的用法是在文件中为所有
+pr_*() 消息添加一个公共字符串前缀。例如，在源文件顶部定义： 
+	#define pr_fmt(fmt) KBUILD_MODNAME ": " fmt
+
+会为文件中的所有 pr_info、pr_emerg... 消息添加模块名称作为前缀。
+ */
 #ifndef pr_fmt
 #define pr_fmt(fmt) fmt
 #endif

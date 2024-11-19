@@ -613,6 +613,7 @@ config SHADOW_CALL_STACK
 	  of shadow stacks in memory, which means an attacker capable of
 	  reading and writing arbitrary memory may be able to locate them
 	  and hijack control flow by modifying the stacks.
+	  #影子调用栈  将函数的返回地址存放到单独的内存中，避免通过返回地址进行攻击
 
 config HAVE_ARCH_WITHIN_STACK_FRAMES
 	bool
@@ -712,7 +713,9 @@ config HAVE_IRQ_EXIT_ON_IRQ_STACK
 	  in the end of an hardirq.
 	  This spares a stack switch and improves cache usage on softirq
 	  processing.
-
+	  #架构不仅在中断栈上执行中断处理程序，还执行 irq_exit()。这样，我们可以在这个
+	  #中断栈上处理软中断，而不是在硬中断结束时调用 __do_softirq() 时切换到新的栈。
+	  #这减少了栈切换，并改善了软中断处理时的缓存使用。
 config PGTABLE_LEVELS
 	int
 	default 2

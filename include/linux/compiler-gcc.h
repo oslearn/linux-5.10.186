@@ -39,6 +39,17 @@
  * the inline assembly constraint from =g to =r, in this particular
  * case either is valid.
  */
+/* 
+这个宏对变量地址的算术计算进行了模糊处理，以便gcc不会识别原始变量并对其做出假设。
+
+这是必要的，因为C标准规定在“对象”边界之外进行指针算术运算是未定义的，而gcc优化器假设这一点。
+特别是，它们假设此类算术运算不会发生溢出。
+
+在PPC上已经观察到由于这个原因导致的错误编译。为了解决这个问题，我们使用这个宏来隐藏指针和对象之间的关系。
+
+在4.1版本之前的ppc64编译器中，RELOC_HIDE的使用存在一个bug，会破坏r30寄存器。
+这个bug可以通过将内联汇编约束从=g更改为=r来规避，在这种特定情况下，两者都有效。
+ */
 #define RELOC_HIDE(ptr, off)						\
 ({									\
 	unsigned long __ptr;						\

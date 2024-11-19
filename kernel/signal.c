@@ -1306,6 +1306,11 @@ int do_send_sig_info(int sig, struct kernel_siginfo *info, struct task_struct *p
  * We don't want to have recursive SIGSEGV's etc, for example,
  * that is why we also clear SIGNAL_UNKILLABLE.
  */
+/* 
+强制发送一个进程无法忽略的信号：如果有必要，我们会解除对该信号的阻塞，并将任何设置为 SIG_IGN 的信号处理程序更改为 SIG_DFL。
+注意：如果我们解除对信号的阻塞，我们总是将其重置为 SIG_DFL，因为我们不想在用户空间显式阻塞该信号时调用一个被阻塞的信号处理程序。
+我们不想要递归的 SIGSEGV 等信号，因此我们还会清除 SIGNAL_UNKILLABLE。
+ */
 static int
 force_sig_info_to_task(struct kernel_siginfo *info, struct task_struct *t)
 {

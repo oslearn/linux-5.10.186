@@ -5,7 +5,7 @@
  * Copyright 2009 Benjamin Herrenschmidt, IBM Corp
  * benh@kernel.crashing.org
  */
-
+#define DEBUG    /* 打印信息 */
 #define pr_fmt(fmt)	"OF: fdt: " fmt
 
 #include <linux/crc32.h>
@@ -464,10 +464,12 @@ EXPORT_SYMBOL_GPL(of_fdt_unflatten_tree);
 int __initdata dt_root_addr_cells;
 int __initdata dt_root_size_cells;
 
+/* arm64: 设备数虚拟地址 */
 void *initial_boot_params __ro_after_init;
 
 #ifdef CONFIG_OF_EARLY_FLATTREE
 
+/* 设备树crc校验 */
 static u32 of_fdt_crc32;
 
 /**
@@ -626,6 +628,13 @@ void __init early_init_fdt_reserve_self(void)
  * used to extract the memory information at boot before we can
  * unflatten the tree
  */
+/* 
+* of_scan_flat_dt - 扫描扁平化的设备树二进制文件，并对每个节点调用回调函数。
+* @it: 回调函数,负责对各个节点进行解析
+* @data: 上下文数据指针
+*
+* 该函数用于扫描扁平化的设备树，在我们能够展开树之前，用于提取启动时的内存信息。
+ */
 int __init of_scan_flat_dt(int (*it)(unsigned long node,
 				     const char *uname, int depth,
 				     void *data),
@@ -638,11 +647,17 @@ int __init of_scan_flat_dt(int (*it)(unsigned long node,
 	if (!blob)
 		return 0;
 
+	/* blob：设备树指针
+	-1：offset：
+	depth：遍历的深度
+	 */
 	for (offset = fdt_next_node(blob, -1, &depth);
 	     offset >= 0 && depth >= 0 && !rc;
 	     offset = fdt_next_node(blob, offset, &depth)) {
 
+		/* 获取节点路径 */
 		pathp = fdt_get_name(blob, offset, NULL);
+		/* 执行传入的解析函数对该节点进行解析 */
 		rc = it(offset, pathp, depth, data);
 	}
 	return rc;
@@ -702,6 +717,14 @@ unsigned long __init of_get_flat_dt_root(void)
  *
  * This function can be used within scan_flattened_dt callback to get
  * access to properties
+ */
+/* 
+* of_get_flat_dt_prop - 给定扁平化二进制文件中的一个节点，返回属性指针
+* 该函数可以在 scan_flattened_dt 的回调中使用，以访问属性。
+node：查询的节点
+name：待查询的节点的属性
+size：查询到的节点的长度
+return void* 节点指针
  */
 const void *__init of_get_flat_dt_prop(unsigned long node, const char *name,
 				       int *size)
@@ -989,6 +1012,15 @@ u64 __init dt_mem_next_cell(int s, const __be32 **cellp)
 /**
  * early_init_dt_scan_memory - Look for and parse memory nodes
  */
+/**
+ * @brief 扫描设备树中的memory节点
+ * 
+ * @param[] node 节点
+ * @param[] uname 节点名
+ * @param[] depth 扫描深度
+ * @param[] data 
+ * @return int 
+ */
 int __init early_init_dt_scan_memory(unsigned long node, const char *uname,
 				     int depth, void *data)
 {
@@ -1023,6 +1055,7 @@ int __init early_init_dt_scan_memory(unsigned long node, const char *uname,
 		pr_debug(" - %llx ,  %llx\n", (unsigned long long)base,
 		    (unsigned long long)size);
 
+		/* 获取dtb中关于内存的大小，并最终添加进系统 */
 		early_init_dt_add_memory_arch(base, size);
 
 		if (!hotpluggable)
@@ -1036,6 +1069,14 @@ int __init early_init_dt_scan_memory(unsigned long node, const char *uname,
 	return 0;
 }
 
+/**
+ * chosen节点解析函数
+ * 
+ * node：
+ * name：
+ * depth：
+ * data：解析到的数据需要存入的数组
+*/
 int __init early_init_dt_scan_chosen(unsigned long node, const char *uname,
 				     int depth, void *data)
 {
@@ -1045,6 +1086,7 @@ int __init early_init_dt_scan_chosen(unsigned long node, const char *uname,
 
 	pr_debug("search \"chosen\", depth: %d, uname: %s\n", depth, uname);
 
+	/* 深度不为1，或data为NULL、或节点名不为chosen核chosen@0 ,则返回 */
 	if (depth != 1 || !data ||
 	    (strcmp(uname, "chosen") != 0 && strcmp(uname, "chosen@0") != 0))
 		return 0;
@@ -1052,6 +1094,7 @@ int __init early_init_dt_scan_chosen(unsigned long node, const char *uname,
 	early_init_dt_check_for_initrd(node);
 
 	/* Retrieve command line */
+	/* 这里获取设备树中的启动命令行参数 */
 	p = of_get_flat_dt_prop(node, "bootargs", &l);
 	if (p != NULL && l > 0)
 		strlcpy(data, p, min(l, COMMAND_LINE_SIZE));
@@ -1074,6 +1117,7 @@ int __init early_init_dt_scan_chosen(unsigned long node, const char *uname,
 #endif
 #endif /* CONFIG_CMDLINE */
 
+	/* 打印解析出来的命令行参数 */
 	pr_debug("Command line is: %s\n", (char *)data);
 
 	rng_seed = of_get_flat_dt_prop(node, "rng-seed", &l);
@@ -1099,10 +1143,17 @@ int __init early_init_dt_scan_chosen(unsigned long node, const char *uname,
 #define MAX_MEMBLOCK_ADDR	((phys_addr_t)~0)
 #endif
 
+/**
+ * @brief 
+ * 
+ * @param[] base 
+ * @param[] size 
+ */
 void __init __weak early_init_dt_add_memory_arch(u64 base, u64 size)
 {
 	const u64 phys_offset = MIN_MEMBLOCK_ADDR;
 
+	/* 也即size不足一个页的大小的话，就直接返回了， */
 	if (size < PAGE_SIZE - (base & ~PAGE_MASK)) {
 		pr_warn("Ignoring memory block 0x%llx - 0x%llx\n",
 			base, base + size);
@@ -1124,9 +1175,11 @@ void __init __weak early_init_dt_add_memory_arch(u64 base, u64 size)
 	if (base + size - 1 > MAX_MEMBLOCK_ADDR) {
 		pr_warn("Ignoring memory range 0x%llx - 0x%llx\n",
 			((u64)MAX_MEMBLOCK_ADDR) + 1, base + size);
+			/* 也即最大的就是保持在MAX_MEMBLOCK_ADDR范围内 */
 		size = MAX_MEMBLOCK_ADDR - base + 1;
 	}
 
+	/* 如果小于了物理地址的偏移，那么也是问题 */
 	if (base + size < phys_offset) {
 		pr_warn("Ignoring memory block 0x%llx - 0x%llx\n",
 			base, base + size);
@@ -1138,6 +1191,7 @@ void __init __weak early_init_dt_add_memory_arch(u64 base, u64 size)
 		size -= phys_offset - base;
 		base = phys_offset;
 	}
+	/* 将该部分内容添加进系统 */
 	memblock_add(base, size);
 }
 
@@ -1173,6 +1227,7 @@ static void * __init early_init_dt_alloc_memory_arch(u64 size, u64 align)
 	return ptr;
 }
 
+/* 设备数 校验 */
 bool __init early_init_dt_verify(void *params)
 {
 	if (!params)
@@ -1190,26 +1245,34 @@ bool __init early_init_dt_verify(void *params)
 }
 
 
+/**
+ * 解析设备树文件
+*/
 void __init early_init_dt_scan_nodes(void)
 {
 	int rc = 0;
 
 	/* Retrieve various information from the /chosen node */
+	/* 对命令行参数进行获取 */
 	rc = of_scan_flat_dt(early_init_dt_scan_chosen, boot_command_line);
 	if (!rc)
 		pr_warn("No chosen node found, continuing without\n");
 
 	/* Initialize {size,address}-cells info */
+	/* 对root进行解析 */
 	of_scan_flat_dt(early_init_dt_scan_root, NULL);
 
 	/* Setup memory, calling early_init_dt_add_memory_arch */
+	/* 对内存进行解析 */
 	of_scan_flat_dt(early_init_dt_scan_memory, NULL);
 }
 
+/* params：dt 虚拟地址 */
 bool __init early_init_dt_scan(void *params)
 {
 	bool status;
 
+	/* 设备树头部头部信息校验 */
 	status = early_init_dt_verify(params);
 	if (!status)
 		return false;

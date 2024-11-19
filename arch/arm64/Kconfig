@@ -1215,6 +1215,8 @@ config UNMAP_KERNEL_AT_EL0
 	  userspace. This can be defended against by unmapping the kernel
 	  when running in userspace, mapping it back in on exception entry
 	  via a trampoline page in the vector table.
+	  #针对某些高性能处理器的推测攻击可以绕过MMU权限检查，将内核数据泄漏到用户空间。
+	  #可以通过在用户空间运行时解除内核映射来防御这种攻击，在异常进入时通过向量表中的一个跳板页重新映射内核。
 
 	  If unsure, say Y.
 
@@ -1276,6 +1278,13 @@ menuconfig COMPAT
 	  with page size aligned segments.
 
 	  If you want to execute 32-bit userspace applications, say Y.
+	  #以下选项启用在64位内核下运行32位EL0的支持。AArch32特定组件，如系统调用、用户辅助函数、
+	  #VFP支持和ptrace接口，都是由内核适当地处理的。
+
+	  #如果你使用的是非4KB的页面大小（例如16KB或64KB），请注意，你只能执行那些使用页面大小对
+	  #齐段编译的AArch32二进制文件。
+
+	  #如果你想执行32位用户空间应用程序，请选择“Y”。
 
 if COMPAT
 
@@ -1459,6 +1468,7 @@ config ARM64_USE_LSE_ATOMICS
 
 config ARM64_VHE
 	bool "Enable support for Virtualization Host Extensions (VHE)"
+	#启用对虚拟化主机扩展（VHE）的支持
 	default y
 	help
 	  Virtualization Host Extensions (VHE) allow the kernel to run
@@ -1469,6 +1479,11 @@ config ARM64_VHE
 	  Selecting this option allows the VHE feature to be detected
 	  at runtime, and does not affect processors that do not
 	  implement this feature.
+
+	  #虚拟化主机扩展（VHE）允许内核在支持此功能的处理器上直接运行在EL2级别（而非EL1）。
+	  #这可以提高KVM的性能，因为它们降低了世界切换的成本。
+	
+	  #选择此选项可以在运行时检测VHE功能，并且不会影响未实现此功能的处理器。
 
 endmenu
 
@@ -1580,6 +1595,23 @@ config ARM64_PTR_AUTH
 
 	  This feature works with FUNCTION_GRAPH_TRACER option only if
 	  DYNAMIC_FTRACE_WITH_REGS is enabled.
+
+	  #指针认证（ARMv8.3 扩展的一部分）提供了用于签名和验证指针与秘密密钥的指令，这可以用来减轻返回
+	  #导向编程（ROP）和其他攻击。
+
+	  #该选项在 EL0（即用户空间）启用这些指令。选择此选项将导致内核在执行 exec() 时为每个进程初始化
+	  #秘密密钥，并在上下文切换时与进程一起切换这些密钥。
+
+	  #如果编译器支持 -mbranch-protection 或 -msign-return-address 标志（例如，GCC 7 或更高版本），
+	  #则该选项还会导致内核自身以保护返回地址的方式编译。在这种情况下，如果目标硬件已知支持指针认证，
+	  #则可以在几乎不损失保护的情况下禁用 CONFIG_STACKPROTECTOR。
+
+	  #这个特性在运行时检测。如果硬件中不存在该特性，则不会向用户空间/KVM 客户端报告，也不会启用。
+
+	  #如果该特性在启动 CPU 上存在但在后续 CPU 上不存在，则后续 CPU 将被停车。此外，如果启动 CPU 
+	  #没有地址认证而后续 CPU 有，则后续 CPU 仍将启动，但该特性将被禁用。在这样的系统上，不应选择此选项。
+	  
+	  #该特性仅在启用 DYNAMIC_FTRACE_WITH_REGS 的情况下与 FUNCTION_GRAPH_TRACER 选项一起工作。
 
 config CC_HAS_BRANCH_PROT_PAC_RET
 	# GCC 9 or later, clang 8 or later
@@ -1739,6 +1771,17 @@ config ARM64_MTE
 
 	  Documentation/arm64/memory-tagging-extension.rst.
 
+	  #内存标记（Memory Tagging）是ARMv8.5扩展的一部分，提供了对多种内存错误类型进行运行时、
+	  #始终在线检测的架构支持，有助于软件调试，以消除因内存不安全语言引发的漏洞。
+
+	  #此选项启用对内存标记扩展在EL0（即用户空间）的支持。
+
+	  #选择此选项将允许在运行时检测该特性。任何未实现此特性的次级CPU将不被允许进行延迟引导。
+
+	  #希望使用此特性的用户空间二进制文件必须明确选择参与。用户空间的机制在以下文档中详细描述：
+
+	  #Documentation/arm64/memory-tagging-extension.rst。
+
 endmenu
 
 config ARM64_SVE
@@ -1855,6 +1898,12 @@ config RANDOMIZE_BASE
 	  location of the kernel Image as well.
 
 	  If unsure, say N.
+	  #随机化内核映像加载的虚拟地址，这是一个安全特性，可以防止依赖于内核内部位置知识的利用尝试。
+	  
+	  #引导程序的任务是提供熵，在内核入口时通过在 /chosen/kaslr-seed 中传递一个随机的 u64 值。
+	  
+	  #当通过 UEFI 存根引导时，它会调用固件的 EFI_RNG_PROTOCOL 实现（如果可用）来为内核提供熵。
+	  #此外，它还会随机化内核映像的物理位置。
 
 config RANDOMIZE_MODULE_REGION_FULL
 	bool "Randomize the module region over a 4 GB range"

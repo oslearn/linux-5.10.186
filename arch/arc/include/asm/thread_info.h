@@ -38,6 +38,7 @@
  */
 struct thread_info {
 	unsigned long flags;		/* low level flags */
+	/* 也即抢占状态标识位 NMI、hardirq、softirq分别对应标识 */
 	int preempt_count;		/* 0 => preemptable, <0 => BUG */
 	struct task_struct *task;	/* main task structure */
 	mm_segment_t addr_limit;	/* thread address space */

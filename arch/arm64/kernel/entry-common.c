@@ -20,11 +20,14 @@
 /*
  * This is intended to match the logic in irqentry_enter(), handling the kernel
  * mode transitions only.
+ * 这是为了匹配irqentry_enter()中的逻辑，仅处理内核模式转换。
  */
+/* 感觉像是进行记录 */
 static void noinstr enter_from_kernel_mode(struct pt_regs *regs)
 {
 	regs->exit_rcu = false;
 
+	/* 也即未配置tiny rcu且当前任务为idle */
 	if (!IS_ENABLED(CONFIG_TINY_RCU) && is_idle_task(current)) {
 		lockdep_hardirqs_off(CALLER_ADDR0);
 		rcu_irq_enter();
@@ -93,11 +96,15 @@ void noinstr arm64_exit_nmi(struct pt_regs *regs)
 	__nmi_exit();
 }
 
+/* 中断处理函数 regs：异常上下文 */
 asmlinkage void noinstr enter_el1_irq_or_nmi(struct pt_regs *regs)
 {
+	/* 使能了伪NMI中断，或者没有使能中断，则进入nmi处理流程 */
 	if (IS_ENABLED(CONFIG_ARM64_PSEUDO_NMI) && !interrupts_enabled(regs))
+		/* 感觉像是为进入nmi做一下准备或者记录之类的 */
 		arm64_enter_nmi(regs);
 	else
+		/* 从内核模式进入 */
 		enter_from_kernel_mode(regs);
 }
 
@@ -196,9 +203,12 @@ static void noinstr el1_fpac(struct pt_regs *regs, unsigned long esr)
 /* 通过esr寄存器对异常类型进行区分，然后执行对应的分支 */
 asmlinkage void noinstr el1_sync_handler(struct pt_regs *regs)
 {
+	/* 读取异常状态寄存器 */
 	unsigned long esr = read_sysreg(esr_el1);
 
+	/* 读取ec的值 */
 	switch (ESR_ELx_EC(esr)) {
+	/* 数据与指令中止 */
 	case ESR_ELx_EC_DABT_CUR:
 	case ESR_ELx_EC_IABT_CUR:
 		el1_abort(regs, esr);
@@ -207,6 +217,7 @@ asmlinkage void noinstr el1_sync_handler(struct pt_regs *regs)
 	 * We don't handle ESR_ELx_EC_SP_ALIGN, since we will have hit a
 	 * recursive exception when trying to push the initial pt_regs.
 	 */
+	/* 我们不处理ESR_ELx_EC_SP_ALIGN异常，因为在尝试push初始pt_regs时，我们将遇到递归异常。 */
 	case ESR_ELx_EC_PC_ALIGN:
 		el1_pc(regs, esr);
 		break;

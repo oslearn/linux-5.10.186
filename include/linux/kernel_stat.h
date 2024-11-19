@@ -37,6 +37,7 @@ struct kernel_cpustat {
 
 struct kernel_stat {
 	unsigned long irqs_sum;
+	/* 当前核对应软中断处理次数 */
 	unsigned int softirqs[NR_SOFTIRQS];
 };
 

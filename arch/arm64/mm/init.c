@@ -322,6 +322,7 @@ static void __init fdt_enforce_memory_region(void)
 
 void __init arm64_memblock_init(void)
 {
+	/* 从这里可以看出线性地址为内核虚拟地址空间的一半大小（不考虑大于48bit场景） */
 	const s64 linear_region_size = BIT(vabits_actual - 1);
 
 	/* Handle linux,usable-memory-range property */

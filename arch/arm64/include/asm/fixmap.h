@@ -32,6 +32,11 @@
  * memory buffers is page-sized. Use set_fixmap(idx,phys)
  * to associate physical memory with a fixmap index.
  */
+/* 定义了编译时指定的虚拟地址，编译时具有一个常量地址，但是实际的物理地址在启动阶段才设置
+
+这些“编译时分配”的内存缓冲区中的每个枚举递增都是以页面大小为单位。
+请使用 set_fixmap(idx, phys) 将物理内存与固定映射索引关联起来 */
+/* 这里的大小是页大小 */
 enum fixed_addresses {
 	FIX_HOLE,
 
@@ -44,10 +49,17 @@ enum fixed_addresses {
 	 *
 	 * Keep this at the top so it remains 2 MB aligned.
 	 */
+/* 
+为设备树（FDT）保留一个虚拟窗口，其大小比最大支持的大小大2MB，并将其放置在固定映射区域的顶部。
+额外的空间确保任何不超过 MAX_FDT_SIZE 的FDT都可以映射，无论它是否跨越任何2MB对齐边界。
+
+将其保持在顶部，以便保持2MB对齐。
+ */
 #define FIX_FDT_SIZE		(MAX_FDT_SIZE + SZ_2M)
 	FIX_FDT_END,
 	FIX_FDT = FIX_FDT_END + FIX_FDT_SIZE / PAGE_SIZE - 1,
 
+	/* 这里默认情况下对应1页 */
 	FIX_EARLYCON_MEM_BASE,
 	FIX_TEXT_POKE0,
 
@@ -93,6 +105,7 @@ enum fixed_addresses {
 	__end_of_fixed_addresses
 };
 
+/* 页大小 */
 #define FIXADDR_SIZE	(__end_of_permanent_fixed_addresses << PAGE_SHIFT)
 #define FIXADDR_START	(FIXADDR_TOP - FIXADDR_SIZE)
 

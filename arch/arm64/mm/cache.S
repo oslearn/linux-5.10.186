@@ -135,6 +135,7 @@ SYM_FUNC_END(__clean_dcache_area_pou)
  * 	are invalidated. Any partial lines at the ends of the interval are
  *	also cleaned to PoC to prevent data loss.
  *
+ * 确保在区间 [kaddr, kaddr + size) 内的所有 D-cache 行被失效。在区间两端的任何部分行也会被清除到 PoC，以防止数据丢失。
  *	- kaddr   - kernel address
  *	- size    - size in question
  */
@@ -148,9 +149,13 @@ SYM_FUNC_START_PI(__inval_dcache_area)
  *	- size    - size in question
  */
 	add	x1, x1, x0
+	/* 这里x2为返回的dcache line size */
 	dcache_line_size x2, x3
+	/* x3为对齐宽度 */
 	sub	x3, x2, #1
+	/* 对x1的地址与x3按位与，并更新标识 */
 	tst	x1, x3				// end cache line aligned?
+	/* 将x1的内容与x3的反码按位与，结果保存在x1中，也即进行对齐 */
 	bic	x1, x1, x3
 	b.eq	1f
 	dc	civac, x1			// clean & invalidate D / U line

@@ -61,9 +61,13 @@
 #include "internal.h"
 
 int console_printk[4] = {
+	/* 只有当printk打印消息的log优先级高于console_loglevel时，才能输出到终端上 */
 	CONSOLE_LOGLEVEL_DEFAULT,	/* console_loglevel */
+	/* printk打印消息时默认的log等级 */
 	MESSAGE_LOGLEVEL_DEFAULT,	/* default_message_loglevel */
+	/* console_loglevel可以被设置的最小值 */
 	CONSOLE_LOGLEVEL_MIN,		/* minimum_console_loglevel */
+	/* console_loglevel的缺省值 */
 	CONSOLE_LOGLEVEL_DEFAULT,	/* default_console_loglevel */
 };
 EXPORT_SYMBOL_GPL(console_printk);

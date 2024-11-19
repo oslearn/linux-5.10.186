@@ -17,6 +17,10 @@
  * with 4K (section size = 2M) but not with 16K (section size = 32M) or
  * 64K (section size = 512M).
  */
+/*
+线性映射和内存起始地址都按2M对齐（符合arm64 booting.txt的要求）。因此，我们可以使用4K的段映射
+（段大小 = 2M），但不能使用16K（段大小 = 32M）或64K（段大小 = 512M）。
+ */
 #ifdef CONFIG_ARM64_4K_PAGES
 #define ARM64_SWAPPER_USES_SECTION_MAPS 1
 #else
@@ -32,8 +36,14 @@
  * could be increased on the fly if system RAM is out of reach for the default
  * VA range, so pages required to map highest possible PA are reserved in all
  * cases.
+ * idmap和swapper page tables需要在内核映像中保留一些空间。两者都需要 pgd、pud（仅 4 层）和 
+ * pmd 表来（部分）映射内核。在 64K 页面配置下，swapper and idmap需要映射到 pte 级别。
+ * swapper还会映射设备树（有关更多信息，请参见 __create_page_tables）。请注意，
+ * 如果系统内存超出默认虚拟地址范围，则可以动态增加ID map的转换级别，因此在所有情况下都
+ * 会保留映射最高可能物理地址所需的页面。
  */
 #if ARM64_SWAPPER_USES_SECTION_MAPS
+/* section map,也即按2M进行映射 */
 #define SWAPPER_PGTABLE_LEVELS	(CONFIG_PGTABLE_LEVELS - 1)
 #define IDMAP_PGTABLE_LEVELS	(ARM64_HW_PGTABLE_LEVELS(PHYS_MASK_SHIFT) - 1)
 #else
@@ -57,6 +67,17 @@
  * by more than one because it increments both the virtual start and end
  * addresses equally (the extra entry comes from the case where the end
  * address is just pushed over a boundary and the start address isn't).
+ */
+/* 
+如果启用了 KASLR（内核地址空间布局随机化），那么一个偏移量 K 会被添加到内核地址空间中。
+为了保证物理地址（PA）和虚拟地址（VA）的 2MB 对齐，偏移量的底 21 位是零。
+
+对于交换器的每个页表级别，我们知道移位会大于 21（对于 4KB 粒度的情况，我们使用节段映射，
+因此最小移位实际上是 30），因此 KASLR 可能会在页表项的数量上增加 1，所以我们为这个额外
+的条目留出了空间。
+
+请注意，KASLR 不会增加该级别所需条目的数量超过 1，因为它同时增加虚拟起始和结束地址（额外
+的条目来自于结束地址刚好被推到边界之外而起始地址没有被推到的情况）。
  */
 
 #ifdef CONFIG_RANDOMIZE_BASE
@@ -86,7 +107,9 @@
 			+ EARLY_PGDS((vstart), (vend)) 	/* each PGDIR needs a next level page table */	\
 			+ EARLY_PUDS((vstart), (vend))	/* each PUD needs a next level page table */	\
 			+ EARLY_PMDS((vstart), (vend)))	/* each PMD needs a next level page table */
+/* 计算初始页表的空间大小 */
 #define INIT_DIR_SIZE (PAGE_SIZE * EARLY_PAGES(KIMAGE_VADDR, _end))
+/* 也即同系统页表等级相关,计算需要多少个页表用于建立页表 */
 #define IDMAP_DIR_SIZE		(IDMAP_PGTABLE_LEVELS * PAGE_SIZE)
 
 /* Initial memory map size */

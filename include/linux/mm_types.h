@@ -68,6 +68,7 @@ struct mem_cgroup;
 #endif
 
 struct page {
+	/* 存储 page 的定位信息以及相关标志位 */
 	unsigned long flags;		/* Atomic flags, some possibly
 					 * updated asynchronously */
 	/*

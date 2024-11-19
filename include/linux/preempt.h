@@ -29,14 +29,24 @@
  *             NMI_MASK:	0x00f00000
  * PREEMPT_NEED_RESCHED:	0x80000000
  */
+/* 
+我们将硬中断（hardirq）和软中断（softirq）的计数器放入了抢占计数器中。位掩码具有以下含义：
+位 0-7 是抢占计数（最大抢占深度：256）
+位 8-15 是软中断计数（最大软中断数量：256）
+理论上，硬中断计数可以与系统中的中断数量相同，但是我们在禁用中断的情况下运行所有中断处理程序，
+因此不能有嵌套中断。然而，确实存在一些古老的驱动程序在处理程序中重新启用中断，因此我们需要在这里使用更多的位。
+ */
 #define PREEMPT_BITS	8
 #define SOFTIRQ_BITS	8
 #define HARDIRQ_BITS	4
 #define NMI_BITS	4
 
 #define PREEMPT_SHIFT	0
+/* 0+8 */
 #define SOFTIRQ_SHIFT	(PREEMPT_SHIFT + PREEMPT_BITS)
+/* 0+8+8 */
 #define HARDIRQ_SHIFT	(SOFTIRQ_SHIFT + SOFTIRQ_BITS)
+/* 0+8+8+4 */
 #define NMI_SHIFT	(HARDIRQ_SHIFT + HARDIRQ_BITS)
 
 #define __IRQ_MASK(x)	((1UL << (x))-1)
@@ -46,11 +56,14 @@
 #define HARDIRQ_MASK	(__IRQ_MASK(HARDIRQ_BITS) << HARDIRQ_SHIFT)
 #define NMI_MASK	(__IRQ_MASK(NMI_BITS)     << NMI_SHIFT)
 
+/* 这里也即如果需要修改对应的状态，只需要直接+该值，或者-该值即可 */
+/* 1 */
 #define PREEMPT_OFFSET	(1UL << PREEMPT_SHIFT)
 #define SOFTIRQ_OFFSET	(1UL << SOFTIRQ_SHIFT)
 #define HARDIRQ_OFFSET	(1UL << HARDIRQ_SHIFT)
 #define NMI_OFFSET	(1UL << NMI_SHIFT)
 
+/* 对应的是softirq锁的次数  SOFTIRQ_OFFSET仅是标识是否处于softirq上下文 */
 #define SOFTIRQ_DISABLE_OFFSET	(2 * SOFTIRQ_OFFSET)
 
 #define PREEMPT_DISABLED	(PREEMPT_DISABLE_OFFSET + PREEMPT_ENABLED)
@@ -60,6 +73,10 @@
  * value so that it also works on !PREEMPT_COUNT kernels.
  *
  * Reset by start_kernel()->sched_init()->init_idle()->init_idle_preempt_count().
+ */
+/* 
+在调度器运行之前禁用抢占——使用一个无条件的值，以便在 !PREEMPT_COUNT 内核上也能正常工作。
+通过 start_kernel()->sched_init()->init_idle()->init_idle_preempt_count() 来重置。
  */
 #define INIT_PREEMPT_COUNT	PREEMPT_OFFSET
 
@@ -71,6 +88,12 @@
  *
  * Note: PREEMPT_DISABLE_OFFSET is 0 for !PREEMPT_COUNT kernels.
  * Note: See finish_task_switch().
+ */
+/* 
+初始抢占计数值；反映了抢占计数的调度不变性，该不变性表明在上下文切换期间：
+preempt_count() == 2 * PREEMPT_DISABLE_OFFSET
+注意：对于 !PREEMPT_COUNT 内核，PREEMPT_DISABLE_OFFSET 的值为 0。
+注意：请参考 finish_task_switch()。
  */
 #define FORK_PREEMPT_COUNT	(2*PREEMPT_DISABLE_OFFSET + PREEMPT_ENABLED)
 
@@ -106,6 +129,7 @@
 /*
  * The preempt_count offset after preempt_disable();
  */
+/* 也即是否支持抢占 */
 #if defined(CONFIG_PREEMPT_COUNT)
 # define PREEMPT_DISABLE_OFFSET	PREEMPT_OFFSET
 #else
@@ -130,6 +154,7 @@
  *
  * Work as expected.
  */
+/* 也即关抢占以及softirq */
 #define SOFTIRQ_LOCK_OFFSET (SOFTIRQ_DISABLE_OFFSET + PREEMPT_LOCK_OFFSET)
 
 /*
@@ -145,6 +170,7 @@
  * Check whether we were atomic before we did preempt_disable():
  * (used by the scheduler)
  */
+/* 检查在我们调用 preempt_disable() 之前是否处于原子上下文中： 由调度器使用 */
 #define in_atomic_preempt_off() (preempt_count() != PREEMPT_DISABLE_OFFSET)
 
 #if defined(CONFIG_DEBUG_PREEMPT) || defined(CONFIG_TRACE_PREEMPT_TOGGLE)

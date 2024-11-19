@@ -530,17 +530,28 @@ extern bool force_irqthreads;
    al. should be converted to tasklets, not to softirqs.
  */
 
+/* 软中断类型定义 */
 enum
 {
+	/* 用于高优先级的tasklet */
 	HI_SOFTIRQ=0,
+	/* for software timer的（所谓software timer就是说该timer是基于系统tick的） */
 	TIMER_SOFTIRQ,
+	/* 用于网卡数据收发的 */
 	NET_TX_SOFTIRQ,
+	/* 用于网卡数据收发的 */
 	NET_RX_SOFTIRQ,
+	/* 是用于block device的 */
 	BLOCK_SOFTIRQ,
+	/* 用于block device的 */
 	IRQ_POLL_SOFTIRQ,
+	/* 用于普通的tasklet */
 	TASKLET_SOFTIRQ,
+	/* 用于多CPU之间的负载均衡的 */
 	SCHED_SOFTIRQ,
+	/* 用于高精度timer的 */
 	HRTIMER_SOFTIRQ,
+	/* 是处理RCU的 */
 	RCU_SOFTIRQ,    /* Preferable RCU should always be the last softirq */
 
 	NR_SOFTIRQS

@@ -142,6 +142,11 @@ static inline void apply_alternatives_module(void *start, size_t length) { }
  * 2. Not contain a branch target that is used outside of the
  *    alternative sequence it is defined in (branches into an
  *    alternative sequence are not fixed up).
+备用序列
+当能力不存在的情况时，相关的代码将按照正常方式汇编和链接。这段代码没有任何限制。
+当能力存在的情况时，相关的代码将汇编到一个特殊的节中，以便用于动态补丁。该情况下的代码必须：
+- 与默认代码序列的长度（以字节为单位）完全相同。
+- 不包含在其定义的备用序列之外使用的跳转目标（跳转进入备用序列的情况不会被修复）。
  */
 
 /*

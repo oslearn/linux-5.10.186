@@ -46,8 +46,11 @@
 	.endm
 
 	.macro	clear_gp_regs
+	/* 创建一个循环，变量n从0到29，分别表示寄存器x0到x29 */
 	.irp	n,0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29
+	/* 将寄存器xn的值设置为0 */
 	mov	x\n, xzr
+	/* 结束循环 */
 	.endr
 	.endm
 
@@ -62,7 +65,9 @@
 
 /* 宏定义：先检查栈空间是否溢出 然后跳转到指定的异常处理标签label */
 	.macro kernel_ventry, el, label, regsize = 64
+	/* 128字节对齐 */
 	.align 7
+	/* EL0 */
 .Lventry_start\@:
 	.if	\el == 0
 	/*
@@ -79,6 +84,7 @@
 .Lskip_tramp_vectors_cleanup\@:
 	.endif
 
+/* 非EL0，直接到这里 */
 	sub	sp, sp, #S_FRAME_SIZE
 #ifdef CONFIG_VMAP_STACK
 	/*
@@ -140,6 +146,7 @@
 	 * This macro corrupts x0-x3. It is the caller's duty  to save/restore
 	 * them if required.
 	 */
+	/* 这段宏会破坏 x0-x3。调用者有责任在需要时保存/恢复它们。 */
 	.macro	apply_ssbd, state, tmp1, tmp2
 alternative_cb	spectre_v4_patch_fw_mitigation_enable
 	b	.L__asm_ssbd_skip\@		// Patched to NOP
@@ -157,6 +164,7 @@ alternative_cb_end
 	.endm
 
 	/* Check for MTE asynchronous tag check faults */
+	/* 内存错误标识检查 */
 	.macro check_mte_async_tcf, tmp, ti_flags
 #ifdef CONFIG_ARM64_MTE
 	.arch_extension lse
@@ -184,10 +192,21 @@ alternative_else_nop_endif
 #endif
 	.endm
 
+
+
+
+
+
+
+/* 上下文保存
+el:发生异常的EL
+ */
 	.macro	kernel_entry, el, regsize = 64
 	.if	\regsize == 32
 	mov	w0, w0				// zero upper 32 bits of x0
 	.endif
+	/* 用于同时存储两个寄存器的值存储到内存的连续地址中 */
+	/* 上下文保存 */
 	stp	x0, x1, [sp, #16 * 0]
 	stp	x2, x3, [sp, #16 * 1]
 	stp	x4, x5, [sp, #16 * 2]
@@ -205,37 +224,58 @@ alternative_else_nop_endif
 	stp	x28, x29, [sp, #16 * 14]
 
 	.if	\el == 0
+	/* 清空x0到x29寄存器，由于前面保存了，因此这里清空不影响 */
 	clear_gp_regs
+	/* 读取任务栈sp指针到x21 */
 	mrs	x21, sp_el0
+	/* 这里也即读取当前正在执行的任务 ，这里也即读取到r28中*/
 	ldr_this_cpu	tsk, __entry_task, x20
+	/* 将__entry_task也即当前正在执行的task保存到sp_el0 */
 	msr	sp_el0, tsk
 
 	/*
 	 * Ensure MDSCR_EL1.SS is clear, since we can unmask debug exceptions
 	 * when scheduling.
 	 */
+	/* 读取当前任务的thread_info.flags到x19 */
 	ldr	x19, [tsk, #TSK_TI_FLAGS]
+	/* 清除flag中的单步调试标识 */
 	disable_step_tsk x19, x20
 
 	/* Check for asynchronous tag check faults in user space */
+	/* 内存错误标识检查，这里跳过 */
 	check_mte_async_tcf x22, x23
+	/* 跳过分析 */
 	apply_ssbd 1, x22, x23
 
+	/* 暂不分析 */
 	ptrauth_keys_install_kernel tsk, x20, x22, x23
 
+	/* 读取当前任务的影子栈到scs_sp */
 	scs_load_current
 	.else
+	/* EL=1 */
+	/* 计算sp+pt_reg大小 */
 	add	x21, sp, #S_FRAME_SIZE
+	/* 获取当前的sp_el0对应的任务 */
 	get_current_task tsk
 	/* Save the task's original addr_limit and set USER_DS */
+	/* 读取thread INFO中的addr_limit的值 */
 	ldr	x20, [tsk, #TSK_TI_ADDR_LIMIT]
+	/* 保存地址限制到regs信息中 */
 	str	x20, [sp, #S_ORIG_ADDR_LIMIT]
+	/* 设置x20的值 支持的虚拟地址最大值的掩码 */
 	mov	x20, #USER_DS
+	/* 重新设置tsk的虚拟地址的最大值限制 */
 	str	x20, [tsk, #TSK_TI_ADDR_LIMIT]
 	/* No need to reset PSTATE.UAO, hardware's already set it to 0 for us */
 	.endif /* \el == 0 */
+
+	/* 读取异常返回地址 */
 	mrs	x22, elr_el1
+	/* 读取异常状态 */
 	mrs	x23, spsr_el1
+	/* 保存lr和sp栈基地址 到栈空间中 */
 	stp	lr, x21, [sp, #S_LR]
 
 	/*
@@ -243,28 +283,59 @@ alternative_else_nop_endif
 	 * time the exception was taken (in case we attempt to walk the call
 	 * stack later), chain it together with the stack frames.
 	 */
+	/* 为了能够在异常发生时转储 struct pt_regs 的内容（以便在稍后尝试遍历调用栈时使用），将其与栈帧链接在一起。 */
 	.if \el == 0
+	/* LQ：这里对应的栈帧结构体具体是什么 */
 	stp	xzr, xzr, [sp, #S_STACKFRAME]
 	.else
+	/* 保存栈帧29  22：异常返回地址，也即ELR 干嘛的 */
 	stp	x29, x22, [sp, #S_STACKFRAME]
 	.endif
+	/* x29 为sp+栈帧大小位置 */
 	add	x29, sp, #S_STACKFRAME
 
+/* TTBR0和TTBR1分别用于保存用户空间和内核空间的一级页表 */
 #ifdef CONFIG_ARM64_SW_TTBR0_PAN
 alternative_if_not ARM64_HAS_PAN
 	bl	__swpan_entry_el\el
 alternative_else_nop_endif
 #endif
 
+	/* 分别保存异常返回地址以及spsr到pt_regs中 */
 	stp	x22, x23, [sp, #S_PC]
 
 	/* Not in a syscall by default (el0_svc overwrites for real syscall) */
+	/* 默认情况下不在系统调用中（el0_svc 会覆盖以执行真正的系统调用） */
 	.if	\el == 0
+	/* 设置非系统调用标识 （-1） */
 	mov	w21, #NO_SYSCALL
 	str	w21, [sp, #S_SYSCALLNO]
 	.endif
 
 	/* Save pmr */
+/* 
+这段ARM汇编代码主要用于保存和设置中断优先级掩码寄存器（Performance Monitors Receiver，PMR）的值。具体解释如下：
+
+alternative_if ARM64_HAS_IRQ_PRIO_MASKING：这是一个条件编译指令，表示只有在支持中断优先级掩码的ARM64
+架构下才会执行后面的代码。
+
+mrs_s x20, SYS_ICC_PMR_EL1：这条指令将系统控制协处理器（System Control Coprocessor，SCP）的中断配置
+控制器（Interrupt Configuration Controller，ICC）的PMR_EL1寄存器的值读取到通用寄存器x20中。PMR_EL1寄
+存器用于控制中断优先级掩码。
+
+str x20, [sp, #S_PMR_SAVE]：这条指令将x20寄存器中的值存储到栈指针（sp）指向的内存地址中，偏移量为
+S_PMR_SAVE。这里的目的是保存当前的PMR_EL1寄存器值。
+
+mov x20, #GIC_PRIO_IRQON | GIC_PRIO_PSR_I_SET：这条指令将常量GIC_PRIO_IRQON和GIC_PRIO_PSR_I_SET
+进行按位或操作，并将结果存储到x20寄存器中。这两个常量的值分别表示启用中断优先级掩码和设置中断优先级掩码的标志位。
+
+msr_s SYS_ICC_PMR_EL1, x20：这条指令将x20寄存器中的值写入到SCP的ICC的PMR_EL1寄存器中，从而更新中断优先级掩码的配置。
+
+alternative_else_nop_endif：这是一个条件编译指令，表示在其他情况下（即不支持中断优先级掩码的ARM64架构），
+不执行任何操作（nop）。
+
+总结：这段代码的主要作用是在支持中断优先级掩码的ARM64架构下，保存当前的PMR_EL1寄存器值，并设置新的中断优先级掩码配置。
+ */
 alternative_if ARM64_HAS_IRQ_PRIO_MASKING
 	mrs_s	x20, SYS_ICC_PMR_EL1
 	str	x20, [sp, #S_PMR_SAVE]
@@ -289,11 +360,20 @@ alternative_else_nop_endif
 	*/
 	.endm
 
+
+
+
+
+
+
+/* 内核退出函数 */
 	.macro	kernel_exit, el
 	.if	\el != 0
+	/* 关所有中断 */
 	disable_daif
 
 	/* Restore the task's original addr_limit. */
+	/* 恢复任务的地址限制 */
 	ldr	x20, [sp, #S_ORIG_ADDR_LIMIT]
 	str	x20, [tsk, #TSK_TI_ADDR_LIMIT]
 
@@ -310,6 +390,7 @@ alternative_if ARM64_HAS_IRQ_PRIO_MASKING
 .L__skip_pmr_sync\@:
 alternative_else_nop_endif
 
+	/* 读取elr以及spsr的值 */
 	ldp	x21, x22, [sp, #S_PC]		// load ELR, SPSR
 
 #ifdef CONFIG_ARM64_SW_TTBR0_PAN
@@ -319,8 +400,11 @@ alternative_else_nop_endif
 #endif
 
 	.if	\el == 0
+	/* 获取用户态栈空间的值 */
 	ldr	x23, [sp, #S_SP]		// load return stack pointer
+	/* 恢复用户态栈指针 */
 	msr	sp_el0, x23
+	/* 如果为1，则说明执行在32位模式 */
 	tst	x22, #PSR_MODE32_BIT		// native task?
 	b.eq	3f
 
@@ -335,6 +419,7 @@ alternative_if ARM64_WORKAROUND_845719
 alternative_else_nop_endif
 #endif
 3:
+	/* 影子栈恢复动作 */
 	scs_save tsk, x0
 
 	/* No kernel C function calls after this as user keys are set. */
@@ -343,6 +428,7 @@ alternative_else_nop_endif
 	apply_ssbd 0, x0, x1
 	.endif
 
+	/* 恢复寄存器现场值 */
 	msr	elr_el1, x21			// set up the return data
 	msr	spsr_el1, x22
 	ldp	x0, x1, [sp, #16 * 0]
@@ -377,14 +463,18 @@ alternative_else_nop_endif
 	br	x30
 #endif
 	.else
+	/*  */
 	ldr	lr, [sp, #S_LR]
+	/* 恢复sp指针 */
 	add	sp, sp, #S_FRAME_SIZE		// restore sp
 
 	/* Ensure any device/NC reads complete */
 	alternative_insn nop, "dmb sy", ARM64_WORKAROUND_1508412
 
+	/* 异常返回 */
 	eret
 	.endif
+	/* 推测屏障 */
 	sb
 	.endm
 
@@ -431,29 +521,39 @@ SYM_CODE_START_LOCAL(__swpan_exit_el0)
 SYM_CODE_END(__swpan_exit_el0)
 #endif
 
+/* 切换到中断栈中 */
 	.macro	irq_stack_entry
 	mov	x19, sp			// preserve the original sp
+	/* 保留原始影子栈 这里不执行内容 */
 	scs_save tsk			// preserve the original shadow stack
 
 	/*
 	 * Compare sp with the base of the task stack.
 	 * If the top ~(THREAD_SIZE - 1) bits match, we are on a task stack,
 	 * and should switch to the irq stack.
+	 将 sp 与任务栈的基地址进行比较。
+	 如果顶部 ~(THREAD_SIZE - 1) 位匹配，我们就在任务栈上，
+	 并且应该切换到 irq 栈。
 	 */
 	ldr	x25, [tsk, TSK_STACK]
 	eor	x25, x25, x19
 	and	x25, x25, #~(THREAD_SIZE - 1)
 	cbnz	x25, 9998f
 
+	/* 读取当前cpu的中断栈指针，这里应该是指向的栈基地址 */
 	ldr_this_cpu x25, irq_stack_ptr, x26
+	/* 中断栈大小 */
 	mov	x26, #IRQ_STACK_SIZE
+	/* 计算栈顶地址 */
 	add	x26, x25, x26
 
 	/* switch to the irq stack */
+	/* 使用中断栈 */
 	mov	sp, x26
 
 #ifdef CONFIG_SHADOW_CALL_STACK
 	/* also switch to the irq shadow stack */
+	/* 影子调用栈 */
 	adr_this_cpu scs_sp, irq_shadow_call_stack, x26
 #endif
 
@@ -464,9 +564,13 @@ SYM_CODE_END(__swpan_exit_el0)
 	 * The callee-saved regs (x19-x29) should be preserved between
 	 * irq_stack_entry and irq_stack_exit, but note that kernel_entry
 	 * uses x20-x23 to store data for later use.
+	 * 被调用者保存的寄存器（x19-x29）在 irq_stack_entry 和 irq_stack_exit 
+	 * 之间应当被保留，但请注意，kernel_entry 使用 x20-x23 来存储后续使用的数据。
 	 */
 	.macro	irq_stack_exit
+	/* 因为19应该是被调用者保存，因此x19就是之前保存的sp地址，因此这里直接恢复即可 */
 	mov	sp, x19
+	/* 空 */
 	scs_load_current
 	.endm
 
@@ -475,11 +579,14 @@ tsk	.req	x28		// current thread_info
 
 /*
  * Interrupt handling.
+ * 中断处理函数  传入的handler为 handle_arch_irq
  */
 	.macro	irq_handler, handler:req
 	ldr_l	x1, \handler
 	mov	x0, sp
+	/* 切换中断栈 */
 	irq_stack_entry
+	/* 跳转到handler执行，并保存返回地址到lr中 */
 	blr	x1
 	irq_stack_exit
 	.endm
@@ -507,15 +614,20 @@ alternative_endif
 #endif
 	.endm
 
+
+/* el1 中断处理函数 */
 	.macro el1_interrupt_handler, handler:req
+	/* 仅关中断 */
 	enable_da_f
 
 	mov	x0, sp
 	bl	enter_el1_irq_or_nmi
 
+	/* 调用irq_handler宏进行处理中断  这里传入的handler为 handle_arch_irq */
 	irq_handler	\handler
 
 #ifdef CONFIG_PREEMPTION
+	/* 获取当前任务的抢占计数 */
 	ldr	x24, [tsk, #TSK_TI_PREEMPT]	// get preempt count
 alternative_if ARM64_HAS_IRQ_PRIO_MASKING
 	/*
@@ -525,12 +637,16 @@ alternative_if ARM64_HAS_IRQ_PRIO_MASKING
 	mrs	x0, daif
 	orr	x24, x24, x0
 alternative_else_nop_endif
+	/* 抢占计数不为0，则跳转到1f,也即不支持被抢占 */
 	cbnz	x24, 1f				// preempt count != 0 || NMI return path
+	/* 中断中进行抢占调度 */
 	bl	arm64_preempt_schedule_irq	// irq en/disable is done inside
 1:
 #endif
 
+	/* 不支持被抢占场景： */
 	mov	x0, sp
+	/* 退出中断或者nmi */
 	bl	exit_el1_irq_or_nmi
 	.endm
 
@@ -556,22 +672,27 @@ alternative_else_nop_endif
 	.align	11
 SYM_CODE_START(vectors)
 /* 异常等级 标号  也即这里跳转到el1_sync_invalid执行 */
+/* Current EL with SP0 */
 	kernel_ventry	1, sync_invalid			// Synchronous EL1t
 	kernel_ventry	1, irq_invalid			// IRQ EL1t
 	kernel_ventry	1, fiq_invalid			// FIQ EL1t
 	/* 发生了错误 执行 el1_error_invalid */
 	kernel_ventry	1, error_invalid		// Error EL1t
 
+/* Current EL with SPx */
 	kernel_ventry	1, sync				// Synchronous EL1h
 	kernel_ventry	1, irq				// IRQ EL1h
 	kernel_ventry	1, fiq_invalid			// FIQ EL1h
 	kernel_ventry	1, error			// Error EL1h
 
+/* Lower EL using AArch64 */
 	kernel_ventry	0, sync				// Synchronous 64-bit EL0
 	kernel_ventry	0, irq				// IRQ 64-bit EL0
 	kernel_ventry	0, fiq_invalid			// FIQ 64-bit EL0
 	kernel_ventry	0, error			// Error 64-bit EL0
 
+/* Lower EL using AArch32 */
+/* 也即64位系统下是否支持32位应用 */
 #ifdef CONFIG_COMPAT
 	kernel_ventry	0, sync_compat, 32		// Synchronous 32-bit EL0
 	kernel_ventry	0, irq_compat, 32		// IRQ 32-bit EL0
@@ -626,6 +747,7 @@ __bad_stack:
 	.endm
 
 SYM_CODE_START_LOCAL(el0_sync_invalid)
+/* 这里进入上面的流程 */
 	inv_entry 0, BAD_SYNC
 SYM_CODE_END(el0_sync_invalid)
 
@@ -725,9 +847,13 @@ el0_irq_naked:
 SYM_CODE_END(el0_irq)
 
 SYM_CODE_START_LOCAL(el1_error)
+	/* 上下文保存 */
 	kernel_entry 1
+	/* 参数2：异常状态寄存器 */
 	mrs	x1, esr_el1
+	/*  */
 	enable_dbg
+	/* 参数1：sp指针 */
 	mov	x0, sp
 	bl	do_serror
 	kernel_exit 1
@@ -1006,6 +1132,12 @@ SYM_CODE_END(__bp_harden_el1_vectors)
  *   x1 = next task_struct
  * Previous and next are guaranteed not to be the same.
  *
+ */
+/* 
+AArch64 的寄存器切换。需要保存和恢复被调用者保存的寄存器。在进入时：
+	x0 = 前一个 task_struct（必须在切换过程中保留）
+	x1 = 下一个 task_struct
+前一个和下一个保证不会是相同的
  */
 SYM_FUNC_START(cpu_switch_to)
 	mov	x10, #THREAD_CPU_CONTEXT

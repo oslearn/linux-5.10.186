@@ -23,6 +23,7 @@
  *
  * which gets simplified as :
  */
+/* 传入虚拟地址建立完整的页表需要的level级别数 */
 #define ARM64_HW_PGTABLE_LEVELS(va_bits) (((va_bits) - 4) / (PAGE_SHIFT - 3))
 
 /*
@@ -62,6 +63,7 @@
 #define PTRS_PER_PUD		PTRS_PER_PTE
 #endif
 
+/* PGDIR_SHIFT 决定了顶级页表条目能够映射的大小（根据配置，此级别可以是 0、1 或 2）。 */
 /*
  * PGDIR_SHIFT determines the size a top-level page table entry can map
  * (depending on the configuration, this level can be 0, 1 or 2).

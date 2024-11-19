@@ -709,6 +709,7 @@ typedef struct pglist_data {
 	 * zones may be populated, but it is the full list. It is referenced by
 	 * this node's node_zonelists as well as other node's node_zonelists.
 	 */
+	/* 该NUMA节点下的zone */
 	struct zone node_zones[MAX_NR_ZONES];
 
 	/*
@@ -716,10 +717,12 @@ typedef struct pglist_data {
 	 * Generally the first zones will be references to this node's
 	 * node_zones.
 	 */
+	/* 该NUMA节点的备用zone节点，按距离远近进行排列 */
 	struct zonelist node_zonelists[MAX_ZONELISTS];
 
 	int nr_zones; /* number of populated zones in this node */
 #ifdef CONFIG_FLAT_NODE_MEM_MAP	/* means !SPARSEMEM */
+	/* 节点内管理的所有物理页数组 */
 	struct page *node_mem_map;
 #ifdef CONFIG_PAGE_EXTENSION
 	struct page_ext *node_page_ext;
@@ -738,15 +741,21 @@ typedef struct pglist_data {
 	 *
 	 * Nests above zone->lock and zone->span_seqlock
 	 */
+	/* 保证多进程可以并发安全的访问 NUMA 节点 */
 	spinlock_t node_size_lock;
 #endif
+	/* NUMA中的第一个物理页PFN */
 	unsigned long node_start_pfn;
+	/* 总的可用物理页个数 */
 	unsigned long node_present_pages; /* total number of physical pages */
+	/* 总物理页个数，包括空洞页 */
 	unsigned long node_spanned_pages; /* total size of physical page
 					     range, including holes */
+	/* NUMA id */
 	int node_id;
 	wait_queue_head_t kswapd_wait;
 	wait_queue_head_t pfmemalloc_wait;
+	/* swapd线程 */
 	struct task_struct *kswapd;	/* Protected by
 					   mem_hotplug_begin/end() */
 	int kswapd_order;
@@ -757,7 +766,9 @@ typedef struct pglist_data {
 #ifdef CONFIG_COMPACTION
 	int kcompactd_max_order;
 	enum zone_type kcompactd_highest_zoneidx;
+	/* 等待队列 */
 	wait_queue_head_t kcompactd_wait;
+	/* 进行内存规整 */
 	struct task_struct *kcompactd;
 #endif
 	/*

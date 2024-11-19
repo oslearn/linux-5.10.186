@@ -787,6 +787,7 @@ const char *esr_get_class_string(u32 esr)
  * bad_mode handles the impossible case in the exception vector. This is always
  * fatal.
  */
+/* 处理不可能的异常处理模式 */
 asmlinkage void notrace bad_mode(struct pt_regs *regs, int reason, unsigned int esr)
 {
 	arm64_enter_nmi(regs);
@@ -798,6 +799,7 @@ asmlinkage void notrace bad_mode(struct pt_regs *regs, int reason, unsigned int 
 		esr_get_class_string(esr));
 
 	__show_regs(regs);
+	/* 关中断 */
 	local_daif_mask();
 	panic("bad mode");
 }
@@ -862,6 +864,7 @@ void __noreturn arm64_serror_panic(struct pt_regs *regs, u32 esr)
 
 	pr_crit("SError Interrupt on CPU%d, code 0x%08x -- %s\n",
 		smp_processor_id(), esr, esr_get_class_string(esr));
+	/* 打印寄存器信息 */
 	if (regs)
 		__show_regs(regs);
 
@@ -903,6 +906,9 @@ bool arm64_is_fatal_ras_serror(struct pt_regs *regs, unsigned int esr)
 	}
 }
 
+/* regs:sp指针
+   esr：异常信息寄存器
+ */
 asmlinkage void noinstr do_serror(struct pt_regs *regs, unsigned int esr)
 {
 	arm64_enter_nmi(regs);

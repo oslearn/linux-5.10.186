@@ -797,6 +797,8 @@ config DEBUG_VIRTUAL
 	help
 	  Enable some costly sanity checks in virtual to page code. This can
 	  catch mistakes with virt_to_page() and friends.
+	  #在虚拟到页面代码中启用一些耗费资源的完整性检查。
+	  #这可以捕捉到使用 virt_to_page() 等函数时的错误
 
 	  If unsure, say N.
 

@@ -60,6 +60,8 @@ static inline void cpu_switch_mm(pgd_t *pgd, struct mm_struct *mm)
  * TCR_T0SZ(VA_BITS), unless system RAM is positioned very high in
  * physical memory, in which case it will be smaller.
  */
+/* 当ID映射处于活动状态时使用的TCR.T0SZ值。通常等于TCR_T0SZ(VA_BITS)，
+除非系统RAM位于物理内存的非常高的位置，在这种情况下，它的值会更小。 */
 extern u64 idmap_t0sz;
 extern u64 idmap_ptrs_per_pgd;
 

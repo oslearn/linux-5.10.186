@@ -109,6 +109,9 @@
  * userspace was not via SVC, or otherwise a tracer cancelled the syscall.
  *
  * This must have the value -1, for ABI compatibility with ptrace etc.
+如果 pt_regs.syscallno == NO_SYSCALL，则线程并未执行系统调用——即，它最近一次从
+用户空间进入内核并非通过 SVC，或者由追踪器取消了该系统调用。
+这个值必须为 -1，以与 ptrace 等保持 ABI 兼容性。
  */
 #define NO_SYSCALL (-1)
 

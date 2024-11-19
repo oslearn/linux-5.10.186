@@ -2032,10 +2032,13 @@ static void __init init_timer_cpus(void)
 		init_timer_cpu(cpu);
 }
 
+/* 定时器初始化 */
+/* LTODO： */
 void __init init_timers(void)
 {
 	init_timer_cpus();
 	posix_cputimers_init_work();
+	/* 软中断注册 */
 	open_softirq(TIMER_SOFTIRQ, run_timer_softirq);
 }
 

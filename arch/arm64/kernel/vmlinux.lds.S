@@ -157,8 +157,12 @@ SECTIONS
 	_etext = .;			/* End of text section */
 
 	/* everything from this point to __init_begin will be marked RO NX */
+	/* 这里包括了所有的只读部分内容 */
 	RO_DATA(PAGE_SIZE)
 
+/* identify map 虚实地址相同
+在MMU打开之前，CPU访问的都是物理地址，那么当MMU打开后访问的就是虚拟地址了，
+这段页表的映射就是从CPU到打开MMU之前的这段代码物理地址的映射，防止开启MMU后，无法获取页表 */
 	idmap_pg_dir = .;
 	. += IDMAP_DIR_SIZE;
 	idmap_pg_end = .;
@@ -171,6 +175,7 @@ SECTIONS
 	reserved_pg_dir = .;
 	. += PAGE_SIZE;
 
+/* Linux内核编译后，kernel image是需要进行映射的，包括text，data等各种段 */
 	swapper_pg_dir = .;
 	. += PAGE_SIZE;
 
@@ -260,8 +265,10 @@ SECTIONS
 
 	BSS_SECTION(0, 0, 0)
 
+	/* 初始页表  可以看到这里是放到的bss之后，避免了覆盖问题（arm32中是放在ram起始位置的） */
 	. = ALIGN(PAGE_SIZE);
 	init_pg_dir = .;
+	/* 初始页表的空间大小 */
 	. += INIT_DIR_SIZE;
 	init_pg_end = .;
 

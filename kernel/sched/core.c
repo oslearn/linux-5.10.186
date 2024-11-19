@@ -1795,6 +1795,8 @@ static struct rq *__migrate_task(struct rq *rq, struct rq_flags *rf,
  * and performs thread migration by bumping thread off CPU then
  * 'pushing' onto another runqueue.
  */
+/* migration_cpu_stop - 这将由一个高优先级的停止线程执行，执行线程迁移，
+通过将线程移出 CPU 然后“推送”到另一个运行队列来实现。 */
 static int migration_cpu_stop(void *data)
 {
 	struct migration_arg *arg = data;

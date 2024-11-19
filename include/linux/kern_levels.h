@@ -2,6 +2,7 @@
 #ifndef __KERN_LEVELS_H__
 #define __KERN_LEVELS_H__
 
+/* 预定义的打印等级 */
 #define KERN_SOH	"\001"		/* ASCII Start Of Header */
 #define KERN_SOH_ASCII	'\001'
 
@@ -21,6 +22,8 @@
  * line that had no enclosing \n). Only to be used by core/arch code
  * during early bootup (a continued line is not SMP-safe otherwise).
  */
+/* 这是对“续行”日志输出的注释（仅在没有封闭 \n 的行之后使用）。
+仅供核心/架构代码在早期启动过程中使用（因为续行在其他情况下不是 SMP 安全的）。 */
 #define KERN_CONT	KERN_SOH "c"
 
 /* integer equivalents of KERN_<LEVEL> */

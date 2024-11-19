@@ -40,12 +40,16 @@
 #define NO_BLOCK_MAPPINGS	BIT(0)
 #define NO_CONT_MAPPINGS	BIT(1)
 
+/* 64-48=16   __idmap_text_end 地址的前导0的位数，如果小于了16，则说明该地址在实际的物理地址空间中大于了48位空间 */
 u64 idmap_t0sz = TCR_T0SZ(VA_BITS_MIN);
+/* 1<<（32-21） 保存的是用于pdg索引的位数，而如果实际的物理地址空间大于了48位，则pdg表的大小会更大，因此用于索引的位数也发生了变化 */
 u64 idmap_ptrs_per_pgd = PTRS_PER_PGD;
 
+/* 记录虚拟地址的位数 */
 u64 __section(".mmuoff.data.write") vabits_actual;
 EXPORT_SYMBOL(vabits_actual);
 
+/* 似乎也是用于实现虚拟地址到物理地址的转换，该值的含义似乎是内核镜像的偏移地址 */
 u64 kimage_voffset __ro_after_init;
 EXPORT_SYMBOL(kimage_voffset);
 
@@ -56,8 +60,12 @@ EXPORT_SYMBOL(kimage_voffset);
 unsigned long empty_zero_page[PAGE_SIZE / sizeof(unsigned long)] __page_aligned_bss;
 EXPORT_SYMBOL(empty_zero_page);
 
+/* bm_pud/bm_pmd/bm_pte是三个全局数组，相当于是中间的页表，存放各级页表的entry */
+/* 同样是512个表项 */
 static pte_t bm_pte[PTRS_PER_PTE] __page_aligned_bss;
+/* (1 << (PAGE_SHIFT - 3)) 也即1<<9  512个表项 */
 static pmd_t bm_pmd[PTRS_PER_PMD] __page_aligned_bss __maybe_unused;
+/* #define PTRS_PER_PUD	1   因此pud只有一个表项 */
 static pud_t bm_pud[PTRS_PER_PUD] __page_aligned_bss __maybe_unused;
 
 static DEFINE_SPINLOCK(swapper_pgdir_lock);
@@ -1228,17 +1236,27 @@ static inline pte_t * fixmap_pte(unsigned long addr)
  * lm_alias so __p*d_populate functions must be used to populate with the
  * physical address from __pa_symbol.
  */
+/* pd_populate 函数调用 virt_to_phys 是隐式的，因此不能直接用于内核符号（bm_pd）。
+此函数被调用得过早，无法使用 lm_alias，因此必须使用 __p*d_populate 函数来填充来自
+ __pa_symbol 的物理地址。 */
+
+ /* 这里也即建立一个页表的映射框架，但是内部具体的表项是没有填充的 */
 void __init early_fixmap_init(void)
 {
 	pgd_t *pgdp;
 	p4d_t *p4dp, p4d;
 	pud_t *pudp;
 	pmd_t *pmdp;
+	/* #define FIXADDR_SIZE	(__end_of_permanent_fixed_addresses << PAGE_SHIFT) */
+	/* #define FIXADDR_START	(FIXADDR_TOP - FIXADDR_SIZE) */
+	/* 定义了fixed map的起始地址，位于arch/arm64/include/asm/fixmap.h中 */
 	unsigned long addr = FIXADDR_START;
 
+	/* 获取addr地址对应pgd全局页表中的entry，而这个pgd全局页表正是swapper_pg_dir全局页表 */
 	pgdp = pgd_offset_k(addr);
 	p4dp = p4d_offset(pgdp, addr);
 	p4d = READ_ONCE(*p4dp);
+	/* 下面分别将bm_pud bm_pmd bm_pte的物理地址写到pgd、pud、pmd页表目录中去 */
 	if (CONFIG_PGTABLE_LEVELS > 3 &&
 	    !(p4d_none(p4d) || p4d_page_paddr(p4d) == __pa_symbol(bm_pud))) {
 		/*
@@ -1303,8 +1321,24 @@ void __set_fixmap(enum fixed_addresses idx,
 	}
 }
 
+/* 
+dt_phys：设备树物理地址
+size：映射大小
+prot
+ret：实际的fdt起始虚拟地址
+ */
+
+/**
+ * @brief 
+ * 
+ * @param[] dt_phys 设备树物理地址
+ * @param[] size 映射大小，来源于头部信息
+ * @param[] prot 内存属性
+ * @return void* 
+ */
 void *__init fixmap_remap_fdt(phys_addr_t dt_phys, int *size, pgprot_t prot)
 {
+	/* 获取对应的虚拟地址 */
 	const u64 dt_virt_base = __fix_to_virt(FIX_FDT);
 	int offset;
 	void *dt_virt;
@@ -1316,6 +1350,8 @@ void *__init fixmap_remap_fdt(phys_addr_t dt_phys, int *size, pgprot_t prot)
 	 * fields of the FDT header after mapping the first chunk, double check
 	 * here if that is indeed the case.
 	 */
+	/* 检查物理 FDT 地址是否已设置并满足最小对齐要求。由于我们依赖 MIN_FDT_ALIGN 至少为 8 字节，
+	以便在映射第一个块后能够始终访问 FDT 头部的魔术字段和大小字段，因此在这里再确认一下是否确实如此。 */
 	BUILD_BUG_ON(MIN_FDT_ALIGN < 8);
 	if (!dt_phys || dt_phys % MIN_FDT_ALIGN)
 		return NULL;
@@ -1330,25 +1366,38 @@ void *__init fixmap_remap_fdt(phys_addr_t dt_phys, int *size, pgprot_t prot)
 	 * On 4k pages, we'll use section mappings for the FDT so we only
 	 * have to be in the same PUD.
 	 */
+/* 
+确保 FDT 区域可以被映射，而无需分配额外的转换表页，以便在这么早的时候调用 create_mapping_noalloc() 
+是安全的。
+
+在 64k 页面上，FDT 将使用 PTE 进行映射，因此我们需要与其余的 fixmap 处于同一个 PMD 中。  
+
+在 4k 页面上，我们将使用节映射来映射 FDT，因此我们只需处于同一个 PUD 中。
+ */
 	BUILD_BUG_ON(dt_virt_base % SZ_2M);
 
 	BUILD_BUG_ON(__fix_to_virt(FIX_FDT_END) >> SWAPPER_TABLE_SHIFT !=
 		     __fix_to_virt(FIX_BTMAP_BEGIN) >> SWAPPER_TABLE_SHIFT);
 
 	offset = dt_phys % SWAPPER_BLOCK_SIZE;
+	/* 实际的dt虚拟地址起始位置 因为dt并不一定是按页对齐的地址开始存储的 */
 	dt_virt = (void *)dt_virt_base + offset;
 
 	/* map the first chunk so we can read the size from the header */
+	/* 建立映射 */
 	create_mapping_noalloc(round_down(dt_phys, SWAPPER_BLOCK_SIZE),
 			dt_virt_base, SWAPPER_BLOCK_SIZE, prot);
 
+	/* 读取magic */
 	if (fdt_magic(dt_virt) != FDT_MAGIC)
 		return NULL;
 
+	/* 读取ftd的大小 */
 	*size = fdt_totalsize(dt_virt);
 	if (*size > MAX_FDT_SIZE)
 		return NULL;
 
+	/* 如果大于了一个页 */
 	if (offset + *size > SWAPPER_BLOCK_SIZE)
 		create_mapping_noalloc(round_down(dt_phys, SWAPPER_BLOCK_SIZE), dt_virt_base,
 			       round_up(offset + *size, SWAPPER_BLOCK_SIZE), prot);
