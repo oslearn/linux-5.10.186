@@ -184,6 +184,18 @@ extern bool initcall_debug;
  * as KEEP() in the linker script.
  */
 
+/* 
+初始化调用现已按功能分组到不同的子部分。子部分内部的排序由链接顺序决定。
+
+为了向后兼容，initcall()将调用放入设备初始化子部分。
+
+__define_initcall() 的 id 参数是必要的，因为多个初始化调用可以指向同一个处理程序，
+而不会导致重复符号构建错误。
+
+初始化调用通过将指针放置在初始化调用部分来运行，内核在运行时对此进行迭代。
+链接器可以进行死代码/数据消除，并将其完全移除，因此初始化调用部分必须在链接脚本
+中标记为 KEEP()。
+ */
 #ifdef CONFIG_HAVE_ARCH_PREL32_RELOCATIONS
 #define ___define_initcall(fn, id, __sec)			\
 	__ADDRESSABLE(fn)					\
@@ -212,6 +224,10 @@ extern bool initcall_debug;
  *
  * This only exists for built-in code, not for modules.
  * Keep main.c:initcall_level_names[] in sync.
+ */
+/* 
+"纯粹的" 初始化调用没有依赖于其他任何东西，纯粹是初始化那些无法静态初始化的变量。
+这仅适用于内置代码，而不适用于模块。请确保 main.c:initcall_level_names[] 保持同步。
  */
 #define pure_initcall(fn)		__define_initcall(fn, 0)
 

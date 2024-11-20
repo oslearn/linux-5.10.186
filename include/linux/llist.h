@@ -217,6 +217,11 @@ static inline bool llist_add(struct llist_node *new, struct llist_head *head)
  * return the pointer to the first entry.  The order of entries
  * deleted is from the newest to the oldest added one.
  */
+/* 
+从无锁列表中删除所有条目
+* @head: 要删除所有条目的无锁列表的头部
+ * 如果列表为空，则返回NULL，否则，删除所有条目并返回第一个条目的指针。删除的条目顺序是从最新添加到的最旧的一个。
+ */
 static inline struct llist_node *llist_del_all(struct llist_head *head)
 {
 	return xchg(&head->first, NULL);

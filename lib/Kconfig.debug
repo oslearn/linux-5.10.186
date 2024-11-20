@@ -194,6 +194,8 @@ config DEBUG_BUGVERBOSE
 	  Say Y here to make BUG() panics output the file name and line number
 	  of the BUG call as well as the EIP and oops trace.  This aids
 	  debugging but costs about 70-100K of memory.
+	  #在这里输入 Y，以使 BUG() 造成的 panic 输出 BUG 调用的文件名和行号，
+	  #以及 EIP 和 oops 跟踪信息。这有助于调试，但会占用大约 70-100K 的内存。
 
 endmenu # "printk and dmesg options"
 
@@ -932,11 +934,13 @@ config SOFTLOCKUP_DETECTOR
 	help
 	  Say Y here to enable the kernel to act as a watchdog to detect
 	  soft lockups.
+	  #通过watchdog检查soft lockup
 
 	  Softlockups are bugs that cause the kernel to loop in kernel
 	  mode for more than 20 seconds, without giving other tasks a
 	  chance to run.  The current stack trace is displayed upon
 	  detection and the system will stay locked up.
+	  #softlockup是内核的一个bug，在内核模式一直占着cpu超过20s
 
 config BOOTPARAM_SOFTLOCKUP_PANIC
 	bool "Panic (Reboot) On Soft Lockups"
@@ -965,11 +969,13 @@ config BOOTPARAM_SOFTLOCKUP_PANIC_VALUE
 config HARDLOCKUP_DETECTOR_PERF
 	bool
 	select SOFTLOCKUP_DETECTOR
+	#也即hardlookup检测功能
 
 #
 # Enables a timestamp based low pass filter to compensate for perf based
 # hard lockup detection which runs too fast due to turbo modes.
 #
+#启用基于时间戳的低通滤波器，以补偿由于涡轮模式导致的基于性能的硬锁检测运行过快的问题。
 config HARDLOCKUP_CHECK_TIMESTAMP
 	bool
 
@@ -991,6 +997,7 @@ config HARDLOCKUP_DETECTOR
 	  for more than 10 seconds, without letting other interrupts have a
 	  chance to run.  The current stack trace is displayed upon detection
 	  and the system will stay locked up.
+	#这里也即hardlockup功能使能
 
 config BOOTPARAM_HARDLOCKUP_PANIC
 	bool "Panic (Reboot) On Hard Lockups"
@@ -1434,6 +1441,7 @@ config TRACE_IRQFLAGS
 	help
 	  Enables hooks to interrupt enabling and disabling for
 	  either tracing or lock debugging.
+	  #启用中断启用和禁用的钩子，用于跟踪或锁调试。
 
 config TRACE_IRQFLAGS_NMI
 	def_bool y

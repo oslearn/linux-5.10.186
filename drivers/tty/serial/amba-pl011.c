@@ -2751,9 +2751,11 @@ static int sbsa_uart_probe(struct platform_device *pdev)
 	if (!uap)
 		return -ENOMEM;
 
+	/* 获取virq号 */
 	ret = platform_get_irq(pdev, 0);
 	if (ret < 0)
 		return ret;
+	/* 保存virq */
 	uap->port.irq	= ret;
 
 #ifdef CONFIG_ACPI_SPCR_TABLE

@@ -324,6 +324,7 @@ static void do_idle(void)
 	 * RCU relies on this call to be done outside of an RCU read-side
 	 * critical section.
 	 */
+	/* idle中执行函数对csd进行清理 */
 	flush_smp_call_function_from_idle();
 	schedule_idle();
 

@@ -494,6 +494,7 @@ static void kernfs_drain(struct kernfs_node *kn)
 
 /**
  * kernfs_get - get a reference count on a kernfs_node
+ * 引用计数+1，在kset创建sysfs文件夹后，会通过sysfs_get间接调用该函数
  * @kn: the target kernfs_node
  */
 void kernfs_get(struct kernfs_node *kn)
@@ -687,6 +688,17 @@ static struct kernfs_node *__kernfs_new_node(struct kernfs_root *root,
 	return NULL;
 }
 
+/**
+ * @brief 创建节点，在sysfs中创建属性文件的时候会使用到，在创建文件夹的时候，也即kobj的时候似乎也会使用到
+ * 
+ * @param[] parent 
+ * @param[] name 
+ * @param[] mode 
+ * @param[] uid 
+ * @param[] gid 
+ * @param[] flags 
+ * @return struct kernfs_node* 
+ */
 struct kernfs_node *kernfs_new_node(struct kernfs_node *parent,
 				    const char *name, umode_t mode,
 				    kuid_t uid, kgid_t gid,
@@ -1011,12 +1023,16 @@ void kernfs_destroy_root(struct kernfs_root *root)
 
 /**
  * kernfs_create_dir_ns - create a directory
+ * 创建文件目录，kset的kobj创建目录，也即赋值sd成员 以及 group创建的时候均会调用该函数
  * @parent: parent in which to create a new directory
+ * 当前文件夹的父目录
  * @name: name of the new directory
+ * 新文件夹节点名字
  * @mode: mode of the new directory
  * @uid: uid of the new directory
  * @gid: gid of the new directory
  * @priv: opaque data associated with the new directory
+ * 新文件夹的私有数据
  * @ns: optional namespace tag of the directory
  *
  * Returns the created node on success, ERR_PTR() value on failure.
@@ -1035,6 +1051,7 @@ struct kernfs_node *kernfs_create_dir_ns(struct kernfs_node *parent,
 	if (!kn)
 		return ERR_PTR(-ENOMEM);
 
+	/* 从这里可以看出，dir.root都是继承的 */
 	kn->dir.root = parent->dir.root;
 	kn->ns = ns;
 	kn->priv = priv;

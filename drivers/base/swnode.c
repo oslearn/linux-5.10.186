@@ -850,6 +850,15 @@ void fwnode_remove_software_node(struct fwnode_handle *fwnode)
 }
 EXPORT_SYMBOL_GPL(fwnode_remove_software_node);
 
+
+/**
+ * @brief 用于在软件节点层级中通知事件和状态更改
+ * 该函数在device_platform_notify函数中会被调用，用于通知
+ * 
+ * @param[] dev 
+ * @param[] action 
+ * @return int 
+ */
 int software_node_notify(struct device *dev, unsigned long action)
 {
 	struct fwnode_handle *fwnode = dev_fwnode(dev);
@@ -868,6 +877,7 @@ int software_node_notify(struct device *dev, unsigned long action)
 
 	switch (action) {
 	case KOBJ_ADD:
+	/* 如果是新增设备的kobj结点，则在sysfs下创建link连接 */
 		ret = sysfs_create_link(&dev->kobj, &swnode->kobj,
 					"software_node");
 		if (ret)

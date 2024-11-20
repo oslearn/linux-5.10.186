@@ -157,6 +157,10 @@ void __weak nmi_panic_self_stop(struct pt_regs *regs)
  * crash dump, it should save registers of each stopped CPU and disable
  * per-CPU features such as virtualization extensions.
  */
+/* 
+在发生 panic 时停止其他 CPU。架构相关的代码可以用更合适的版本来覆盖这一点。例如，
+如果架构支持崩溃转储，它应该保存每个停止的 CPU 的寄存器，并禁用每个 CPU 的特性，如虚拟化扩展。
+ */
 void __weak crash_smp_send_stop(void)
 {
 	static int cpus_stopped;
@@ -173,6 +177,8 @@ void __weak crash_smp_send_stop(void)
 	 * unfortunately means it may not be hardened to work in a panic
 	 * situation.
 	 */
+	/* 请注意，smp_send_stop 是通常的 SMP 关闭函数，但不幸的是，这意味着它可
+	能没有经过加固以在 panic 情况下正常工作。 */
 	smp_send_stop();
 	cpus_stopped = 1;
 }
@@ -257,6 +263,9 @@ void panic(const char *fmt, ...)
 		 * system on this thread.  Other threads are blocked by the
 		 * panic_mutex in panic().
 		 */
+		/* 该线程可能会在panic路径中触发另一个 WARN()。
+		   重置此状态可以防止额外的 WARN() 使该线程导致系统崩溃。其他线程在 panic() 
+		   中被 panic_mutex 阻塞。 */
 		panic_on_warn = 0;
 	}
 
@@ -266,6 +275,9 @@ void panic(const char *fmt, ...)
 	 * there is nothing to prevent an interrupt handler (that runs
 	 * after setting panic_cpu) from invoking panic() again.
 	 */
+	/* 禁用本地中断。这将防止 panic_smp_self_stop 导致第一个调用 panic 的
+	CPU 死锁，因为没有任何机制可以阻止在设置 panic_cpu 后运行的中断处理程序再次调用 panic()。 */
+	/* 关闭当前核中断 */
 	local_irq_disable();
 	preempt_disable_notrace();
 
@@ -284,12 +296,25 @@ void panic(const char *fmt, ...)
 	 * `old_cpu == this_cpu' means we came from nmi_panic() which sets
 	 * panic_cpu to this CPU.  In this case, this is also the 1st CPU.
 	 */
+	/* 可能直接从 panic 断言处来到这里，并且可能没有禁用抢占。从这里调用的一些函数
+	需要禁用抢占。但稍后启用它也没有意义……
+
+	这里只允许一个 CPU 执行 Panic 代码。对于多次并行调用 Panic，所有其他 CPU 要么
+	自行停止，要么会等待第一个 CPU 使用 smp_send_stop() 停止它们。
+
+	old_cpu == PANIC_CPU_INVALID 表示这是第一个到达这里的 CPU，所以可以继续。
+
+	old_cpu == this_cpu 表示我们是从 nmi_panic() 来的，该函数将 panic_cpu 设置为
+	这个 CPU。在这种情况下，这也是第一个 CPU。 */
 	this_cpu = raw_smp_processor_id();
+	/* 也即如果panic_cpu为PANIC_CPU_INVALID，则修改panic_cpu的值 */
 	old_cpu  = atomic_cmpxchg(&panic_cpu, PANIC_CPU_INVALID, this_cpu);
 
 	if (old_cpu != PANIC_CPU_INVALID && old_cpu != this_cpu)
+		/* 如果其他cpu已经发生了panic，这里停止当前核 */
 		panic_smp_self_stop();
 
+	/* 修改打印等级 */
 	console_verbose();
 	bust_spinlocks(1);
 	va_start(args, fmt);
@@ -299,6 +324,7 @@ void panic(const char *fmt, ...)
 	if (len && buf[len - 1] == '\n')
 		buf[len - 1] = '\0';
 
+	/* 打印告警信息 */
 	pr_emerg("Kernel panic - not syncing: %s\n", buf);
 #ifdef CONFIG_DEBUG_BUGVERBOSE
 	/*
@@ -313,6 +339,8 @@ void panic(const char *fmt, ...)
 	 * the other CPUs or else we won't be able to debug processes left
 	 * running on them.
 	 */
+	/* 如果启用了 kgdb，请在我们停止所有其他 CPU 之前给它一个运行的机会，
+	否则我们将无法调试还在其上运行的进程。 */
 	kgdb_panic(buf);
 
 	/*
@@ -323,6 +351,14 @@ void panic(const char *fmt, ...)
 	 *
 	 * Bypass the panic_cpu check and call __crash_kexec directly.
 	 */
+	/* 
+	如果我们已经崩溃并且加载了崩溃内核，就让它处理所有其他事项。
+
+	如果我们希望在调用 panic_notifiers 后再运行此操作，请将
+	“crash_kexec_post_notifiers”选项传递给内核。
+
+	绕过 panic_cpu 检查，直接调用 __crash_kexec。
+	 */
 	if (!_crash_kexec_post_notifiers) {
 		printk_safe_flush_on_panic();
 		__crash_kexec(NULL);
@@ -332,6 +368,9 @@ void panic(const char *fmt, ...)
 		 * unfortunately means it may not be hardened to work in a
 		 * panic situation.
 		 */
+		/* 请注意，smp_send_stop 是通常的 SMP 关机函数，
+		这不幸的是意味着它可能没有经过强化以在 panic 情况下工作。 */
+		/* 这里会往其他核发送ipi中断关闭其他cpu */
 		smp_send_stop();
 	} else {
 		/*
@@ -339,6 +378,8 @@ void panic(const char *fmt, ...)
 		 * kmsg_dump, we will need architecture dependent extra
 		 * works in addition to stopping other CPUs.
 		 */
+		/* 如果我们希望在通知器调用和 kmsg_dump 之后进行崩溃转储，
+		那么除了停止其他 CPU 之外，还需要架构相关的额外工作。 */
 		crash_smp_send_stop();
 	}
 
@@ -346,9 +387,11 @@ void panic(const char *fmt, ...)
 	 * Run any panic handlers, including those that might need to
 	 * add information to the kmsg dump output.
 	 */
+	/* 运行任何 Panic 处理程序，包括那些可能需要向 kmsg 转储输出添加信息的处理程序。 */
 	atomic_notifier_call_chain(&panic_notifier_list, 0, buf);
 
 	/* Call flush even twice. It tries harder with a single online CPU */
+	/* 即使调用 flush 两次也要进行。它在只有一个在线 CPU 的情况下会更加努力。 */
 	printk_safe_flush_on_panic();
 	kmsg_dump(KMSG_DUMP_PANIC);
 
@@ -360,6 +403,15 @@ void panic(const char *fmt, ...)
 	 * more unstable, it can increase risks of the kdump failure too.
 	 *
 	 * Bypass the panic_cpu check and call __crash_kexec directly.
+	 */
+
+	/* 
+	如果你怀疑 kdump 在任何情况下都能正常工作，“crash_kexec_post_notifiers” 
+	提供了在 kdump 之前运行 panic_notifiers 和转储 kmsg 的机会。
+
+	注意：由于某些 panic_notifiers 可能使崩溃的内核更加不稳定，这也会增加 kdump 失败的风险。  
+
+	绕过 panic_cpu 检查，直接调用 __crash_kexec。
 	 */
 	if (_crash_kexec_post_notifiers)
 		__crash_kexec(NULL);
@@ -377,6 +429,11 @@ void panic(const char *fmt, ...)
 	 * should be disabled to avoid reporting bad unlock balance when
 	 * panic() is not being callled from OOPS.
 	 */
+	/* 
+	我们可能在停止持有锁的 CPU（在 smp_send_stop() 中）时，控制台缓冲区中仍有一些
+	有价值的数据。尝试获取锁，然后无论结果如何都释放它。释放时还会将缓冲区内容打印出来。
+	应禁用锁调试，以避免在 panic() 未从 OOPS 调用时报告不良的解锁平衡。
+	 */
 	debug_locks_off();
 	console_flush_on_panic(CONSOLE_FLUSH_PENDING);
 
@@ -392,6 +449,7 @@ void panic(const char *fmt, ...)
 		 */
 		pr_emerg("Rebooting in %d seconds..\n", panic_timeout);
 
+		/* 延时 */
 		for (i = 0; i < panic_timeout * 1000; i += PANIC_TIMER_STEP) {
 			touch_nmi_watchdog();
 			if (i >= i_next) {
@@ -407,6 +465,7 @@ void panic(const char *fmt, ...)
 		 * shutting down.  But if there is a chance of
 		 * rebooting the system it will be rebooted.
 		 */
+		/* 这将不是一次干净的重启，所有东西都会关闭。但如果有重启系统的可能，它将会被重启。 */
 		if (panic_reboot_mode != REBOOT_UNDEFINED)
 			reboot_mode = panic_reboot_mode;
 		emergency_restart();
@@ -426,7 +485,9 @@ void panic(const char *fmt, ...)
 	pr_emerg("---[ end Kernel panic - not syncing: %s ]---\n", buf);
 
 	/* Do not scroll important messages printed above */
+	/* 抑制printk信息 */
 	suppress_printk = 1;
+	/* 使能本地中断 */
 	local_irq_enable();
 	for (i = 0; ; i += PANIC_TIMER_STEP) {
 		touch_softlockup_watchdog();
@@ -514,6 +575,13 @@ unsigned long get_taint(void)
  *
  * If something bad has gone wrong, you'll want @lockdebug_ok = false, but for
  * some notewortht-but-not-corrupting cases, it can be set to true.
+ */
+/* 
+   add_taint：如果尚未设置，则添加一个污染标志。
+ * @flag：TAINT_* 常量之一。
+ * @lockdep_ok：是否仍然可以进行锁定调试。
+ *
+ * 如果发生了严重错误，您会希望 @lockdep_ok = false，但对于一些值得注意但不致命的情况，可以将其设置为 true。
  */
 void add_taint(unsigned flag, enum lockdep_ok lockdep_ok)
 {
@@ -761,6 +829,7 @@ EXPORT_SYMBOL(__stack_chk_fail);
 #endif
 
 core_param(panic, panic_timeout, int, 0644);
+/* panic后需要打印的信息掩码 */
 core_param(panic_print, panic_print, ulong, 0644);
 core_param(pause_on_oops, pause_on_oops, int, 0644);
 core_param(panic_on_warn, panic_on_warn, int, 0644);

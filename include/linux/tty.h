@@ -33,21 +33,36 @@
 
 struct tty_buffer {
 	union {
+		/* 使用情况下连接到下一个buf */
 		struct tty_buffer *next;
+		/* 未使用情况下连接到bufhead的free指针上 */
 		struct llist_node free;
 	};
+	/* 目前使用的大小 */
 	int used;
+	/* buf大小 */
 	int size;
+	/* 本buf最终提交的字节数 */
 	int commit;
+	/* 读指针 */
 	int read;
+	/* 用于标识改包tty_buf是否包含符号 */
 	int flags;
 	/* Data points here */
+	/* 数据空间，变长数组 */
 	unsigned long data[];
 };
 
 /* Values for .flags field of tty_buffer */
 #define TTYB_NORMAL	1	/* buffer has no flags buffer */
 
+/**
+ * @brief 
+ * 
+ * @param[] tty_buffer指针
+ * @param[] ofs 数据偏移
+ * @return unsigned char* 返回该字节地址
+ */
 static inline unsigned char *char_buf_ptr(struct tty_buffer *b, int ofs)
 {
 	return ((unsigned char *)b->data) + ofs;
@@ -254,6 +269,10 @@ struct tty_port {
  * most often used by a windowing system, which will set the correct
  * size each time the window is created or resized anyway.
  * 						- TYT, 9/14/92
+ * 当tty打开时，与tty关联的所有状态都被保留。由于termios状态应该保持，
+ * 即使tty已经关闭——比如波特率等——它不存储在这里，而是存储一个指向真实状态的指针。
+ * winsize结构可能应该有相同的处理方式，但（1）默认的80x24通常是正确的，
+ * （2）它最常被窗口系统使用，它会在每次创建窗口或调整窗口大小时设置正确的大小。
  */
 
 struct tty_operations;

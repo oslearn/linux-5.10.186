@@ -4705,6 +4705,7 @@ struct module *__module_text_address(unsigned long addr)
 }
 
 /* Don't grab lock, we're oopsing. */
+/* 打印模块信息 */
 void print_modules(void)
 {
 	struct module *mod;

@@ -130,6 +130,12 @@ static const struct seq_operations tty_drivers_op = {
  * This function is called by tty_register_driver() to handle
  * registering the driver's /proc handler into /proc/tty/driver/<foo>
  */
+
+/**
+ * @brief 在tty_register_driver中调用，用于为当前指定驱动在proc/tty/driver/中注册
+ * 
+ * @param[] driver 
+ */
 void proc_tty_register_driver(struct tty_driver *driver)
 {
 	struct proc_dir_entry *ent;

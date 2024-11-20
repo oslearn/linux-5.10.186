@@ -47,6 +47,7 @@ struct screen_info screen_info __section(".data") = {
  * This is used before the kernel initializes the BSS so it can't be in the
  * BSS.
  */
+/* 第一个递增该变量的幸运核心将启动其他核心。这在内核初始化 BSS 之前使用，因此不能放在 BSS 中。 */
 atomic_t hart_lottery __section(".sdata");
 unsigned long boot_cpu_hartid;
 static DEFINE_PER_CPU(struct cpu, cpu_devices);

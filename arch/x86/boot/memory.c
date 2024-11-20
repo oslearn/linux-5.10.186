@@ -24,8 +24,11 @@ static void detect_memory_e820(void)
 
 	initregs(&ireg);
 	ireg.ax  = 0xe820;
+	/* 包含数据缓冲区的大小，该缓冲区将包含系统内存的信息数据 */
 	ireg.cx  = sizeof(buf);
+	/* edx 必须是 SMAP 这个魔术数字，就是 0x534d4150 */
 	ireg.edx = SMAP;
+	/* 包含数据缓冲区的地址 */
 	ireg.di  = (size_t)&buf;
 
 	/*
@@ -41,6 +44,13 @@ static void detect_memory_e820(void)
 	 * other attribute bits.  Revisit this if we see the extended
 	 * attribute bits deployed in a meaningful way in the future.
 	 */
+
+/* 
+接下来就是通过一个循环来收集内存信息了。每个循环都开始于一个 0x15 中断调用，
+这个中断调用返回地址分配表中的一项，接着程序将返回的 ebx 设置到 biosregs 数据结构中，
+然后进行下一次的 0x15 中断调用。那么循环什么时候结束呢？
+直到 0x15 调用返回的eflags包含标志 X86_EFLAGS_CF
+ */
 
 	do {
 		intcall(0x15, &ireg, &oreg);
@@ -65,6 +75,12 @@ static void detect_memory_e820(void)
 		*desc++ = buf;
 		count++;
 	} while (ireg.ebx && count < ARRAY_SIZE(boot_params.e820_table));
+/* 
+在循环结束之后，整个内存分配信息将被写入到 e820entry 数组中，这个数组的每个元素包含下面3个信息:
+-内存段的起始地址
+-内存段的大小
+-内存段的类型（类型可以是reserved, usable等等)。
+*/
 
 	boot_params.e820_entries = count;
 }
@@ -113,6 +129,10 @@ static void detect_memory_88(void)
 	boot_params.screen_info.ext_mem_k = oreg.ax;
 }
 
+/**
+ * @brief 
+ * 
+ */
 void detect_memory(void)
 {
 	detect_memory_e820();

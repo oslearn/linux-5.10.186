@@ -137,6 +137,7 @@ static inline bool kobject_has_children(struct kobject *kobj)
 
 struct kobj_type {
 	void (*release)(struct kobject *kobj);
+	/* 需要注意的是，这里的操作是针对文件夹的，也即对该文件夹下属性文件的操作方法 */
 	const struct sysfs_ops *sysfs_ops;
 	struct attribute **default_attrs;	/* use default_groups instead */
 	const struct attribute_group **default_groups;
@@ -208,6 +209,12 @@ static inline struct kset *to_kset(struct kobject *kobj)
 	return kobj ? container_of(kobj, struct kset, kobj) : NULL;
 }
 
+/**
+ * @brief 增加传入kset对应的kobj的引用计数
+ * 
+ * @param[] k kset对象
+ * @return struct kset* 该kset中的kobj所在的kset，感觉本质上就是传入的kset
+ */
 static inline struct kset *kset_get(struct kset *k)
 {
 	return k ? to_kset(kobject_get(&k->kobj)) : NULL;

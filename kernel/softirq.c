@@ -52,6 +52,7 @@ DEFINE_PER_CPU_ALIGNED(irq_cpustat_t, irq_stat);
 EXPORT_PER_CPU_SYMBOL(irq_stat);
 #endif
 
+/* 软中断数组 */
 static struct softirq_action softirq_vec[NR_SOFTIRQS] __cacheline_aligned_in_smp;
 
 DEFINE_PER_CPU(struct task_struct *, ksoftirqd);
@@ -269,6 +270,7 @@ asmlinkage __visible void __softirq_entry __do_softirq(void)
 	 */
 	current->flags &= ~PF_MEMALLOC;
 
+	/* 读取__softirq_pending字段，判断是否有处理请求 */
 	pending = local_softirq_pending();
 	account_irq_enter_time(current);
 
@@ -279,10 +281,12 @@ restart:
 	/* Reset the pending bitmask before enabling irqs */
 	set_softirq_pending(0);
 
+	/* 软中断处理时会打开本地中断，也即在中断下半部处理时会将中断打开，因此可以继续响应其他中断 */
 	local_irq_enable();
 
 	h = softirq_vec;
 
+	/* 循环读取状态位，处理完每一个软中断请求 */
 	while ((softirq_bit = ffs(pending))) {
 		unsigned int vec_nr;
 		int prev_count;
@@ -295,6 +299,7 @@ restart:
 		kstat_incr_softirqs_this_cpu(vec_nr);
 
 		trace_softirq_entry(vec_nr);
+		/* 执行软中断处理函数 */
 		h->action(h);
 		trace_softirq_exit(vec_nr);
 		if (unlikely(prev_count != preempt_count())) {
@@ -311,17 +316,22 @@ restart:
 		rcu_softirq_qs();
 	local_irq_disable();
 
+	/* 再次判断是否有软中断到来 */
 	pending = local_softirq_pending();
 	if (pending) {
+		/* 再次进入软中断处理的三个条件：
+		软中断处理时间小于2ms，当前没有进程调度的请求、跳转到max_restart的次数小于10次 */
 		if (time_before(jiffies, end) && !need_resched() &&
 		    --max_restart)
 			goto restart;
 
+		/* 唤醒内核线程 */
 		wakeup_softirqd();
 	}
 
 	lockdep_softirq_end(in_hardirq);
 	account_irq_exit_time(current);
+	/* 打开下半部 */
 	__local_bh_enable(SOFTIRQ_OFFSET);
 	WARN_ON_ONCE(in_interrupt());
 	current_restore_flags(old_flags, PF_MEMALLOC);
@@ -355,6 +365,7 @@ void irq_enter_rcu(void)
 		 * Prevent raise_softirq from needlessly waking up ksoftirqd
 		 * here, as softirq will be serviced on return from interrupt.
 		 */
+		/* 在这里，防止 raise_softirq 不必要地唤醒 ksoftirqd，因为软中断将在中断返回时被处理。 */
 		local_bh_disable();
 		tick_irq_enter();
 		_local_bh_enable();
@@ -377,6 +388,7 @@ static inline void invoke_softirq(void)
 		return;
 
 	if (!force_irqthreads) {
+		/* 如果没有强制线程化 */
 #ifdef CONFIG_HAVE_IRQ_EXIT_ON_IRQ_STACK
 		/*
 		 * We can safely execute softirq on the current stack if
@@ -393,6 +405,7 @@ static inline void invoke_softirq(void)
 		do_softirq_own_stack();
 #endif
 	} else {
+		/* 强制中断线程化处理 */
 		wakeup_softirqd();
 	}
 }
@@ -420,6 +433,7 @@ static inline void __irq_exit_rcu(void)
 	account_irq_exit_time(current);
 	preempt_count_sub(HARDIRQ_OFFSET);
 	if (!in_interrupt() && local_softirq_pending())
+		/* 执行软中断 */
 		invoke_softirq();
 
 	tick_irq_exit();
@@ -444,6 +458,7 @@ void irq_exit_rcu(void)
  */
 void irq_exit(void)
 {
+	/* 这里会调用invoke_softirq执行软中断 */
 	__irq_exit_rcu();
 	rcu_irq_exit();
 	 /* must be last! */

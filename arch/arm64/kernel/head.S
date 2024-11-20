@@ -42,6 +42,8 @@
 #error PAGE_OFFSET must be at least 2MB aligned
 #endif
 
+/* 内核启动文件 */
+
 /*
  * Kernel startup entry point.
  * ---------------------------
@@ -57,6 +59,17 @@
  * that are useful before the MMU is enabled. The allocations are described
  * in the entry routines.
  */
+/* 
+内核启动入口点。
+
+其要求是：
+- MMU = 关闭，D-cache = 关闭，I-cache = 开启或关闭，
+- x0 = 指向 FDT blob 的物理地址。
+
+这段代码大多是位置无关的，因此你可以在 __pa(PAGE_OFFSET) 处调用它。
+请注意，调用者保存的寄存器用于存储在启用 MMU 之前有用的变量。分配在入口例程中进行了描述。
+ */
+	/* .section	".head.text","ax" */
 	__HEAD
 _head:
 	/*
@@ -67,6 +80,7 @@ _head:
 	 * This add instruction has no meaningful effect except that
 	 * its opcode forms the magic "MZ" signature required by UEFI.
 	 */
+	/* 这个添加指令除了其操作码形成 UEFI 所需的魔法 "MZ" 签名外，没有任何实际意义。 */
 	add	x13, x18, #0x16
 	b	primary_entry
 #else
@@ -89,6 +103,7 @@ pe_header:
 	.long	0				// reserved
 #endif
 
+	/* .section	".init.text","ax" */
 	__INIT
 
 	/*
@@ -102,6 +117,16 @@ pe_header:
 	 *  x19/x20    __primary_switch()                       callee preserved temp registers
 	 *  x24        __primary_switch() .. relocate_kernel()  current RELR displacement
 	 */
+/* 
+在主要的低级引导路径中使用以下调用者保存的一般-purpose 寄存器：
+
+寄存器					范围											目的
+x21		primary_entry() .. start_kernel()			引导时在 x0 中传递的 FDT 指针
+x23		primary_entry() .. start_kernel()			物理不对齐/KASLR 偏移
+x28		__create_page_tables()						调用者保存的临时寄存器
+x19/x20	__primary_switch()							调用者保存的临时寄存器
+x24		__primary_switch() .. relocate_kernel()		当前的 RELR 位移
+ */
 SYM_CODE_START(primary_entry)
 	bl	preserve_boot_args
 	bl	el2_setup			// Drop to EL1, w0=cpu_boot_mode
@@ -123,13 +148,13 @@ SYM_CODE_END(primary_entry)
  * Preserve the arguments passed by the bootloader in x0 .. x3
  */
 SYM_CODE_START_LOCAL(preserve_boot_args)
-	mov	x21, x0				// x21=FDT
+	mov	x21, x0				// x21=FDT 将dtb的地址暂存在x21寄存器中，释放出x0以便后续做临时变量使用 fdt：设备树相关
 
-	adr_l	x0, boot_args			// record the contents of
-	stp	x21, x1, [x0]			// x0 .. x3 at kernel entry
-	stp	x2, x3, [x0, #16]
+	adr_l	x0, boot_args			// record the contents of x0保存了boot_args变量的地址
+	stp	x21, x1, [x0]			// x0 .. x3 at kernel entry  保存x0和x1的值到boot_args[0]和boot_args[1]
+	stp	x2, x3, [x0, #16]   //保存x2和x3的值到boot_args[2]和boot_args[3]
 
-	dmb	sy				// needed before dc ivac with
+	dmb	sy				// needed before dc ivac with full system data memory barrier
 						// MMU off
 
 	mov	x1, #0x20			// 4 x 8 bytes
@@ -409,6 +434,9 @@ SYM_FUNC_START_LOCAL(__create_page_tables)
 	ret	x28
 SYM_FUNC_END(__create_page_tables)
 
+
+
+
 /*
  * The following fragment of code is executed with the MMU enabled.
  *
@@ -466,6 +494,7 @@ SYM_FUNC_START_LOCAL(__primary_switched)
 	add	sp, sp, #16
 	mov	x29, #0
 	mov	x30, #0
+	// 这里跳转到start_kernel执行
 	b	start_kernel
 SYM_FUNC_END(__primary_switched)
 

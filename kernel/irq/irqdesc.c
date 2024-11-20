@@ -131,6 +131,7 @@ int nr_irqs = NR_IRQS;
 EXPORT_SYMBOL_GPL(nr_irqs);
 
 static DEFINE_MUTEX(sparse_irq_lock);
+/* 位图，用于记录已经分配的virq ，位图大小为NR_IRQS */
 static DECLARE_BITMAP(allocated_irqs, IRQ_BITMAP_BITS);
 
 #ifdef CONFIG_SPARSE_IRQ
@@ -550,7 +551,9 @@ int __init early_irq_init(void)
 }
 
 #else /* !CONFIG_SPARSE_IRQ */
+/* 如果没有定义稀疏中断 */
 
+/* 中断描述符，编译阶段就已经产生了 */
 struct irq_desc irq_desc[NR_IRQS] __cacheline_aligned_in_smp = {
 	[0 ... NR_IRQS-1] = {
 		.handle_irq	= handle_bad_irq,
@@ -583,6 +586,7 @@ int __init early_irq_init(void)
 	return arch_early_irq_init();
 }
 
+/* 通过irq号获取对应的描述符 */
 struct irq_desc *irq_to_desc(unsigned int irq)
 {
 	return (irq < NR_IRQS) ? irq_desc + irq : NULL;
@@ -599,6 +603,16 @@ static void free_desc(unsigned int irq)
 	raw_spin_unlock_irqrestore(&desc->lock, flags);
 }
 
+/**
+ * @brief 从数组中分配cnt个desc结构体
+ * 
+ * @param[] start 
+ * @param[] cnt 
+ * @param[] node 
+ * @param[] affinity 
+ * @param[] owner 
+ * @return int 
+ */
 static inline int alloc_descs(unsigned int start, unsigned int cnt, int node,
 			      const struct irq_affinity_desc *affinity,
 			      struct module *owner)
@@ -642,16 +656,19 @@ void irq_init_desc(unsigned int irq)
  */
 int generic_handle_irq(unsigned int irq)
 {
+	/* 获取描述符 */
 	struct irq_desc *desc = irq_to_desc(irq);
 	struct irq_data *data;
 
 	if (!desc)
 		return -EINVAL;
 
+	/* 获取data结构体 */
 	data = irq_desc_get_irq_data(desc);
 	if (WARN_ON_ONCE(!in_irq() && handle_enforce_irqctx(data)))
 		return -EPERM;
 
+	/* 通用处理函数，调用用户注册的中断处理函数进行处理 */
 	generic_handle_irq_desc(desc);
 	return 0;
 }
@@ -663,6 +680,7 @@ EXPORT_SYMBOL_GPL(generic_handle_irq);
  * @domain:	The domain where to perform the lookup
  * @hwirq:	The HW irq number to convert to a logical one
  * @lookup:	Whether to perform the domain lookup or not
+ * 是否进行domain查找
  * @regs:	Register file coming from the low-level handling code
  *
  * Returns:	0 on success, or -EINVAL if conversion has failed
@@ -670,6 +688,7 @@ EXPORT_SYMBOL_GPL(generic_handle_irq);
 int __handle_domain_irq(struct irq_domain *domain, unsigned int hwirq,
 			bool lookup, struct pt_regs *regs)
 {
+	/* 保存regs结构体指针 */
 	struct pt_regs *old_regs = set_irq_regs(regs);
 	unsigned int irq = hwirq;
 	int ret = 0;
@@ -685,6 +704,7 @@ int __handle_domain_irq(struct irq_domain *domain, unsigned int hwirq,
 	 * Some hardware gives randomly wrong interrupts.  Rather
 	 * than crashing, do something sensible.
 	 */
+	/* 某些硬件会随机触发错误的中断。与其崩溃，不如采取一些合理的措施。 */
 	if (unlikely(!irq || irq >= nr_irqs)) {
 		ack_bad_irq(irq);
 		ret = -EINVAL;
@@ -773,6 +793,19 @@ EXPORT_SYMBOL_GPL(irq_free_descs);
  *
  * Returns the first irq number or error code
  */
+/* 
+__irq_alloc_descs - 分配并初始化一系列中断描述符
+@irq:	如果irq >= 0，则分配指定irq号码
+@from:	从此中断号开始搜索
+@cnt:	要分配的连续中断的数量
+@node:	优先分配中断描述符的节点
+@owner:	拥有该中断描述符的模块（可以为NULL）
+@affinity:	指向大小为@cnt的亲和性掩码数组的可选指针，用于提示应在哪里分配中断描述符以及使用哪些默认亲和性
+
+返回第一个中断号或错误代码
+cnt：要分配的中断描述符个数
+返回第一个起始中断号
+ */
 int __ref
 __irq_alloc_descs(int irq, unsigned int from, unsigned int cnt, int node,
 		  struct module *owner, const struct irq_affinity_desc *affinity)
@@ -792,11 +825,13 @@ __irq_alloc_descs(int irq, unsigned int from, unsigned int cnt, int node,
 		 * architecture can force a lower bound to the @from
 		 * argument. x86 uses this to exclude the GSI space.
 		 */
+		/* 对于自由分配的中断，架构可以强制@from参数的下限。x86 使用它来排除 GSI 空间。 */
 		from = arch_dynirq_lower_bound(from);
 	}
 
 	mutex_lock(&sparse_irq_lock);
 
+	/* 获取起始值 */
 	start = bitmap_find_next_zero_area(allocated_irqs, IRQ_BITMAP_BITS,
 					   from, cnt, 0);
 	ret = -EEXIST;
@@ -808,6 +843,7 @@ __irq_alloc_descs(int irq, unsigned int from, unsigned int cnt, int node,
 		if (ret)
 			goto unlock;
 	}
+	/* 分配描述符 */
 	ret = alloc_descs(start, cnt, node, affinity, owner);
 unlock:
 	mutex_unlock(&sparse_irq_lock);

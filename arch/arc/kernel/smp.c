@@ -248,7 +248,9 @@ int setup_profiling_timer(unsigned int multiplier)
 
 enum ipi_msg_type {
 	IPI_EMPTY = 0,
+	/* 重调度 */
 	IPI_RESCHEDULE = 1,
+	/* 函数调用 */
 	IPI_CALL_FUNC,
 	IPI_CPU_STOP,
 };
@@ -315,6 +317,11 @@ void smp_send_stop(void)
 	ipi_send_msg(&targets, IPI_CPU_STOP);
 }
 
+/**
+ * @brief 给指定cpu发送一个消息
+ * 
+ * @param[] cpu 
+ */
 void arch_send_call_function_single_ipi(int cpu)
 {
 	ipi_send_msg_one(cpu, IPI_CALL_FUNC);

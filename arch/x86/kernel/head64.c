@@ -312,6 +312,7 @@ unsigned long __startup_secondary_64(void)
 }
 
 /* Wipe all early page tables except for the kernel symbol map */
+/* 重置了所有的全局页目录项，同时向 cr3 中重新写入了的全局页目录表的地址 */
 static void __init reset_early_page_tables(void)
 {
 	memset(early_top_pgt, 0, sizeof(pgd_t)*(PTRS_PER_PGD-1));
@@ -479,6 +480,7 @@ asmlinkage __visible void __init x86_64_start_kernel(char * real_mode_data)
 	cr4_init_shadow();
 
 	/* Kill off the identity-map trampoline */
+	/* 重置了所有的全局页目录项，同时向 cr3 中重新写入了的全局页目录表的地址 */
 	reset_early_page_tables();
 
 	clear_bss();

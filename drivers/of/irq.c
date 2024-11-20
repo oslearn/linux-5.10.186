@@ -90,6 +90,16 @@ EXPORT_SYMBOL_GPL(of_irq_find_parent);
  * input, walks the tree looking for any interrupt-map properties, translates
  * the specifier for each map, and then returns the translated map.
  */
+
+/* 
+of_irq_parse_raw - 低级中断树解析函数
+@addr:	设备的"reg"属性的地址描述符（以be32格式存储）
+@out_irq:	通过此函数更新的结构体of_phandle_args
+成功返回0，错误返回负数
+
+此函数是一个低级的中断树遍历函数。它可以用于通过合成的"reg"和"interrupts"属性进行部分遍历，
+例如在解析PCI中断时，如果父节点没有设备节点。它接受一个中断描述符的结构体作为输入，
+遍历树形结构查找任何"interrupt-map"属性，对每个映射进行翻译，然后返回翻译后的映射。 */
 int of_irq_parse_raw(const __be32 *addr, struct of_phandle_args *out_irq)
 {
 	struct device_node *ipar, *tnode, *old = NULL, *newpar = NULL;
@@ -283,6 +293,15 @@ EXPORT_SYMBOL_GPL(of_irq_parse_raw);
  * finding which interrupt controller node it is attached to, and returning the
  * interrupt specifier that can be used to retrieve a Linux IRQ number.
  */
+/**
+of_irq_parse_one - 解析设备节点的中断信息
+@device: 需要解析中断的设备
+@index: 需要解析的中断索引
+@out_irq: 由此函数填充的of_phandle_args结构体
+此函数通过遍历中断树来解析节点的中断。找到它所连接的中断控制器节点，
+并返回可用于获取Linux IRQ号的中断规范。
+ */
+/* 这里返回的out_irq中的np 感觉像是该设备对应的中断控制器所在节点 */
 int of_irq_parse_one(struct device_node *device, int index, struct of_phandle_args *out_irq)
 {
 	struct device_node *p;
@@ -297,20 +316,30 @@ int of_irq_parse_one(struct device_node *device, int index, struct of_phandle_ar
 		return of_irq_parse_oldworld(device, index, out_irq);
 
 	/* Get the reg property (if any) */
+	/* 获取设备地址信息 */
 	addr = of_get_property(device, "reg", NULL);
 
 	/* Try the new-style interrupts-extended first */
+	/* 首先尝试解析新式中断扩展（new-style interrupts-extended），
+	如果解析成功则调用of_irq_parse_raw函数对地址信息进行解析，并返回结果。
+	这种写法可以直接解析出父控制器，以及当前控制器在副控制器中的cell信息 */
+	/* 这里也即解析interrupts-extended list中的第index个的信息
+	interrupts-extended = <&intc1 5 1>, <&intc2 1 0>;
+	以上为例，之类index如果为1，则解析的是intc2 的1 0 */
 	res = of_parse_phandle_with_args(device, "interrupts-extended",
 					"#interrupt-cells", index, out_irq);
 	if (!res)
 		return of_irq_parse_raw(addr, out_irq);
 
+	/* 如果无法解析 新风格 的中断扩展，则查找设备节点的父节点 */
 	/* Look for the interrupt parent. */
+	/* 查找父节点 */
 	p = of_irq_find_parent(device);
 	if (p == NULL)
 		return -EINVAL;
 
 	/* Get size of interrupt specifier */
+	/* 获取父节点的cells数 */
 	if (of_property_read_u32(p, "#interrupt-cells", &intsize)) {
 		res = -EINVAL;
 		goto out;
@@ -384,16 +413,19 @@ EXPORT_SYMBOL_GPL(of_irq_to_resource);
  * -EPROBE_DEFER if the IRQ domain is not yet created, or error code in case
  * of any other failure.
  */
+/* 获取节点的irq号，并返回linux irq号 */
 int of_irq_get(struct device_node *dev, int index)
 {
 	int rc;
 	struct of_phandle_args oirq;
 	struct irq_domain *domain;
 
+	/* 获取设备树中的hwirq */
 	rc = of_irq_parse_one(dev, index, &oirq);
 	if (rc)
 		return rc;
 
+	/* 通过中断控制器的node获取到对应的domain */
 	domain = irq_find_host(oirq.np);
 	if (!domain)
 		return -EPROBE_DEFER;
@@ -429,6 +461,13 @@ EXPORT_SYMBOL_GPL(of_irq_get_byname);
 /**
  * of_irq_count - Count the number of IRQs a node uses
  * @dev: pointer to device tree node
+ */
+/* 计算节点使用的 IRQ 数 */
+/**
+ * @brief 
+ * 
+ * @param[] dev 传入的中断控制器节点
+ * @return int 
  */
 int of_irq_count(struct device_node *dev)
 {

@@ -817,8 +817,13 @@ static struct smp_hotplug_thread cpuhp_threads = {
 	.selfparking		= true,
 };
 
+/**
+ * @brief 
+ * 
+ */
 void __init cpuhp_threads_init(void)
 {
+	/* 为每个cpu注册一个热补丁线程 */
 	BUG_ON(smpboot_register_percpu_thread(&cpuhp_threads));
 	kthread_unpark(this_cpu_read(cpuhp_state.thread));
 }
@@ -1396,7 +1401,9 @@ void bringup_nonboot_cpus(unsigned int setup_max_cpus)
 	for_each_present_cpu(cpu) {
 		if (num_online_cpus() >= setup_max_cpus)
 			break;
+		/* 启动cpu */
 		if (!cpu_online(cpu))
+			/* 激活cpu */
 			cpu_up(cpu, CPUHP_ONLINE);
 	}
 }
@@ -1564,6 +1571,7 @@ int __boot_cpu_id;
 #endif /* CONFIG_SMP */
 
 /* Boot processor state steps */
+/* cpu热补丁相关的操作集？ 也即cpu热插拔后会自动执行下面的函数？ */
 static struct cpuhp_step cpuhp_hp_states[] = {
 	[CPUHP_OFFLINE] = {
 		.name			= "offline",

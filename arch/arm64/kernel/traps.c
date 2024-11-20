@@ -95,6 +95,9 @@ static int __die(const char *str, int err, struct pt_regs *regs)
 	static int die_counter;
 	int ret;
 
+/* 
+[   76.762889] 002: Internal error: Oops: 96000006 [#1] PREEMPT SMP
+ */
 	pr_emerg("Internal error: %s: %x [#%d]" S_PREEMPT S_SMP "\n",
 		 str, err, ++die_counter);
 
@@ -103,7 +106,34 @@ static int __die(const char *str, int err, struct pt_regs *regs)
 	if (ret == NOTIFY_STOP)
 		return ret;
 
+	/* 打印模块信息
+[   76.764880] 002: Modules linked in: module_name(O)
+	 */
 	print_modules();
+/* 
+[   76.766039] 002: CPU: 2 PID: 250 Comm: rcu_test-0 Tainted: G        W  O      5.4.91-rt50-CGEL1
+[   76.766153] 002: Hardware name: linux,dummy-virt (DT)
+[   76.766196] 002: pstate: 60000005 (nZCv daif -PAN -UAO)
+[   76.766299] 002: pc : test_thread_panic+0x84/0xb8 [panic]
+[   76.768410] 002: lr : test_thread_panic+0x78/0xb8 [panic]
+[   76.768601] 002: sp : ffff800012463e50
+[   76.768651] 002: x29: ffff800012463e50 x28: 0000000000000000 
+[   76.768815] 002: x27: 0000000000000000 x26: ffff800011feba58 
+[   76.768851] 002: x25: ffff800008cd0000 x24: 0000000000000000 
+[   76.768890] 002: x23: ffff800011393b48 x22: ffff000035ed1838 
+[   76.768928] 002: x21: ffff00003b2acc40 x20: ffff000035ed1800 
+[   76.769078] 002: x19: 0000000000000002 x18: 0000000000000000 
+[   76.769310] 002: x17: 0000000000000000 x16: 0000000000000000 
+[   76.769403] 003: cpu3 irq disabled!
+[   76.769627] 002: x15: 0000000000000000 x14: 003d090000000000 
+[   76.770002] 002: x13: ffff0000361e2038 x12: ffff800012463d60 
+[   76.770225] 002: x11: ffff80001126e720 x10: ffff80001126e738 
+[   76.770280] 002: x9 : ffff800010c95598 x8 : 00000000000675d0 
+[   76.770325] 002: x7 : ffff8000113a01c8 x6 : 0000000000000001 
+[   76.770359] 002: x5 : 0000000000000001 x4 : ffff800012464000 
+[   76.770417] 002: x3 : 0000000000000001 x2 : 8238223153a63a00 
+[   76.770453] 002: x1 : 0000000000000000 x0 : ffff800008cd1078 
+ */
 	show_regs(regs);
 
 	dump_kernel_instr(KERN_EMERG, regs);
@@ -123,10 +153,12 @@ void die(const char *str, struct pt_regs *regs, int err)
 
 	raw_spin_lock_irqsave(&die_lock, flags);
 
+	/* 进入oops */
 	oops_enter();
 
 	console_verbose();
 	bust_spinlocks(1);
+	/* 这里后打印 Internal error: Oops: 96000006 [#1] PREEMPT SMP */
 	ret = __die(str, err, regs);
 
 	if (regs && kexec_should_crash(current))
@@ -136,6 +168,7 @@ void die(const char *str, struct pt_regs *regs, int err)
 	add_taint(TAINT_DIE, LOCKDEP_NOW_UNRELIABLE);
 	oops_exit();
 
+	/* 触发panic */
 	if (in_interrupt())
 		panic("%s: Fatal exception in interrupt", str);
 	if (panic_on_oops)

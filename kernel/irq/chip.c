@@ -47,6 +47,7 @@ int irq_set_chip(unsigned int irq, struct irq_chip *chip)
 		return -EINVAL;
 
 	if (!chip)
+	/* 设置为no chip */
 		chip = &no_irq_chip;
 
 	desc->irq_data.chip = chip;
@@ -502,6 +503,13 @@ static bool irq_check_poll(struct irq_desc *desc)
 	return irq_wait_for_poll(desc);
 }
 
+/**
+ * @brief 
+ * 
+ * @param[] desc 
+ * @return true 
+ * @return false 
+ */
 static bool irq_may_run(struct irq_desc *desc)
 {
 	unsigned int mask = IRQD_IRQ_INPROGRESS | IRQD_WAKEUP_ARMED;
@@ -518,6 +526,7 @@ static bool irq_may_run(struct irq_desc *desc)
 	 * and suspended, disable it and notify the pm core about the
 	 * event.
 	 */
+	/* 如果中断是武装唤醒源，请将其标记为“挂起”和“暂停”，禁用它并通知 pm 核心有关该事件的信息。 */
 	if (irq_pm_check_wakeup(desc))
 		return false;
 
@@ -689,6 +698,12 @@ static void cond_unmask_eoi_irq(struct irq_desc *desc, struct irq_chip *chip)
  *	for modern forms of interrupt handlers, which handle the flow
  *	details in hardware, transparently.
  */
+/* 
+透明控制器的 IRQ 处理程序
+
+当中断被处理完毕时，将向芯片发出一个回调函数（->eoi()）的调用。
+这种方式支持现代形式的中断处理程序，可以在硬件上透明地处理流程细节。
+ */
 void handle_fasteoi_irq(struct irq_desc *desc)
 {
 	struct irq_chip *chip = desc->irq_data.chip;
@@ -714,6 +729,7 @@ void handle_fasteoi_irq(struct irq_desc *desc)
 	if (desc->istate & IRQS_ONESHOT)
 		mask_irq(desc);
 
+	/* 和边沿触发相比，这里并没有读写claim寄存器 */
 	handle_irq_event(desc);
 
 	cond_unmask_eoi_irq(desc, chip);
@@ -722,6 +738,7 @@ void handle_fasteoi_irq(struct irq_desc *desc)
 	return;
 out:
 	if (!(chip->flags & IRQCHIP_EOI_IF_HANDLED))
+	/* 也即这里通过eoi进行读写的claim寄存器 */
 		chip->irq_eoi(&desc->irq_data);
 	raw_spin_unlock(&desc->lock);
 }
@@ -775,6 +792,14 @@ EXPORT_SYMBOL_GPL(handle_fasteoi_nmi);
  *	the handler was running. If all pending interrupts are handled, the
  *	loop is left.
  */
+/* 
+中断会在硬件信号的上升沿和/或下降沿发生。发生的中断会被锁存到中断请求控制器的硬件中，
+并且必须被确认以重新启用。确认后，在关联的事件处理程序处理之前，同一源可能会发生
+另一个中断。如果发生这种情况，可能需要根据控制器硬件禁用（屏蔽）中断。这需要在处
+理中断的循环内重新启用中断，而该循环处理中断在处理程序运行时到达的情况。如果处
+理完所有待处理的中断，则退出循环。
+ */
+/* 边沿中断处理 */
 void handle_edge_irq(struct irq_desc *desc)
 {
 	raw_spin_lock(&desc->lock);
@@ -782,6 +807,8 @@ void handle_edge_irq(struct irq_desc *desc)
 	desc->istate &= ~(IRQS_REPLAY | IRQS_WAITING);
 
 	if (!irq_may_run(desc)) {
+		/* 不进行处理，仅设置状态 */
+		/* 修改状态 */
 		desc->istate |= IRQS_PENDING;
 		mask_ack_irq(desc);
 		goto out_unlock;
@@ -791,6 +818,7 @@ void handle_edge_irq(struct irq_desc *desc)
 	 * If its disabled or no action available then mask it and get
 	 * out of here.
 	 */
+	/* 如果它被禁用或没有可用的操作，请屏蔽它并离开这里。 */
 	if (irqd_irq_disabled(&desc->irq_data) || !desc->action) {
 		desc->istate |= IRQS_PENDING;
 		mask_ack_irq(desc);
@@ -800,6 +828,7 @@ void handle_edge_irq(struct irq_desc *desc)
 	kstat_incr_irqs_this_cpu(desc);
 
 	/* Start handling the irq */
+	/* 处理irq，ack应答，写claim寄存器 */
 	desc->irq_data.chip->irq_ack(&desc->irq_data);
 
 	do {
@@ -813,14 +842,17 @@ void handle_edge_irq(struct irq_desc *desc)
 		 * one, we could have masked the irq.
 		 * Reenable it, if it was not disabled in meantime.
 		 */
+		/* 当我们处理一个 irq 时，另一个 irq 到达时，我们本可以掩盖 irq。如果在此期间未禁用它，请重新启用它。 */
 		if (unlikely(desc->istate & IRQS_PENDING)) {
 			if (!irqd_irq_disabled(&desc->irq_data) &&
 			    irqd_irq_masked(&desc->irq_data))
 				unmask_irq(desc);
 		}
 
+		/* 进行中断处理 */
 		handle_irq_event(desc);
 
+	/* 如果该中断的状态为pending状态，且该中断prive->conmon->state状态不为IRQD_IRQ_DISABLED，则循环 */
 	} while ((desc->istate & IRQS_PENDING) &&
 		 !irqd_irq_disabled(&desc->irq_data));
 
@@ -1469,11 +1501,13 @@ EXPORT_SYMBOL_GPL(irq_chip_set_affinity_parent);
  *
  * Conditional, as the underlying parent chip might not implement it.
  */
+/* 有条件的，因为底层父芯片可能无法实现它 */
 int irq_chip_set_type_parent(struct irq_data *data, unsigned int type)
 {
 	data = data->parent_data;
 
 	if (data->chip->irq_set_type)
+		/* 设置中断触发类型 */
 		return data->chip->irq_set_type(data, type);
 
 	return -ENOSYS;

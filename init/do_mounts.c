@@ -316,6 +316,12 @@ done:
 }
 EXPORT_SYMBOL_GPL(name_to_dev_t);
 
+/**
+ * @brief 获取根文件系统名字
+ * 
+ * @param[] line 
+ * @return int 
+ */
 static int __init root_dev_setup(char *line)
 {
 	strlcpy(saved_root_name, line, sizeof(saved_root_name));
@@ -616,6 +622,7 @@ void __init prepare_namespace(void)
 		goto out;
 
 	/* wait for any asynchronous scanning to complete */
+	/* 等待驱动加载完成 */
 	if ((ROOT_DEV == 0) && root_wait) {
 		printk(KERN_INFO "Waiting for root device %s...\n",
 			saved_root_name);
@@ -625,6 +632,7 @@ void __init prepare_namespace(void)
 		async_synchronize_full();
 	}
 
+	/* 挂载根文件系统 */
 	mount_root();
 out:
 	devtmpfs_mount();

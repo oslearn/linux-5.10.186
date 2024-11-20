@@ -15,6 +15,7 @@ enum {
 	IRQ_WORK_CLAIMED	= (IRQ_WORK_PENDING | IRQ_WORK_BUSY),
 
 	CSD_TYPE_ASYNC		= 0x00,
+	/* 同步方式，也即等待函数调用结束后返回 */
 	CSD_TYPE_SYNC		= 0x10,
 	CSD_TYPE_IRQ_WORK	= 0x20,
 	CSD_TYPE_TTWU		= 0x30,

@@ -45,7 +45,9 @@ struct dw8250_data {
 	int			msr_mask_off;
 	struct clk		*clk;
 	struct clk		*pclk;
+	/* 用于时钟通知，该结构体中具有一个回调函数，该函数中会负责进一步调用用于修改时钟的函数，如dw8250_clk_notifier_cb */
 	struct notifier_block	clk_notifier;
+	/* 用于修改时钟的work */
 	struct work_struct	clk_work;
 	struct reset_control	*rst;
 
@@ -68,6 +70,7 @@ static inline struct dw8250_data *work_to_dw8250_data(struct work_struct *work)
 	return container_of(work, struct dw8250_data, clk_work);
 }
 
+/* 修改msr寄存器 */
 static inline int dw8250_modify_msr(struct uart_port *p, int offset, int value)
 {
 	struct dw8250_data *d = to_dw8250_data(p->private_data);
@@ -159,11 +162,18 @@ static void dw8250_serial_out38x(struct uart_port *p, int offset, int value)
 		dw8250_check_lcr(p, value);
 }
 
-
+/**
+ * @brief 写寄存器
+ * 
+ * @param[] p 
+ * @param[] offset 
+ * @param[] value 
+ */
 static void dw8250_serial_out(struct uart_port *p, int offset, int value)
 {
 	struct dw8250_data *d = to_dw8250_data(p->private_data);
 
+	/* 写寄存器 */
 	writeb(value, p->membase + (offset << p->regshift));
 
 	if (offset == UART_LCR && !d->uart_16550_compatible)
@@ -211,6 +221,13 @@ static void dw8250_serial_out32(struct uart_port *p, int offset, int value)
 		dw8250_check_lcr(p, value);
 }
 
+/**
+ * @brief 设置寄存器
+ * 
+ * @param[] p 
+ * @param[] offset 
+ * @return unsigned int 
+ */
 static unsigned int dw8250_serial_in32(struct uart_port *p, int offset)
 {
 	unsigned int value = readl(p->membase + (offset << p->regshift));
@@ -264,6 +281,7 @@ static int dw8250_handle_irq(struct uart_port *p)
 		spin_unlock_irqrestore(&p->lock, flags);
 	}
 
+	/* 调用中断处理函数 */
 	if (serial8250_handle_irq(p, iir))
 		return 1;
 
@@ -394,6 +412,12 @@ static bool dw8250_idma_filter(struct dma_chan *chan, void *param)
 	return param == chan->device->dev;
 }
 
+/**
+ * @brief 
+ * 
+ * @param[] p 
+ * @param[] data 
+ */
 static void dw8250_quirks(struct uart_port *p, struct dw8250_data *data)
 {
 	if (p->dev->of_node) {
@@ -414,6 +438,7 @@ static void dw8250_quirks(struct uart_port *p, struct dw8250_data *data)
 			data->skip_autocfg = true;
 		}
 #endif
+		/* 大端字节序 */
 		if (of_device_is_big_endian(p->dev->of_node)) {
 			p->iotype = UPIO_MEM32BE;
 			p->serial_in = dw8250_serial_in32be;
@@ -472,6 +497,7 @@ static int dw8250_probe(struct platform_device *pdev)
 	p->set_ldisc	= dw8250_set_ldisc;
 	p->set_termios	= dw8250_set_termios;
 
+	/* 寄存器地址空间映射 */
 	p->membase = devm_ioremap(dev, regs->start, resource_size(regs));
 	if (!p->membase)
 		return -ENOMEM;
@@ -532,9 +558,12 @@ static int dw8250_probe(struct platform_device *pdev)
 	if (IS_ERR(data->clk))
 		return PTR_ERR(data->clk);
 
+	/* 初始化用于修改使用的work */
 	INIT_WORK(&data->clk_work, dw8250_clk_work_cb);
+	/* 通知修改时钟的会调函数 */
 	data->clk_notifier.notifier_call = dw8250_clk_notifier_cb;
 
+	/* 使能时钟？ */
 	err = clk_prepare_enable(data->clk);
 	if (err)
 		dev_warn(dev, "could not enable optional baudclk: %d\n", err);
@@ -568,6 +597,7 @@ static int dw8250_probe(struct platform_device *pdev)
 	}
 	reset_control_deassert(data->rst);
 
+	/*  */
 	dw8250_quirks(p, data);
 
 	/* If the Busy Functionality is not implemented, don't handle it */
@@ -603,6 +633,7 @@ static int dw8250_probe(struct platform_device *pdev)
 			queue_work(system_unbound_wq, &data->clk_work);
 	}
 
+	/* 这里负责将data填充到device的driver_data字段 */
 	platform_set_drvdata(pdev, data);
 
 	pm_runtime_set_active(dev);

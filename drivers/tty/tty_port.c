@@ -20,6 +20,16 @@
 #include <linux/serdev.h>
 #include "tty.h"
 
+
+/**
+ * @brief 
+ * 
+ * @param[] port 
+ * @param[] p 待发送字符串起始地址
+ * @param[] f tty_buffer中的flag起始地址，只有在非normal下才有值，否则为NULL
+ * @param[] count 待发送得字节数
+ * @return int 
+ */
 static int tty_port_default_receive_buf(struct tty_port *port,
 					const unsigned char *p,
 					const unsigned char *f, size_t count)
@@ -28,16 +38,19 @@ static int tty_port_default_receive_buf(struct tty_port *port,
 	struct tty_struct *tty;
 	struct tty_ldisc *disc;
 
+	/* 从tty_port中读取itty成员 */
 	tty = READ_ONCE(port->itty);
 	if (!tty)
 		return 0;
 
+	/* 获得该tty对应的ldisc，也即线程规划，这里同时还会增加引用计数值 */
 	disc = tty_ldisc_ref(tty);
 	if (!disc)
 		return 0;
 
 	ret = tty_ldisc_receive_buf(disc, p, (char *)f, count);
 
+	/* 减少对该ldisc的引用计数值 */
 	tty_ldisc_deref(disc);
 
 	return ret;
@@ -59,6 +72,12 @@ const struct tty_port_client_operations tty_port_default_client_ops = {
 };
 EXPORT_SYMBOL_GPL(tty_port_default_client_ops);
 
+
+/**
+ * @brief 负责对tty_port结构体进行初始化
+ * 
+ * @param[] port 
+ */
 void tty_port_init(struct tty_port *port)
 {
 	memset(port, 0, sizeof(*port));
@@ -85,12 +104,24 @@ EXPORT_SYMBOL(tty_port_init);
  * tty_port (@port). Use this only if neither tty_port_register_device nor
  * tty_port_install is used in the driver. If used, this has to be called before
  * tty_register_driver.
+ * 为tty层提供从tty（由@index指定）到tty_port（@port）的链接。
+ * 仅当驱动程序中未使用tty_port_register_device或tty_port_install时才使用此选项。
+ * 如果使用，则必须在tty_register_driver之前调用它。
+ */
+
+/**
+ * @brief 建立uart_port->tty_driver->tty_port[uart_port->line]与uart_driver->state[uart_port->line]->tty_port之间的联系
+ * 
+ * @param[] port uart_driver->state[uart_port->line]->port
+ * @param[] driver uart_driver->tty_driver
+ * @param[] index uart_port->line
  */
 void tty_port_link_device(struct tty_port *port,
 		struct tty_driver *driver, unsigned index)
 {
 	if (WARN_ON(index >= driver->num))
 		return;
+		/* 建立驱动与具体port之间的联系 */
 	driver->ports[index] = port;
 }
 EXPORT_SYMBOL_GPL(tty_port_link_device);
@@ -149,6 +180,19 @@ EXPORT_SYMBOL_GPL(tty_port_register_device_attr);
  *
  * Register a serdev or tty device depending on if the parent device has any
  * defined serdev clients or not.
+ * 注册serdev或tty设备，具体取决于父设备是否具有任何已定义的serdev客户端。
+ */
+
+/**
+ * @brief 创建tty或者serdev设备
+ * 
+ * @param[] port 该设备对应的tty_port
+ * @param[] driver 当前设备的驱动
+ * @param[] index tty index
+ * @param[] device 设备，uart_8250_port对应的设备，也即父设备
+ * @param[] drvdata 驱动数据，在创建tty设备时，这里传入的是tty_port指针
+ * @param[] attr_grp 属性组
+ * @return struct device* 创建好的设备的指针
  */
 struct device *tty_port_register_device_attr_serdev(struct tty_port *port,
 		struct tty_driver *driver, unsigned index,
@@ -157,11 +201,13 @@ struct device *tty_port_register_device_attr_serdev(struct tty_port *port,
 {
 	struct device *dev;
 
+	/* uart_driver->tty_driver->ports[index] = uart_driver->state[uart_port->line]->tty_port; */
 	tty_port_link_device(port, driver, index);
 
 	dev = serdev_tty_port_register(port, device, driver, index);
 	if (PTR_ERR(dev) != -ENODEV) {
 		/* Skip creating cdev if we registered a serdev device */
+		/* 如果我们注册了serdev设备，则跳过创建cdev */
 		return dev;
 	}
 

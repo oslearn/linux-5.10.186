@@ -56,6 +56,7 @@ void kobject_get_ownership(struct kobject *kobj, kuid_t *uid, kgid_t *gid)
 
 /*
  * populate_dir - populate directory with attributes.
+ * 为文件夹添加属性
  * @kobj: object we're working on.
  *
  * Most subsystems have a set of default attributes that are associated
@@ -71,6 +72,7 @@ static int populate_dir(struct kobject *kobj)
 	int i;
 
 	if (t && t->default_attrs) {
+		/* 这里应该是创建默认的属性，也即在目录下创建文件 */
 		for (i = 0; (attr = t->default_attrs[i]) != NULL; i++) {
 			error = sysfs_create_file(kobj, attr);
 			if (error)
@@ -79,17 +81,26 @@ static int populate_dir(struct kobject *kobj)
 	}
 	return error;
 }
-
+/**
+ * @brief Create a dir for object
+ * 1）为kobj创建文件夹，2）同时还会为该文件目录创建属性文件，2）创建group文件
+ * 
+ * @param[] kobj 要创建文件夹的obj
+ * @return int 
+ */
 static int create_dir(struct kobject *kobj)
 {
+	/* ktype：为使用该kobj的共同属性 */
 	const struct kobj_type *ktype = get_ktype(kobj);
 	const struct kobj_ns_type_operations *ops;
 	int error;
 
+	/* 创建文件目录 */
 	error = sysfs_create_dir_ns(kobj, kobject_namespace(kobj));
 	if (error)
 		return error;
 
+	/* 为该文件目录创建属性 */
 	error = populate_dir(kobj);
 	if (error) {
 		sysfs_remove_dir(kobj);
@@ -97,6 +108,7 @@ static int create_dir(struct kobject *kobj)
 	}
 
 	if (ktype) {
+		/* 创建默认的组 */
 		error = sysfs_create_groups(kobj, ktype->default_groups);
 		if (error) {
 			sysfs_remove_dir(kobj);
@@ -108,12 +120,14 @@ static int create_dir(struct kobject *kobj)
 	 * @kobj->sd may be deleted by an ancestor going away.  Hold an
 	 * extra reference so that it stays until @kobj is gone.
 	 */
+	/* 对该文件的引用计数+1 */
 	sysfs_get(kobj->sd);
 
 	/*
 	 * If @kobj has ns_ops, its children need to be filtered based on
 	 * their namespace tags.  Enable namespace support on @kobj->sd.
 	 */
+	/* 不清楚干嘛的 */
 	ops = kobj_child_ns_ops(kobj);
 	if (ops) {
 		BUG_ON(ops->type <= KOBJ_NS_TYPE_NONE);
@@ -126,6 +140,13 @@ static int create_dir(struct kobject *kobj)
 	return 0;
 }
 
+/**
+ * @brief Get the kobj path length object
+ * 获取kobj名字的长度
+ * 
+ * @param[] kobj 
+ * @return int 
+ */
 static int get_kobj_path_length(struct kobject *kobj)
 {
 	int length = 1;
@@ -144,6 +165,13 @@ static int get_kobj_path_length(struct kobject *kobj)
 	return length;
 }
 
+/**
+ * @brief 获取当前指定kobj的路径，前面会加上parent的路径
+ * 
+ * @param[] kobj 
+ * @param[] path 
+ * @param[] length 
+ */
 static void fill_kobj_path(struct kobject *kobj, char *path, int length)
 {
 	struct kobject *parent;
@@ -186,11 +214,18 @@ char *kobject_get_path(struct kobject *kobj, gfp_t gfp_mask)
 EXPORT_SYMBOL_GPL(kobject_get_path);
 
 /* add the kobject to its kset's list */
+/**
+ * @brief 负责将kobj添加到该kset的链表中
+ * 注意，kset本身的kobj由于kset为NULL，因此这里会直接返回
+ * 
+ * @param[] kobj 
+ */
 static void kobj_kset_join(struct kobject *kobj)
 {
 	if (!kobj->kset)
 		return;
 
+	/* 获取该kobj对应的kset */
 	kset_get(kobj->kset);
 	spin_lock(&kobj->kset->list_lock);
 	list_add_tail(&kobj->entry, &kobj->kset->list);
@@ -209,6 +244,11 @@ static void kobj_kset_leave(struct kobject *kobj)
 	kset_put(kobj->kset);
 }
 
+/**
+ * @brief kset结构体进行初始化
+ * 
+ * @param[] kobj 
+ */
 static void kobject_init_internal(struct kobject *kobj)
 {
 	if (!kobj)
@@ -222,6 +262,13 @@ static void kobject_init_internal(struct kobject *kobj)
 }
 
 
+/**
+ * @brief 1）检查当前kobj的kset，（kset本身的kobj对应的kset为NULL），加入到对应的kset队列中
+ * 2）调用create_dir为该kobj创建文件夹
+ * 
+ * @param[] kobj 该kset对应的kobj
+ * @return int 
+ */
 static int kobject_add_internal(struct kobject *kobj)
 {
 	int error = 0;
@@ -237,12 +284,16 @@ static int kobject_add_internal(struct kobject *kobj)
 		return -EINVAL;
 	}
 
+	/* 获得该obj的父对象，在顶层的kset_create函数中负责传入的 */
 	parent = kobject_get(kobj->parent);
 
 	/* join kset if set, use it as parent if we do not already have one */
+	/* 如果当前kobj的kset不为空 */
 	if (kobj->kset) {
+		/* 如果该kobj的父对象为空，则获取当前kobj所属kset对应的kobj */
 		if (!parent)
 			parent = kobject_get(&kobj->kset->kobj);
+		/* 这里负责将当前kobj加入到对应的kset链表中去，作为kset下的kobj一员 */
 		kobj_kset_join(kobj);
 		kobj->parent = parent;
 	}
@@ -252,6 +303,7 @@ static int kobject_add_internal(struct kobject *kobj)
 		 parent ? kobject_name(parent) : "<NULL>",
 		 kobj->kset ? kobject_name(&kobj->kset->kobj) : "<NULL>");
 
+	/* 创建文件 */
 	error = create_dir(kobj);
 	if (error) {
 		kobj_kset_leave(kobj);
@@ -267,6 +319,7 @@ static int kobject_add_internal(struct kobject *kobj)
 			       __func__, kobject_name(kobj), error,
 			       parent ? kobject_name(parent) : "'none'");
 	} else
+		/* 标识在sysfs中创建成功 */
 		kobj->state_in_sysfs = 1;
 
 	return error;
@@ -296,13 +349,16 @@ int kobject_set_name_vargs(struct kobject *kobj, const char *fmt,
 	 * allocated copy to modify, since kvasprintf_const may have
 	 * returned something from .rodata.
 	 */
+	/* 查找名字中是否具有/符号 */
 	if (strchr(s, '/')) {
 		char *t;
 
+		/* 用于在内核空间动态地分配并复制一个以 NUL 结尾的字符串，s为要复制的字符串 */
 		t = kstrdup(s, GFP_KERNEL);
 		kfree_const(s);
 		if (!t)
 			return -ENOMEM;
+		/* 使用！替代/字符 */
 		strreplace(t, '/', '!');
 		s = t;
 	}
@@ -365,6 +421,7 @@ void kobject_init(struct kobject *kobj, struct kobj_type *ktype)
 		dump_stack();
 	}
 
+	/* 对kobj结构体进行初始化 */
 	kobject_init_internal(kobj);
 	kobj->ktype = ktype;
 	return;
@@ -375,6 +432,10 @@ error:
 }
 EXPORT_SYMBOL(kobject_init);
 
+/**
+ * @brief 设置kobj的名字，然后对该kobj进行初始化，包括对kobj的文件目录、属性文件、group文件创建等
+ * 
+ */
 static __printf(3, 0) int kobject_add_varg(struct kobject *kobj,
 					   struct kobject *parent,
 					   const char *fmt, va_list vargs)
@@ -439,6 +500,7 @@ int kobject_add(struct kobject *kobj, struct kobject *parent,
 		return -EINVAL;
 	}
 	va_start(args, fmt);
+	/* 对kobj进行初始化，包括kobj文件目录创建、属性文件、group文件等的创建 */
 	retval = kobject_add_varg(kobj, parent, fmt, args);
 	va_end(args);
 
@@ -470,6 +532,7 @@ int kobject_init_and_add(struct kobject *kobj, struct kobj_type *ktype,
 	kobject_init(kobj, ktype);
 
 	va_start(args, fmt);
+	/* 这里主要是对kobj创建文件目录以及属性、组文件 */
 	retval = kobject_add_varg(kobj, parent, fmt, args);
 	va_end(args);
 
@@ -647,6 +710,7 @@ EXPORT_SYMBOL(kobject_del);
 
 /**
  * kobject_get() - Increment refcount for object.
+ * 增加kobj的引用计数
  * @kobj: object.
  */
 struct kobject *kobject_get(struct kobject *kobj)
@@ -827,12 +891,14 @@ EXPORT_SYMBOL_GPL(kobject_create_and_add);
  */
 void kset_init(struct kset *k)
 {
+	/* kobject结构体初始化 */
 	kobject_init_internal(&k->kobj);
 	INIT_LIST_HEAD(&k->list);
 	spin_lock_init(&k->list_lock);
 }
 
 /* default kobject attribute operations */
+/* 这里通过传入的attribute获得kobj_attribute属性，并调用其对应的show函数 */
 static ssize_t kobj_attr_show(struct kobject *kobj, struct attribute *attr,
 			      char *buf)
 {
@@ -845,6 +911,7 @@ static ssize_t kobj_attr_show(struct kobject *kobj, struct attribute *attr,
 	return ret;
 }
 
+/* 调用该kobj_attr的store方法 */
 static ssize_t kobj_attr_store(struct kobject *kobj, struct attribute *attr,
 			       const char *buf, size_t count)
 {
@@ -874,6 +941,7 @@ int kset_register(struct kset *k)
 	if (!k)
 		return -EINVAL;
 
+	/* 读kset中的链表、kobject进行初始化 */
 	kset_init(k);
 	err = kobject_add_internal(&k->kobj);
 	if (err)
@@ -939,6 +1007,7 @@ static void kset_get_ownership(struct kobject *kobj, kuid_t *uid, kgid_t *gid)
 }
 
 static struct kobj_type kset_ktype = {
+	/* 文件操作函数 */
 	.sysfs_ops	= &kobj_sysfs_ops,
 	.release	= kset_release,
 	.get_ownership	= kset_get_ownership,
@@ -966,14 +1035,17 @@ static struct kset *kset_create(const char *name,
 	struct kset *kset;
 	int retval;
 
+	/* 分配结构体 */
 	kset = kzalloc(sizeof(*kset), GFP_KERNEL);
 	if (!kset)
 		return NULL;
+	/* 设置该kset对应的kobj的名字 */
 	retval = kobject_set_name(&kset->kobj, "%s", name);
 	if (retval) {
 		kfree(kset);
 		return NULL;
 	}
+	/* 设置热插拔操作 */
 	kset->uevent_ops = uevent_ops;
 	kset->kobj.parent = parent_kobj;
 
@@ -982,7 +1054,9 @@ static struct kset *kset_create(const char *name,
 	 * no kset itself.  That way we can properly free it when it is
 	 * finished being used.
 	 */
+	/* 指定了ktype */
 	kset->kobj.ktype = &kset_ktype;
+	/* 注意这里kset指向为空，并未指向当前kset */
 	kset->kobj.kset = NULL;
 
 	return kset;
@@ -1001,6 +1075,15 @@ static struct kset *kset_create(const char *name,
  * is no longer being used.
  *
  * If the kset was not able to be created, NULL will be returned.
+ */
+
+/**
+ * @brief 
+ * 
+ * @param[] name kset名字
+ * @param[] uevent_ops 操作方法
+ * @param[] parent_kobj 父对象
+ * @return struct kset* 创建的kset对象
  */
 struct kset *kset_create_and_add(const char *name,
 				 const struct kset_uevent_ops *uevent_ops,
@@ -1064,6 +1147,12 @@ int kobj_ns_type_registered(enum kobj_ns_type type)
 	return registered;
 }
 
+/**
+ * @brief 该函数在创建kset时通过create_dir创建sysfs文件后调用该函数
+ * kset创建sysfs时create_dir会调用该函数，但是child_ns_type为NULL，因此会返回
+ * @param[] parent 
+ * @return const struct kobj_ns_type_operations* 
+ */
 const struct kobj_ns_type_operations *kobj_child_ns_ops(struct kobject *parent)
 {
 	const struct kobj_ns_type_operations *ops = NULL;

@@ -137,12 +137,14 @@ void __irq_wake_thread(struct irq_desc *desc, struct irqaction *action)
 irqreturn_t __handle_irq_event_percpu(struct irq_desc *desc, unsigned int *flags)
 {
 	irqreturn_t retval = IRQ_NONE;
+	/* 中断号 */
 	unsigned int irq = desc->irq_data.irq;
 	struct irqaction *action;
 
 	record_irq_time(desc);
 
 	for_each_action_of_desc(desc, action) {
+		/* 依次梳理各个具体的action */
 		irqreturn_t res;
 
 		/*
@@ -153,6 +155,7 @@ irqreturn_t __handle_irq_event_percpu(struct irq_desc *desc, unsigned int *flags
 			lockdep_hardirq_threaded();
 
 		trace_irq_handler_entry(irq, action);
+		/* 调用具体的处理函数 */
 		res = action->handler(irq, action->dev_id);
 		trace_irq_handler_exit(irq, action, res);
 
@@ -171,6 +174,7 @@ irqreturn_t __handle_irq_event_percpu(struct irq_desc *desc, unsigned int *flags
 				break;
 			}
 
+			/* 唤醒线程 */
 			__irq_wake_thread(desc, action);
 
 			fallthrough;	/* to add to randomness */
@@ -188,6 +192,12 @@ irqreturn_t __handle_irq_event_percpu(struct irq_desc *desc, unsigned int *flags
 	return retval;
 }
 
+/**
+ * @brief 处理irq事件？
+ * 
+ * @param[] desc 
+ * @return irqreturn_t 
+ */
 irqreturn_t handle_irq_event_percpu(struct irq_desc *desc)
 {
 	irqreturn_t retval;
@@ -207,23 +217,26 @@ irqreturn_t handle_irq_event(struct irq_desc *desc)
 	irqreturn_t ret;
 
 	desc->istate &= ~IRQS_PENDING;
+	/* 设置描述符中状态 */
 	irqd_set(&desc->irq_data, IRQD_IRQ_INPROGRESS);
 	raw_spin_unlock(&desc->lock);
 
+	/* 处理irq */
 	ret = handle_irq_event_percpu(desc);
 
 	raw_spin_lock(&desc->lock);
+	/* 清除该状态 */
 	irqd_clear(&desc->irq_data, IRQD_IRQ_INPROGRESS);
 	return ret;
 }
 
 #ifdef CONFIG_GENERIC_IRQ_MULTI_HANDLER
+/* 运行时设置 */
 int __init set_handle_irq(void (*handle_irq)(struct pt_regs *))
 {
 	if (handle_arch_irq)
 		return -EBUSY;
-
-	handle_arch_irq = handle_irq;
+ 	handle_arch_irq = handle_irq;
 	return 0;
 }
 #endif

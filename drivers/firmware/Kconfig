@@ -76,6 +76,8 @@ config ARM_SDE_INTERFACE
 	  The Software Delegated Exception Interface (SDEI) is an ARM
 	  standard for registering callbacks from the platform firmware
 	  into the OS. This is typically used to implement RAS notifications.
+	  #软件委托异常接口(SDEI)是 ARM 标准，用于将平台固件中的回调注册到操作系统。
+	  #它通常用于实现 RAS 通知。
 
 config EDD
 	tristate "BIOS Enhanced Disk Drive calls determine boot disk"

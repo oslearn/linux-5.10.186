@@ -37,6 +37,13 @@
 } while (0)
 
 
+/**
+ * @brief 
+ * 
+ * @param[] file 
+ * @param[] ctx 
+ * @return int 
+ */
 int iterate_dir(struct file *file, struct dir_context *ctx)
 {
 	struct inode *inode = file_inode(file);
@@ -62,6 +69,7 @@ int iterate_dir(struct file *file, struct dir_context *ctx)
 	if (!IS_DEADDIR(inode)) {
 		ctx->pos = file->f_pos;
 		if (shared)
+			/* 这里调用proc_readfd */
 			res = file->f_op->iterate_shared(file, ctx);
 		else
 			res = file->f_op->iterate(file, ctx);
@@ -351,10 +359,18 @@ efault:
 	return -EFAULT;
 }
 
+/**
+ * @brief 用于获取指定文件描述符所对应目录中的目录项信息
+ * 
+ * @param[] fd 文件描述符 
+ * @param[] __user 缓冲区指针
+ * @param[] int 缓冲区大小
+ */
 SYSCALL_DEFINE3(getdents64, unsigned int, fd,
 		struct linux_dirent64 __user *, dirent, unsigned int, count)
 {
 	struct fd f;
+	/* 该结构体包含了一个回调函数filldir64，用于填充目录项信息到用户空间缓冲区 */
 	struct getdents_callback64 buf = {
 		.ctx.actor = filldir64,
 		.count = count,
@@ -362,13 +378,17 @@ SYSCALL_DEFINE3(getdents64, unsigned int, fd,
 	};
 	int error;
 
+	/* 通过文件描述符获取对应的文件结构体指针f，如果文件结构体指针为空，则返回-EBADF错误 */
 	f = fdget_pos(fd);
 	if (!f.file)
 		return -EBADF;
 
+	/* 调用iterate_dir函数来迭代目录中的目录项，并通过回调函数filldir64来填充目录项信息到用户空间缓冲区。
+	迭代结束后，将迭代函数的返回值保存在error变量中。 */
 	error = iterate_dir(f.file, &buf.ctx);
 	if (error >= 0)
 		error = buf.error;
+	/* 检查buf.prev_reclen是否为非零值，如果是，则将上一个目录项的偏移量d_off保存到用户空间缓冲区中 */
 	if (buf.prev_reclen) {
 		struct linux_dirent64 __user * lastdirent;
 		typeof(lastdirent->d_off) d_off = buf.ctx.pos;

@@ -15,6 +15,7 @@
 
 unsigned int irq_of_parse_and_map(struct device_node *node, int index)
 {
+	/* 通过node获取对应的设备 */
 	struct platform_device *op = of_find_device_by_node(node);
 
 	if (!op || index >= op->archdata.num_irqs)

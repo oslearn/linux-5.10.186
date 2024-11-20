@@ -43,7 +43,9 @@
 #define ITS_FLAGS_WORKAROUND_CAVIUM_22375	(1ULL << 1)
 #define ITS_FLAGS_WORKAROUND_CAVIUM_23144	(1ULL << 2)
 
+/* 需要刷新？ */
 #define RDIST_FLAGS_PROPBASE_NEEDS_FLUSHING	(1 << 0)
+/* 表明LPI配置表已经预留 */
 #define RDIST_FLAGS_RD_TABLES_PREALLOCATED	(1 << 1)
 
 static u32 lpi_id_bits;
@@ -53,8 +55,13 @@ static u32 lpi_id_bits;
  * deal with (one configuration byte per interrupt). PENDBASE has to
  * be 64kB aligned (one bit per LPI, plus 8192 bits for SPI/PPI/SGI).
  */
+/* 我们为 PROPBASE 分配内存，以覆盖 2 ^ lpi_id_bits 的 LPI（局部性中断），
+以处理每个中断一个配置字节。PENDBASE 必须是 64KB 对齐（每个 LPI 一个比特，
+加上 8192 比特用于 SPI/PPI/SGI）。 */
 #define LPI_NRBITS		lpi_id_bits
+/* 每个中断对应1字节 */
 #define LPI_PROPBASE_SZ		ALIGN(BIT(LPI_NRBITS), SZ_64K)
+/* 每个中断对应1bit */
 #define LPI_PENDBASE_SZ		ALIGN(BIT(LPI_NRBITS) / 8, SZ_64K)
 
 #define LPI_PROP_DEFAULT_PRIO	GICD_INT_DEF_PRI
@@ -1995,14 +2002,32 @@ static struct irq_chip its_irq_chip = {
  * The consequence of the above is that allocation is cost is low, but
  * freeing is expensive. We assumes that freeing rarely occurs.
  */
+/* 
+我们如何分配 LPI：
+
+
+lpi_range_list 包含可用来分配的 LPI 范围。要分配 LPI，只需选择第一个符合所需分配
+的范围，并根据所需数量减少该范围。一旦范围为空，就将其从列表中删除。
+
+要释放一段 LPI 范围，将一个空闲范围添加到列表中，对其进行排序，并在新范围与已空闲块相邻的情况下合并结果。
+
+以上方法的后果是，分配的成本较低，但释放的成本较高。我们假设释放操作不常发生。
+ */
 #define ITS_MAX_LPI_NRBITS	16 /* 64K LPIs */
 
 static DEFINE_MUTEX(lpi_range_lock);
+/* 记录了所有lpi的范围 */
 static LIST_HEAD(lpi_range_list);
 
+/**
+ * @brief lpi范围
+ * 
+ */
 struct lpi_range {
 	struct list_head	entry;
+	/* 起始id */
 	u32			base_id;
+	/* 范围 */
 	u32			span;
 };
 
@@ -2064,6 +2089,7 @@ static int free_lpi_range(u32 base, u32 nr_lpis)
 {
 	struct lpi_range *new, *old;
 
+	/* 分配新的lpi范围 */
 	new = mk_lpi_range(base, nr_lpis);
 	if (!new)
 		return -ENOMEM;
@@ -2095,6 +2121,7 @@ static int free_lpi_range(u32 base, u32 nr_lpis)
 
 static int __init its_lpi_init(u32 id_bits)
 {
+	/* 计算lpi个数 */
 	u32 lpis = (1UL << id_bits) - 8192;
 	u32 numlpis;
 	int err;
@@ -2154,23 +2181,39 @@ static void its_lpi_free(unsigned long *bitmap, u32 base, u32 nr_ids)
 	kfree(bitmap);
 }
 
+/**
+ * @brief 
+ * 
+ * @param[] va 配置表的虚拟地址
+ */
 static void gic_reset_prop_table(void *va)
 {
 	/* Priority 0xa0, Group-1, disabled */
+	/* 对虚拟地址内容进行清空 */
 	memset(va, LPI_PROP_DEFAULT_PRIO | LPI_PROP_GROUP1, LPI_PROPBASE_SZ);
 
 	/* Make sure the GIC will observe the written configuration */
+	/* 刷新cache */
 	gic_flush_dcache_to_poc(va, LPI_PROPBASE_SZ);
 }
 
+/**
+ * @brief 分配配置表空间
+ * 
+ * @param[] gfp_flags 
+ * @return struct page* 
+ */
 static struct page *its_allocate_prop_table(gfp_t gfp_flags)
 {
 	struct page *prop_page;
 
+	/* 分配空间 */
 	prop_page = alloc_pages(gfp_flags, get_order(LPI_PROPBASE_SZ));
 	if (!prop_page)
 		return NULL;
 
+	/* 清理lpi配置表空间，并flush */
+	/* page_address通过从页面结构体或者实际的虚拟地址 */
 	gic_reset_prop_table(page_address(prop_page));
 
 	return prop_page;
@@ -2182,6 +2225,14 @@ static void its_free_prop_table(struct page *prop_page)
 		   get_order(LPI_PROPBASE_SZ));
 }
 
+/**
+ * @brief 检查指定区域是否保留
+ * 
+ * @param[] addr 起始地址
+ * @param[] size 大小
+ * @return true 
+ * @return false 
+ */
 static bool gic_check_reserved_range(phys_addr_t addr, unsigned long size)
 {
 	phys_addr_t start, end, addr_end;
@@ -2192,12 +2243,15 @@ static bool gic_check_reserved_range(phys_addr_t addr, unsigned long size)
 	 * construction, the LPI tables are out of this kernel's
 	 * memory map.
 	 */
+	/* 我们不需要检查 kdump 内核，因为根据设计，LPI 表是在该内核的内存映射之外的。 */
 	if (is_kdump_kernel())
 		return true;
 
 	addr_end = addr + size - 1;
 
+	/* 遍历保留内存 */
 	for_each_reserved_mem_range(i, &start, &end) {
+		/* 如果处于保留内存中，则返回true */
 		if (addr >= start && addr_end <= end)
 			return true;
 	}
@@ -2205,6 +2259,7 @@ static bool gic_check_reserved_range(phys_addr_t addr, unsigned long size)
 	/* Not found, not a good sign... */
 	pr_warn("GICv3: Expected reserved range [%pa:%pa], not found\n",
 		&addr, &addr_end);
+	/*  */
 	add_taint(TAINT_CRAP, LOCKDEP_STILL_OK);
 	return false;
 }
@@ -2217,31 +2272,45 @@ static int gic_reserve_range(phys_addr_t addr, unsigned long size)
 	return 0;
 }
 
+/**
+ * @brief 1、判断配置寄存器指向的地址是否保留，保留则对该区域进行清空，然后flush
+ * 2、没有保留则进行table的空间分配
+ * 
+ * @return int 
+ */
 static int __init its_setup_lpi_prop_table(void)
 {
+	/* 如果已经预留了内存空间 */
 	if (gic_rdists->flags & RDIST_FLAGS_RD_TABLES_PREALLOCATED) {
 		u64 val;
 
+		/* 读取寄存器的值 */
 		val = gicr_read_propbaser(gic_data_rdist_rd_base() + GICR_PROPBASER);
+		/* 获取id长度 */
 		lpi_id_bits = (val & GICR_PROPBASER_IDBITS_MASK) + 1;
 
 		gic_rdists->prop_table_pa = val & GENMASK_ULL(51, 12);
+		/* 映射 */
 		gic_rdists->prop_table_va = memremap(gic_rdists->prop_table_pa,
 						     LPI_PROPBASE_SZ,
 						     MEMREMAP_WB);
 		gic_reset_prop_table(gic_rdists->prop_table_va);
 	} else {
+	/* 该内存没有预留 */
 		struct page *page;
 
+		/* 计算id数 */
 		lpi_id_bits = min_t(u32,
 				    GICD_TYPER_ID_BITS(gic_rdists->gicd_typer),
 				    ITS_MAX_LPI_NRBITS);
+		/* 分配空间 */
 		page = its_allocate_prop_table(GFP_NOWAIT);
 		if (!page) {
 			pr_err("Failed to allocate PROPBASE\n");
 			return -ENOMEM;
 		}
 
+		/* 获取对应的物理地址 */
 		gic_rdists->prop_table_pa = page_to_phys(page);
 		gic_rdists->prop_table_va = page_address(page);
 		WARN_ON(gic_reserve_range(gic_rdists->prop_table_pa,
@@ -2930,6 +2999,7 @@ static struct page *its_allocate_pending_table(gfp_t gfp_flags)
 {
 	struct page *pend_page;
 
+	/* 分配空间 */
 	pend_page = alloc_pages(gfp_flags | __GFP_ZERO,
 				get_order(LPI_PENDBASE_SZ));
 	if (!pend_page)
@@ -2950,18 +3020,35 @@ static void its_free_pending_table(struct page *pt)
  * Booting with kdump and LPIs enabled is generally fine. Any other
  * case is wrong in the absence of firmware/EFI support.
  */
+
+/**
+ * @brief 该函数被重构了，之前的是通过is_kdump_kernel进行了判断
+ * 
+ * @return true 
+ * @return false 
+ */
 static bool enabled_lpis_allowed(void)
 {
+	/* 下面是补丁前的代码 */
+	/* Allow a kdump kernel */
+	// if (is_kdump_kernel())
+	// 	return true;
+	// return false;
+
 	phys_addr_t addr;
 	u64 val;
 
 	/* Check whether the property table is in a reserved region */
+	/* 这里获取地址 */
 	val = gicr_read_propbaser(gic_data_rdist_rd_base() + GICR_PROPBASER);
+	/* 4K对齐 */
 	addr = val & GENMASK_ULL(51, 12);
 
+	/* 这里检查配置表区域是否保留 */
 	return gic_check_reserved_range(addr, LPI_PROPBASE_SZ);
 }
 
+/* 分配lpi的配置表 */
 static int __init allocate_lpi_tables(void)
 {
 	u64 val;
@@ -2972,6 +3059,7 @@ static int __init allocate_lpi_tables(void)
 	 * flag the RD tables as pre-allocated if the stars do align.
 	 */
 	val = readl_relaxed(gic_data_rdist_rd_base() + GICR_CTLR);
+	/* 如果使能了LPI功能，且GICR_PROPBASER寄存器指定的地址范围已经预留 */
 	if ((val & GICR_CTLR_ENABLE_LPIS) && enabled_lpis_allowed()) {
 		gic_rdists->flags |= (RDIST_FLAGS_RD_TABLES_PREALLOCATED |
 				      RDIST_FLAGS_PROPBASE_NEEDS_FLUSHING);
@@ -2987,6 +3075,8 @@ static int __init allocate_lpi_tables(void)
 	 * mix of RDs that have had LPIs enabled, and some that
 	 * don't. We'll free the unused ones as each CPU comes online.
 	 */
+	/* 我们无论如何都会分配所有待处理的表，因为可能有一些 RD 启用了 LPI，
+	而有些则没有。当每个 CPU 上线时，我们会释放未使用的表。 */
 	for_each_possible_cpu(cpu) {
 		struct page *pend_page;
 
@@ -3043,6 +3133,7 @@ static void its_cpu_init_lpis(void)
 		return;
 
 	val = readl_relaxed(rbase + GICR_CTLR);
+	/* 如果配置了预分配标识、并且使能了LPIS */
 	if ((gic_rdists->flags & RDIST_FLAGS_RD_TABLES_PREALLOCATED) &&
 	    (val & GICR_CTLR_ENABLE_LPIS)) {
 		/*
@@ -3057,6 +3148,7 @@ static void its_cpu_init_lpis(void)
 		paddr = gicr_read_pendbaser(rbase + GICR_PENDBASER);
 		paddr &= GENMASK_ULL(51, 16);
 
+		/* 补丁新增内容，检查pendbase区域是否保留 */
 		WARN_ON(!gic_check_reserved_range(paddr, LPI_PENDBASE_SZ));
 		its_free_pending_table(gic_data_rdist()->pend_page);
 		gic_data_rdist()->pend_page = NULL;
@@ -3064,6 +3156,7 @@ static void its_cpu_init_lpis(void)
 		goto out;
 	}
 
+	/* 下面是没有配置LPIS预分配或者使能LPIS */
 	pend_page = gic_data_rdist()->pend_page;
 	paddr = page_to_phys(pend_page);
 	WARN_ON(gic_reserve_range(paddr, LPI_PENDBASE_SZ));
@@ -5072,6 +5165,7 @@ static int __init its_probe_one(struct resource *res,
 		goto out_free_tables;
 
 	raw_spin_lock(&its_lock);
+	/* 将its加入到链表中 */
 	list_add(&its->entry, &its_nodes);
 	raw_spin_unlock(&its_lock);
 
@@ -5366,6 +5460,14 @@ static void __init its_acpi_probe(void)
 static void __init its_acpi_probe(void) { }
 #endif
 
+/**
+ * @brief 
+ * 
+ * @param[] handle gic设备句柄
+ * @param[] rdists redist数组结构体指针
+ * @param[] parent_domain 
+ * @return int 
+ */
 int __init its_init(struct fwnode_handle *handle, struct rdists *rdists,
 		    struct irq_domain *parent_domain)
 {
@@ -5389,6 +5491,7 @@ int __init its_init(struct fwnode_handle *handle, struct rdists *rdists,
 		return -ENXIO;
 	}
 
+	/* 为每个cpu分配lpi table */
 	err = allocate_lpi_tables();
 	if (err)
 		return err;

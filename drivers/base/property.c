@@ -759,6 +759,7 @@ EXPORT_SYMBOL_GPL(device_get_named_child_node);
  *
  * Returns the fwnode handle.
  */
+/* 对指定节点增加一次引用计数 */
 struct fwnode_handle *fwnode_handle_get(struct fwnode_handle *fwnode)
 {
 	if (!fwnode_has_op(fwnode, get))
@@ -776,6 +777,7 @@ EXPORT_SYMBOL_GPL(fwnode_handle_get);
  * with break or return to prevent stale device node references from being left
  * behind.
  */
+/* 对指定节点释放一次引用计数 */
 void fwnode_handle_put(struct fwnode_handle *fwnode)
 {
 	fwnode_call_void_op(fwnode, put);

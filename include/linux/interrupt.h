@@ -157,6 +157,7 @@ request_threaded_irq(unsigned int irq, irq_handler_t handler,
  * This call allocates an interrupt and establishes a handler; see
  * the documentation for request_threaded_irq() for details.
  */
+/* 注册中断 */
 static inline int __must_check
 request_irq(unsigned int irq, irq_handler_t handler, unsigned long flags,
 	    const char *name, void *dev)

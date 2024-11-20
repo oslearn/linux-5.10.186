@@ -133,6 +133,7 @@ int enable_a20(void)
        while (loops--) {
 	       /* First, check to see if A20 is already enabled
 		  (legacy free, etc.) */
+		  /* 检查a20地址线是否已经使能 */
 	       if (a20_test_short())
 		       return 0;
 	       

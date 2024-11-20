@@ -23,6 +23,17 @@
  * reinit_completion(), and macros DECLARE_COMPLETION(),
  * DECLARE_COMPLETION_ONSTACK().
  */
+/* 
+ * struct completion - 用于维护“完成”状态的结构
+ *
+ * 这是一个不透明结构，用于维护“完成”的状态。
+ * 当前，“完成”使用FIFO队列来排列必须等待“完成”事件的线程。
+ *
+ * 另请参阅：complete()，wait_for_completion()（及其朋友 _timeout,
+ * _interruptible, _interruptible_timeout, 和 _killable），init_completion(),
+ * reinit_completion()，以及宏DECLARE_COMPLETION(),
+ * DECLARE_COMPLETION_ONSTACK()。
+ */
 struct completion {
 	unsigned int done;
 	struct swait_queue_head wait;
@@ -94,6 +105,12 @@ static inline void __init_completion(struct completion *x)
  *
  * This inline function should be used to reinitialize a completion structure so it can
  * be reused. This is especially important after complete_all() is used.
+ */
+/* 
+reinit_completion - 重新初始化完成结构
+@x:  指向要重新初始化的完成结构的指针
+
+这个内联函数应该用于重新初始化完成结构，以便可以重复使用。这在使用complete_all()之后尤其重要。
  */
 static inline void reinit_completion(struct completion *x)
 {

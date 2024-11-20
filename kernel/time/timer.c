@@ -1835,6 +1835,25 @@ static void process_timeout(struct timer_list *t)
  * jiffies will be returned. In all cases the return value is guaranteed
  * to be non-negative.
  */
+/* 
+schedule_timeout 让当前任务休眠一段指定的时间。
+- @timeout：以 jiffies 为单位的超时时间。
+让当前任务sleep指定时长，该函数的行为取决于当前任务的状态：
+
+1. %TASK_RUNNING：
+   - 当任务处于运行状态时，调度器会被调用，但任务不会实际进入休眠状态。相当于调度器只记录了这个任务需要继续执行。
+2. %TASK_UNINTERRUPTIBLE：
+   - 在这个状态下，任务保证至少会休眠指定的 @timeout 时间，除非任务被显式唤醒（例如通过 wake_up_process()）。
+3. %TASK_INTERRUPTIBLE：
+   - 在这个状态下，任务可能会提前退出休眠，例如当收到信号时或者被显式唤醒。
+
+当当前任务返回值，任务的状态一定是TASK_RUNNING
+设置timeout为MAX_SCHEDULE_TIMEOUT，表示一直等待
+返回：
+- 如果定时器超时，返回值为 0。
+- 如果任务在超时时间结束之前被唤醒，返回剩余的 jiffies 时间。
+- 在所有情况下，返回值都保证为非负数。
+ */
 signed long __sched schedule_timeout(signed long timeout)
 {
 	struct process_timer timer;

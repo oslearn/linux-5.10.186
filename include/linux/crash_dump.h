@@ -62,6 +62,12 @@ void vmcore_cleanup(void);
  * of previous kernel.
  */
 
+/* is_kdump_kernel() 函数检查当前内核是否在前一个内核发生崩溃后启动。它是通过检查前一个
+内核是否在命令行上传递了 ELF 核心头地址来确定的。
+
+这不仅仅是测试 CONFIG_CRASH_DUMP 是否启用。如果 CONFIG_CRASH_DUMP=y 并且内核是在前
+一个内核崩溃后启动的，它将返回 true。 */
+
 static inline bool is_kdump_kernel(void)
 {
 	return elfcorehdr_addr != ELFCORE_ADDR_MAX;

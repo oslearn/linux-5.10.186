@@ -91,6 +91,7 @@ EXPORT_SYMBOL_GPL(console_drivers);
  * System may need to suppress printk message under certain
  * circumstances, like after kernel panic happens.
  */
+/* 在某些情况下，例如内核崩溃后，系统可能需要抑制 printk 消息。 */
 int __read_mostly suppress_printk;
 
 #ifdef CONFIG_LOCKDEP
@@ -283,6 +284,8 @@ static struct console_cmdline console_cmdline[MAX_CMDLINECONSOLES];
 
 static int preferred_console = -1;
 static bool has_preferred_console;
+/* 这里的这个符号是干嘛的？？？？？在进行终端判断的时候会使用到 */
+/* 标识通过命令行参数设置了终端 */
 int console_set_on_cmdline;
 EXPORT_SYMBOL(console_set_on_cmdline);
 
@@ -2161,6 +2164,17 @@ asmlinkage __visible void early_printk(const char *fmt, ...)
 }
 #endif
 
+
+/**
+ * @brief 该函数感觉像是定义控制器设备
+ * 
+ * @param[] name 名字
+ * @param[] idx 索引
+ * @param[] options 是否具有选项
+ * @param[] brl_options brl选项起始地址
+ * @param[] user_specified 是否用户指定，如果为命令行参数指定，则这里为true
+ * @return int 
+ */
 static int __add_preferred_console(char *name, int idx, char *options,
 				   char *brl_options, bool user_specified)
 {
@@ -2174,14 +2188,20 @@ static int __add_preferred_console(char *name, int idx, char *options,
 	for (i = 0, c = console_cmdline;
 	     i < MAX_CMDLINECONSOLES && c->name[0];
 	     i++, c++) {
+	/* 这里负责遍历所有的终端命令行 */
+		/* 比较当前命令和传入的是否一致 */
 		if (strcmp(c->name, name) == 0 && c->index == idx) {
+			/* 如果一致 */
 			if (!brl_options)
+				/* 如果brl选项为空，则设置preferred_console为当前的索引值 */
 				preferred_console = i;
 			if (user_specified)
+				/* 如果是用户指定的，则设置 */
 				c->user_specified = true;
 			return 0;
 		}
 	}
+	/* 遍历完均为发现对应的，直接返回 */
 	if (i == MAX_CMDLINECONSOLES)
 		return -E2BIG;
 	if (!brl_options)
@@ -2209,8 +2229,16 @@ __setup("console_msg_format=", console_msg_format_setup);
  * Set up a console.  Called via do_early_param() in init/main.c
  * for each "console=" parameter in the boot command line.
  */
+
+/**
+ * @brief 
+ * 
+ * @param[] str 
+ * @return int 
+ */
 static int __init console_setup(char *str)
 {
+	/* 也即定一个了包含ttyS的20个字节的空间 */
 	char buf[sizeof(console_cmdline[0].name) + 4]; /* 4 for "ttyS" */
 	char *s, *options, *brl_options = NULL;
 	int idx;
@@ -2219,6 +2247,7 @@ static int __init console_setup(char *str)
 	 * console="" or console=null have been suggested as a way to
 	 * disable console output. Use ttynull that has been created
 	 * for exacly this purpose.
+	 * console=“”或console=null已被建议作为禁用控制台输出的一种方式。使用已经创建的ttynull来达到这个目的。
 	 */
 	if (str[0] == 0 || strcmp(str, "null") == 0) {
 		__add_preferred_console("ttynull", 0, NULL, NULL, true);
@@ -2232,14 +2261,19 @@ static int __init console_setup(char *str)
 	 * Decode str into name, index, options.
 	 */
 	if (str[0] >= '0' && str[0] <= '9') {
+		/* 先将ttyS拷贝到buf中 */
 		strcpy(buf, "ttyS");
+		/* 将后续的内容直接拷贝到字符串中 */
 		strncpy(buf + 4, str, sizeof(buf) - 5);
 	} else {
+		/* 如果不为数字，则直接拷贝字符串 */
 		strncpy(buf, str, sizeof(buf) - 1);
 	}
 	buf[sizeof(buf) - 1] = 0;
+	/* 检查是否具有,字符 */
 	options = strchr(str, ',');
 	if (options)
+	/* 设置该,后的内容为0，也即后续内容不再考虑了 */
 		*(options++) = 0;
 #ifdef __sparc__
 	if (!strcmp(str, "ttya"))
@@ -2248,15 +2282,19 @@ static int __init console_setup(char *str)
 		strcpy(buf, "ttyS1");
 #endif
 	for (s = buf; *s; s++)
+		/* 也即这里的处理是剔除非数字部分 */
 		if (isdigit(*s) || *s == ',')
 			break;
+	/* 将字符转换为数值 */
 	idx = simple_strtoul(s, NULL, 10);
+	/* 在非数字字符后添加结束符 */
 	*s = 0;
 
 	__add_preferred_console(buf, idx, options, brl_options, true);
 	console_set_on_cmdline = 1;
 	return 1;
 }
+/* 该段代码定义了用于处理"console=" 命令行参数的初始化函数，__setup 宏将其注册为内核启动参数的处理回调函数 */
 __setup("console=", console_setup);
 
 /**
@@ -2271,6 +2309,10 @@ __setup("console=", console_setup);
  * be used by arch-specific code either to override the user or more
  * commonly to provide a default console (ie from PROM variables) when
  * the user has not supplied one.
+ * 
+ * 最后添加的首选控制台将用于内核消息，stdin/out/err用于init。通常，
+ * 上面的console_setup使用它来处理用户提供的控制台参数；然而，它也可以被arch特定代码用来覆盖用户，
+ * 或者更常见的是，当用户还没有提供默认控制台时，提供默认控制台（即来自PROM变量）。
  */
 int add_preferred_console(char *name, int idx, char *options)
 {
@@ -2760,6 +2802,13 @@ static int try_enable_new_console(struct console *newcon, bool user_specified)
  *  - Once a "real" console is registered, any attempt to register a
  *    bootconsoles will be rejected
  */
+
+
+/**
+ * @brief 该函数在uart_port注册阶段uart_configure_port会调用，进行终端注册
+ * 
+ * @param[] newcon 
+ */
 void register_console(struct console *newcon)
 {
 	unsigned long flags;
@@ -2969,6 +3018,7 @@ void __init console_init(void)
 	initcall_entry_t *ce;
 
 	/* Setup the default TTY line discipline. */
+	/*  */
 	n_tty_init();
 
 	/*
@@ -3231,6 +3281,7 @@ EXPORT_SYMBOL_GPL(kmsg_dump_reason_str);
  * retrieve the kmsg records with kmsg_dump_get_line() or
  * kmsg_dump_get_buffer().
  */
+/* dump 日志信息到内核信息 */
 void kmsg_dump(enum kmsg_dump_reason reason)
 {
 	struct kmsg_dumper *dumper;

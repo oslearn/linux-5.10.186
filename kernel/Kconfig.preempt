@@ -16,6 +16,11 @@ config PREEMPT_NONE
 	  scientific/computation system, or if you want to maximize the
 	  raw processing power of the kernel, irrespective of scheduling
 	  latencies.
+	  #这是传统的面向吞吐量的Linux抢占模型。大部分时间它仍会提供良好的延迟，
+	  #但没有任何保证，偶尔可能会有较长的延迟。
+
+	  #如果您正在构建用于服务器、科学/计算系统的内核，或者如果您希望最大限度地
+	  #发挥内核的原始处理能力，而不考虑调度延迟，请选择此选项。
 
 config PREEMPT_VOLUNTARY
 	bool "Voluntary Kernel Preemption (Desktop)"
@@ -34,6 +39,13 @@ config PREEMPT_VOLUNTARY
 	  under load.
 
 	  Select this if you are building a kernel for a desktop system.
+	  #此选项通过在内核代码中添加更多“显式抢占点”来降低内核的延迟。选择这些新的抢占
+	  #点是为了减少最大重调度延迟，从而提供更快的应用反应，以轻微降低吞吐量为代价。
+
+	  #这允许低优先级进程即使在内核模式下执行系统调用时也可以自愿抢占自己，从而对交
+	  #互事件做出反应。这使得应用程序在系统负载下运行得更加流畅。
+
+	  #如果您正在为桌面系统构建内核，请选择此选项。
 
 config PREEMPT
 	bool "Preemptible Kernel (Low-Latency Desktop)"
@@ -54,6 +66,12 @@ config PREEMPT
 	  Select this if you are building a kernel for a desktop or
 	  embedded system with latency requirements in the milliseconds
 	  range.
+	  #通过使所有不处于临界区的内核代码可抢占，此选项可以降低内核的延迟。这样，
+	  #即使低优先级进程处于内核模式下执行系统调用并且原本不会到达自然抢占点，
+	  #也可以被迫抢占，以响应交互事件。这允许应用程序在系统负载下运行得更加流畅，
+	  #但会以轻微的吞吐量降低和轻微的内核代码运行时开销为代价。
+
+	  #如果您正在构建适用于毫秒级延迟要求的桌面或嵌入式系统的内核，请选择此选项。
 
 config PREEMPT_RT
 	bool "Fully Preemptible Kernel (Real-Time)"
@@ -71,6 +89,13 @@ config PREEMPT_RT
 
 	  Select this if you are building a kernel for systems which
 	  require real-time guarantees.
+
+	  #此选项通过将各种锁定原语（自旋锁、读写锁等）替换为可抢占的、具有优先级继承感知
+	  #的变体，强制中断线程化，并引入机制来打破长时间的不可抢占区段，使内核变为实时内核。
+	  #除了非常低级和关键的代码路径（入口代码、调度器、低级中断处理）外，这使得内核完全可抢占，
+	  #并将大多数执行上下文置于调度器控制之下。
+
+	  #如果您正在为需要实时保证的系统构建内核，请选择此选项。
 
 endchoice
 

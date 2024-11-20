@@ -38,6 +38,11 @@
  * - thread_info is included in task_struct at an offset of 0.  This means that
  *   tp points to both thread_info and task_struct.
  */
+/* entry.S 需要立即访问的低级任务数据
+此结构应完全适合一个缓存行
+如果此结构的成员发生变化，asm-offsets.c 中的汇编常量也必须相应更新
+thread_info 以偏移量 0 包含在 task_struct 中。这意味着 tp 同时指向 thread_info 和 task_struct。
+ */
 struct thread_info {
 	unsigned long		flags;		/* low level flags */
 	int                     preempt_count;  /* 0=>preemptible, <0=>BUG */

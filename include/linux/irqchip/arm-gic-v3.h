@@ -675,7 +675,9 @@ struct rdists {
 		cpumask_t	*vpe_table_mask;
 		void		*vpe_l1_base;
 	} __percpu		*rdist;
+	/* lpi配置表的物理地址 */
 	phys_addr_t		prop_table_pa;
+	/* 映射后的虚拟地址 */
 	void			*prop_table_va;
 	u64			flags;
 	u32			gicd_typer;

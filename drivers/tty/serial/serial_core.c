@@ -543,6 +543,13 @@ static void uart_change_speed(struct tty_struct *tty, struct uart_state *state,
 	spin_unlock_irq(&uport->lock);
 }
 
+/**
+ * @brief 
+ * 
+ * @param[] tty 
+ * @param[] c 
+ * @return int 
+ */
 static int uart_put_char(struct tty_struct *tty, unsigned char c)
 {
 	struct uart_state *state = tty->driver_data;
@@ -673,6 +680,7 @@ static void uart_flush_buffer(struct tty_struct *tty)
  * character and accounting for it.
  *
  * Requires uart_port to implement .serial_out().
+ * 此函数执行高优先级XON/XOFF字符的低级别写入并对其进行说明。
  */
 void uart_xchar_out(struct uart_port *uport, int offset)
 {
@@ -2373,6 +2381,12 @@ int uart_resume_port(struct uart_driver *drv, struct uart_port *uport)
 	return 0;
 }
 
+/**
+ * @brief 看着没有其他操作，就是单纯输出提示信息
+ * 
+ * @param[] drv 
+ * @param[] port 
+ */
 static inline void
 uart_report_port(struct uart_driver *drv, struct uart_port *port)
 {
@@ -2407,6 +2421,13 @@ uart_report_port(struct uart_driver *drv, struct uart_port *port)
 	       address, port->irq, port->uartclk / 16, uart_type(port));
 }
 
+/**
+ * @brief 调用uart_port的配置函数对该port进行包括配置以及电源配置等，与硬件寄存器操作相关
+ * 
+ * @param[] drv 
+ * @param[] state 
+ * @param[] port 
+ */
 static void
 uart_configure_port(struct uart_driver *drv, struct uart_state *state,
 		    struct uart_port *port)
@@ -2431,15 +2452,18 @@ uart_configure_port(struct uart_driver *drv, struct uart_state *state,
 			port->type = PORT_UNKNOWN;
 			flags |= UART_CONFIG_TYPE;
 		}
+		/* 调用uart_port的配置函数对port进行配置 */
 		port->ops->config_port(port, flags);
 	}
 
+	/* 执行uart_port的相关操作函数 */
 	if (port->type != PORT_UNKNOWN) {
 		unsigned long flags;
 
 		uart_report_port(drv, port);
 
 		/* Power up port for set_mctrl() */
+		/* 调用aurt_port的电源操作接口对电源进行操作 */
 		uart_change_pm(state, UART_PM_STATE_ON);
 
 		/*
@@ -2602,6 +2626,7 @@ static const struct tty_port_operations uart_port_ops = {
  *	drv->port should be NULL, and the per-port structures should be
  *	registered using uart_add_one_port after this call has succeeded.
  */
+/* 该函数针对该驱动分配state空间，并进行了tty_port的初始化 */
 int uart_register_driver(struct uart_driver *drv)
 {
 	struct tty_driver *normal;
@@ -2613,10 +2638,12 @@ int uart_register_driver(struct uart_driver *drv)
 	 * Maybe we should be using a slab cache for this, especially if
 	 * we have a large number of ports to handle.
 	 */
+	/* 分配uart_state结构体空间 */
 	drv->state = kcalloc(drv->nr, sizeof(struct uart_state), GFP_KERNEL);
 	if (!drv->state)
 		goto out;
 
+	/* 分配tty_driver结构体空间，并初始化tty_driver结构体，为内部的tty_struct等成员分配数组指针空间 */
 	normal = alloc_tty_driver(drv->nr);
 	if (!normal)
 		goto out_kfree;
@@ -2634,6 +2661,7 @@ int uart_register_driver(struct uart_driver *drv)
 	normal->init_termios.c_ispeed = normal->init_termios.c_ospeed = 9600;
 	normal->flags		= TTY_DRIVER_REAL_RAW | TTY_DRIVER_DYNAMIC_DEV;
 	normal->driver_state    = drv;
+	/* 注意这里指向通用的结构体 */
 	tty_set_operations(normal, &uart_ops);
 
 	/*
@@ -2643,16 +2671,20 @@ int uart_register_driver(struct uart_driver *drv)
 		struct uart_state *state = drv->state + i;
 		struct tty_port *port = &state->port;
 
+		/* 这里的tty_port为uart_state中的一个成员，这里负责对该tty_port进行初始化，同时还会初始化tty_buffer相关的work */
 		tty_port_init(port);
 		port->ops = &uart_port_ops;
 	}
 
+	/* 为该驱动创建设备region，并为该驱动在proc下创建目录 */
 	retval = tty_register_driver(normal);
 	if (retval >= 0)
+	/* 成功则直接退出了 */
 		return retval;
 
 	for (i = 0; i < drv->nr; i++)
 		tty_port_destroy(&drv->state[i].port);
+	/* 减少引用计数 */
 	put_tty_driver(normal);
 out_kfree:
 	kfree(drv->state);
@@ -2683,6 +2715,13 @@ void uart_unregister_driver(struct uart_driver *drv)
 	drv->tty_driver = NULL;
 }
 
+/**
+ * @brief 
+ * 
+ * @param[] co 
+ * @param[] index 
+ * @return struct tty_driver* 
+ */
 struct tty_driver *uart_console_device(struct console *co, int *index)
 {
 	struct uart_driver *p = co->data;
@@ -2924,6 +2963,15 @@ static const struct attribute_group tty_dev_attr_group = {
  *	level uart drivers to expand uart_port, rather than having yet
  *	more levels of structures.
  */
+
+
+/**
+ * @brief 因此该函数是实现struct uart_8250_port与uart_driver绑定的关键函数
+ * 
+ * @param[] drv 驱动结构体
+ * @param[] uport 与硬件相关的uart port
+ * @return int 
+ */
 int uart_add_one_port(struct uart_driver *drv, struct uart_port *uport)
 {
 	struct uart_state *state;
@@ -2937,11 +2985,14 @@ int uart_add_one_port(struct uart_driver *drv, struct uart_port *uport)
 	if (uport->line >= drv->nr)
 		return -EINVAL;
 
+	/* 获取对应的state结构体 */
 	state = drv->state + uport->line;
+	/* 获取该state对应的port */
 	port = &state->port;
 
 	mutex_lock(&port_mutex);
 	mutex_lock(&port->mutex);
+	/* state->uart_port是驱动与具体串口绑定的关键，因此这里如果已经不为NULL，说明已经添加了 */
 	if (state->uart_port) {
 		ret = -EINVAL;
 		goto out;
@@ -2950,12 +3001,15 @@ int uart_add_one_port(struct uart_driver *drv, struct uart_port *uport)
 	/* Link the port to the driver state table and vice versa */
 	atomic_set(&state->refcount, 1);
 	init_waitqueue_head(&state->remove_wait);
+	/* 将驱动与port绑定起来 */
 	state->uart_port = uport;
+	/* 反向绑定 */
 	uport->state = state;
 
 	state->pm_state = UART_PM_STATE_UNDEFINED;
 	uport->cons = drv->cons;
 	uport->minor = drv->tty_driver->minor_start + uport->line;
+	/* 这里也就是决定了串口的名字为ttyS0-n */
 	uport->name = kasprintf(GFP_KERNEL, "%s%d", drv->dev_name,
 				drv->tty_driver->name_base + uport->line);
 	if (!uport->name) {
@@ -2967,27 +3021,36 @@ int uart_add_one_port(struct uart_driver *drv, struct uart_port *uport)
 	 * If this port is in use as a console then the spinlock is already
 	 * initialised.
 	 */
+	/* 正常情况下这里应该是不满足的 */
 	if (!uart_console_enabled(uport))
 		uart_port_spin_lock_init(uport);
 
 	if (uport->cons && uport->dev)
+	/* 这里都不为空，因此需要进行检查 */
 		of_console_check(uport->dev->of_node, uport->cons->name, uport->line);
 
+	/* 这里应该是建立tty_port与设备的链接，将设备的tty_driver->ports[uport->line]指向port */
 	tty_port_link_device(port, drv->tty_driver, uport->line);
+	/* 调用uart_port中ops接口，对uart_port进行参数配置、电源配置、终端注册等 */
 	uart_configure_port(drv, state, uport);
 
+	/* 标识是否为终端设备 */
+	/* #define uart_console(port)  ((port)->cons && (port)->cons->index == (port)->line) */
 	port->console = uart_console(uport);
 
 	num_groups = 2;
+	/* 统计属性group的个数 */
 	if (uport->attr_group)
 		num_groups++;
 
+	/* 分配指针空间 */
 	uport->tty_groups = kcalloc(num_groups, sizeof(*uport->tty_groups),
 				    GFP_KERNEL);
 	if (!uport->tty_groups) {
 		ret = -ENOMEM;
 		goto out;
 	}
+	/* 指定设备参数 */
 	uport->tty_groups[0] = &tty_dev_attr_group;
 	if (uport->attr_group)
 		uport->tty_groups[1] = uport->attr_group;
@@ -2995,10 +3058,13 @@ int uart_add_one_port(struct uart_driver *drv, struct uart_port *uport)
 	/*
 	 * Register the port whether it's detected or not.  This allows
 	 * setserial to be used to alter this port's parameters.
+	 * 注册端口，无论是否检测到。这允许setserial用于更改此端口的参数。
 	 */
+	/* 创建设备 */
 	tty_dev = tty_port_register_device_attr_serdev(port, drv->tty_driver,
 			uport->line, uport->dev, port, uport->tty_groups);
 	if (!IS_ERR(tty_dev)) {
+		/* 这里设置该设备的电源能够wakeup */
 		device_set_wakeup_capable(tty_dev, 1);
 	} else {
 		dev_err(uport->dev, "Cannot register tty device on line %d\n",
@@ -3025,6 +3091,7 @@ int uart_add_one_port(struct uart_driver *drv, struct uart_port *uport)
  *	This unhooks (and hangs up) the specified port structure from the
  *	core driver.  No further calls will be made to the low-level code
  *	for this port.
+ * 这将从核心驱动程序中解除（并挂起）指定的端口结构。将不再对此端口的低级代码进行进一步调用。
  */
 int uart_remove_one_port(struct uart_driver *drv, struct uart_port *uport)
 {
@@ -3099,6 +3166,14 @@ out:
 
 /*
  *	Are the two ports equivalent?
+ */
+
+/**
+ * @brief 首先比较iotype，不过不一致就直接返回了，然后根据iotype的类型比较出合适的port
+ * 
+ * @param[] port1 
+ * @param[] port2 
+ * @return int 
  */
 int uart_match_port(struct uart_port *port1, struct uart_port *port2)
 {
@@ -3194,6 +3269,7 @@ EXPORT_SYMBOL_GPL(uart_handle_cts_change);
  *
  * User is responsible to call tty_flip_buffer_push when they are done with
  * insertion.
+ * 用户负责在完成插入后调用tty_flip_buffer_push。
  *
  * @port: corresponding port
  * @status: state of the serial port RX buffer (LSR for 8250)
@@ -3206,16 +3282,23 @@ void uart_insert_char(struct uart_port *port, unsigned int status,
 {
 	struct tty_port *tport = &port->state->port;
 
+	/* 这里忽略溢出的情况，并判断当前状态是否有需要忽略的状态，运算结果为0表示没有需要忽略的错误发生 */
 	if ((status & port->ignore_status_mask & ~overrun) == 0)
+		/*  */
 		if (tty_insert_flip_char(tport, ch, flag) == 0)
+			/* 这里如果写缓存失败，则统计移除 */
 			++port->icount.buf_overrun;
 
 	/*
 	 * Overrun is special.  Since it's reported immediately,
 	 * it doesn't affect the current character.
+	 * 溢出会立即上报，因此不会影响当前字符
 	 */
+	/* 也即判断溢出标识 */
 	if (status & ~port->ignore_status_mask & overrun)
+		/* 进入这里表示发生了溢出，因此这里写入0 */
 		if (tty_insert_flip_char(tport, 0, TTY_OVERRUN) == 0)
+			/* 写入失败，则对该值++ */
 			++port->icount.buf_overrun;
 }
 EXPORT_SYMBOL_GPL(uart_insert_char);

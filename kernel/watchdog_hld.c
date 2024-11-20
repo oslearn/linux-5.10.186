@@ -70,6 +70,18 @@ void watchdog_update_hrtimer_threshold(u64 period)
 	 * hrtimer is guaranteed to fire at least once within the real
 	 * watchdog threshold.
 	 */
+	/* 
+	hrtimer的运行周期为 (watchdog_threshold * 2) / 5
+
+	因此，它的运行速度是NMI看门狗的2.5倍。这意味着在NMI看门狗过期之前，hrtimer应该触发2-3次。
+	x86上的NMI看门狗基于未停顿的CPU周期，因此如果启用了Turbo模式，CPU周期可能会比预期的运行得快，
+	并且NMI会在比名义CPU频率推导出的周期更短的时间内触发。根据Turbo模式的因素，这可能会使NMI
+	周期比hrtimer看门狗周期更短，并触发误报。
+
+	采样阈值用于检查在NMI处理程序中是否已经过去了两个NMI采样之间的最短时间。这可以防止误报。
+	
+	将其设置为实际看门狗阈值周期的4/5，以确保hrtimer在实际看门狗阈值内至少触发一次。
+ 	*/
 	watchdog_hrtimer_sample_threshold = period * 2;
 }
 
@@ -107,6 +119,13 @@ static struct perf_event_attr wd_hw_attr = {
 };
 
 /* Callback function for perf event subsystem */
+/**
+ * @brief 基于PMU的NMI perf event，当PMU的计数器溢出时会触发NMI中断
+ * 
+ * @param[] event 
+ * @param[] data 
+ * @param[] regs 
+ */
 static void watchdog_overflow_callback(struct perf_event *event,
 				       struct perf_sample_data *data,
 				       struct pt_regs *regs)
@@ -173,6 +192,7 @@ static int hardlockup_detector_event_create(void)
 	wd_attr->sample_period = hw_nmi_get_sample_period(watchdog_thresh);
 
 	/* Try to register using hardware perf events */
+	/* 设置NMI中断处理函数 */
 	evt = perf_event_create_kernel_counter(wd_attr, cpu, NULL,
 					       watchdog_overflow_callback, NULL);
 	if (IS_ERR(evt)) {

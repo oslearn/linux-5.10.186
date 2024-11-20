@@ -4637,6 +4637,7 @@ EXPORT_SYMBOL_GPL(set_worker_desc);
  * task_struct itself is accessible.  While safe, this function isn't
  * synchronized and may print out mixups or garbages of limited length.
  */
+/* 打印当前任务的工作队列信息 */
 void print_worker_info(const char *log_lvl, struct task_struct *task)
 {
 	work_func_t *fn = NULL;

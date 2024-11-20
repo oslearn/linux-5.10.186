@@ -1482,6 +1482,20 @@ EXPORT_SYMBOL(of_parse_phandle);
  * To get a device_node of the `node2' node you may call this:
  * of_parse_phandle_with_args(node3, "list", "#list-cells", 1, &args);
  */
+
+/**
+ * @brief 
+ * 
+of_parse_phandle_with_args() - 在列表中查找由phandle指向的节点
+@np：指向包含列表的设备树节点的指针
+@list_name：包含列表的属性名称
+@cells_name：指定phandle参数数量的属性名称
+@index：要解析的phandle的索引
+@out_args：可选的输出参数结构体的指针（将填充该结构体）
+
+此函数用于解析phandle和其参数的列表。成功返回0，并填充out_args，发生错误时返回相应的errno值。
+从上面的示例中可以看出，这里是查询的是node3中的第1（从0开始）个节点的cells信息
+ */
 int of_parse_phandle_with_args(const struct device_node *np, const char *list_name,
 				const char *cells_name, int index,
 				struct of_phandle_args *out_args)

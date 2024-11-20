@@ -1697,6 +1697,12 @@ static void serial8250_enable_ms(struct uart_port *port)
 	serial8250_rpm_put(up);
 }
 
+/**
+ * @brief 
+ * 
+ * @param[] up 
+ * @param[] lsr 
+ */
 void serial8250_read_char(struct uart_8250_port *up, unsigned char lsr)
 {
 	struct uart_port *port = &up->port;
@@ -1704,6 +1710,7 @@ void serial8250_read_char(struct uart_8250_port *up, unsigned char lsr)
 	char flag = TTY_NORMAL;
 
 	if (likely(lsr & UART_LSR_DR))
+		/* 读一个字符 */
 		ch = serial_in(up, UART_RX);
 	else
 		/*
@@ -1720,6 +1727,7 @@ void serial8250_read_char(struct uart_8250_port *up, unsigned char lsr)
 	lsr |= up->lsr_saved_flags;
 	up->lsr_saved_flags = 0;
 
+	/* 错误处理与统计 */
 	if (unlikely(lsr & UART_LSR_BRK_ERROR_BITS)) {
 		if (lsr & UART_LSR_BI) {
 			lsr &= ~(UART_LSR_FE | UART_LSR_PE);
@@ -1752,6 +1760,7 @@ void serial8250_read_char(struct uart_8250_port *up, unsigned char lsr)
 		else if (lsr & UART_LSR_FE)
 			flag = TTY_FRAME;
 	}
+	/* 魔数按键相关，可以用于在系统崩溃的情况下进行操作 */
 	if (uart_prepare_sysrq_char(port, ch))
 		return;
 
@@ -1770,12 +1779,14 @@ unsigned char serial8250_rx_chars(struct uart_8250_port *up, unsigned char lsr)
 	int max_count = 256;
 
 	do {
+		/* 读字符，并保存到缓存中 */
 		serial8250_read_char(up, lsr);
 		if (--max_count == 0)
 			break;
 		lsr = serial_in(up, UART_LSR);
 	} while (lsr & (UART_LSR_DR | UART_LSR_BI));
 
+	/* 待分析 */
 	tty_flip_buffer_push(&port->state->port);
 	return lsr;
 }
@@ -1800,6 +1811,7 @@ void serial8250_tx_chars(struct uart_8250_port *up)
 		return;
 	}
 
+	/* 获取发送缓冲寄存器的大小 */
 	count = up->tx_loadsz;
 	do {
 		serial_out(up, UART_TX, xmit->buf[xmit->tail]);
@@ -1917,11 +1929,13 @@ int serial8250_handle_irq(struct uart_port *port, unsigned int iir)
 		if (irqd_is_wakeup_set(irq_get_irq_data(port->irq)))
 			pm_wakeup_event(tport->tty->dev, 0);
 		if (!up->dma || handle_rx_dma(up, iir))
+		/* 处理接收字符 */
 			status = serial8250_rx_chars(up, status);
 	}
 	serial8250_modem_status(up);
 	if ((!up->dma || up->dma->tx_err) && (status & UART_LSR_THRE) &&
 		(up->ier & UART_IER_THRI))
+		/* 发送字符 */
 		serial8250_tx_chars(up);
 
 	uart_unlock_and_check_sysrq(port, flags);
@@ -2544,6 +2558,14 @@ static unsigned int serial8250_do_get_divisor(struct uart_port *port,
 	return quot;
 }
 
+/**
+ * @brief 获取分频系数
+ * 
+ * @param[] port 
+ * @param[] baud 
+ * @param[] frac 
+ * @return unsigned int 
+ */
 static unsigned int serial8250_get_divisor(struct uart_port *port,
 					   unsigned int baud,
 					   unsigned int *frac)
@@ -2619,6 +2641,14 @@ void serial8250_do_set_divisor(struct uart_port *port, unsigned int baud,
 }
 EXPORT_SYMBOL_GPL(serial8250_do_set_divisor);
 
+/**
+ * @brief 设置分频系数
+ * 
+ * @param[] port 
+ * @param[] baud 
+ * @param[] quot 
+ * @param[] quot_frac 
+ */
 static void serial8250_set_divisor(struct uart_port *port, unsigned int baud,
 				   unsigned int quot, unsigned int quot_frac)
 {
@@ -2693,7 +2723,9 @@ void serial8250_update_uartclk(struct uart_port *port, unsigned int uartclk)
 
 	termios = &tty->termios;
 
+	/*  */
 	baud = serial8250_get_baud_rate(port, termios, NULL);
+	/* 获取分频系数 */
 	quot = serial8250_get_divisor(port, baud, &frac);
 
 	serial8250_rpm_get(up);
@@ -2701,6 +2733,7 @@ void serial8250_update_uartclk(struct uart_port *port, unsigned int uartclk)
 
 	uart_update_timeout(port, termios->c_cflag, baud);
 
+	/* 设置分频系数 */
 	serial8250_set_divisor(port, baud, quot, frac);
 	serial_port_out(port, UART_LCR, up->lcr);
 
@@ -3231,6 +3264,12 @@ static const struct uart_ops serial8250_pops = {
 #endif
 };
 
+
+/**
+ * @brief 设置改port的操作函数
+ * 
+ * @param[] up 
+ */
 void serial8250_init_port(struct uart_8250_port *up)
 {
 	struct uart_port *port = &up->port;
@@ -3243,6 +3282,12 @@ void serial8250_init_port(struct uart_8250_port *up)
 }
 EXPORT_SYMBOL_GPL(serial8250_init_port);
 
+
+/**
+ * @brief 8250默认设置，包括设置fifo、dma操作函数等
+ * 
+ * @param[] up 
+ */
 void serial8250_set_defaults(struct uart_8250_port *up)
 {
 	struct uart_port *port = &up->port;

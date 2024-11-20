@@ -48,6 +48,8 @@
  *	excluding the buffer work and any pending flush from using the flip
  *	buffer. Data can continue to be added concurrently to the flip buffer
  *	from the driver side.
+ * 通过执行
+ * 通过将缓冲区工作和任何挂起的刷新排除在使用翻转缓冲区之外，确保行规程的receive_buf（）方法的安全使用。数据可以继续从驱动器侧同时添加到翻转缓冲器。
  *
  *	On release, the buffer work is restarted if there is data in the
  *	flip buffer
@@ -95,6 +97,7 @@ int tty_buffer_space_avail(struct tty_port *port)
 }
 EXPORT_SYMBOL_GPL(tty_buffer_space_avail);
 
+/* 初始化该tty_buffer */
 static void tty_buffer_reset(struct tty_buffer *p, size_t size)
 {
 	p->used = 0;
@@ -150,6 +153,8 @@ void tty_buffer_free_all(struct tty_port *port)
  *	allocation behaviour.
  *	Return NULL if out of memory or the allocation would exceed the
  *	per device queue
+ * 新分配一块tty_buffer，最小为256字节，否则按需要分配指定空间大小（size*2）
+ * 返回tty_buffer结构体指针
  */
 
 static struct tty_buffer *tty_buffer_alloc(struct tty_port *port, size_t size)
@@ -161,17 +166,22 @@ static struct tty_buffer *tty_buffer_alloc(struct tty_port *port, size_t size)
 	size = __ALIGN_MASK(size, TTYB_ALIGN_MASK);
 
 	if (size <= MIN_TTYB_SIZE) {
+		/* 取出第一个free的node */
 		free = llist_del_first(&port->buf.free);
 		if (free) {
+			/* 如果节点不为空，则通过该node反向获得tty_buffer结构体 */
 			p = llist_entry(free, struct tty_buffer, free);
+			/* 跳转到已经找到合适的空间 */
 			goto found;
 		}
 	}
 
 	/* Should possibly check if this fails for the largest buffer we
 	   have queued and recycle that ? */
+	/* 如果当前使用的空间已经大于内存限制，则返回NULL */
 	if (atomic_read(&port->buf.mem_used) > port->buf.mem_limit)
 		return NULL;
+	/* 否则重新分配tty_buffer空间，并分配两倍大小的size空间,因此这里也可以看出，这里的空间给的是两份，其中一半用于记录flag */
 	p = kmalloc(sizeof(struct tty_buffer) + 2 * size,
 		    GFP_ATOMIC | __GFP_NOWARN);
 	if (p == NULL)
@@ -179,6 +189,7 @@ static struct tty_buffer *tty_buffer_alloc(struct tty_port *port, size_t size)
 
 found:
 	tty_buffer_reset(p, size);
+	/* 这里需要注意的是，通过kmalloc方式分配了两个size大小的空间，但是这里只记录了一半大小，因此很可能上面的256字节其实也是512字节 */
 	atomic_add(size, &port->buf.mem_used);
 	return p;
 }
@@ -191,17 +202,20 @@ found:
  *	Free a tty buffer, or add it to the free list according to our
  *	internal strategy
  */
-
+/* 释放一个tty_buffer空间 */
 static void tty_buffer_free(struct tty_port *port, struct tty_buffer *b)
 {
 	struct tty_bufhead *buf = &port->buf;
 
 	/* Dumb strategy for now - should keep some stats */
+	/* 减少已使用空间的大小 */
 	WARN_ON(atomic_sub_return(b->size, &buf->mem_used) < 0);
 
+	/* 如果大于256字节，则为malloc分配的，释放 */
 	if (b->size > MIN_TTYB_SIZE)
 		kfree(b);
 	else if (b->size > 0)
+	/* 将该tty_buffer添加到 */
 		llist_add(&b->free, &buf->free);
 }
 
@@ -254,6 +268,8 @@ void tty_buffer_flush(struct tty_struct *tty, struct tty_ldisc *ld)
  *	Will change over to a new buffer if the current buffer is encoded as
  *	TTY_NORMAL (so has no flags buffer) and the new buffer requires
  *	a flags buffer.
+ * 这里有两种情况会进入，1、需要的buffer的标识发生改变、2、空间用完了
+ * 因此这里会分配空间，正常情况下会从private中取一个新的tty_buffer，否则使用malloc分配一个新的。返回可使用的空间大小
  */
 static int __tty_buffer_request_room(struct tty_port *port, size_t size,
 				     int flags)
@@ -262,17 +278,23 @@ static int __tty_buffer_request_room(struct tty_port *port, size_t size,
 	struct tty_buffer *b, *n;
 	int left, change;
 
+	/* 获取当前正在使用的tty_buffer */
 	b = buf->tail;
+	/* 根据缓存的情况，分别计算两种队列的剩余空间 */
 	if (b->flags & TTYB_NORMAL)
 		left = 2 * b->size - b->used;
 	else
 		left = b->size - b->used;
 
+	/* 当 当前buffer为normal 且 当前flag不为normal时，说明是状态发生了改变，而非空间不够 */
 	change = (b->flags & TTYB_NORMAL) && (~flags & TTYB_NORMAL);
+	/* buffer的状态发生了改变，或者剩余空间小于需要的 */
 	if (change || left < size) {
 		/* This is the slow path - looking for new buffers to use */
+		/* 分配tty_buffer空间 */
 		n = tty_buffer_alloc(port, size);
 		if (n != NULL) {
+		/* 分配空间成功 */
 			n->flags = flags;
 			buf->tail = n;
 			/* paired w/ acquire in flush_to_ldisc(); ensures
@@ -285,10 +307,13 @@ static int __tty_buffer_request_room(struct tty_port *port, size_t size,
 			 */
 			smp_store_release(&b->next, n);
 		} else if (change)
+		/* 分配空间失败，且状态发生了改变，则返回可用空间为0 */
 			size = 0;
 		else
+		/* 由于空间不足，但是分配空间失败，则返回剩余空间大小 */
 			size = left;
 	}
+	/* 如果剩余空间够，就直接返回需要的空间大小 */
 	return size;
 }
 
@@ -380,11 +405,15 @@ EXPORT_SYMBOL(tty_insert_flip_string_flags);
 int __tty_insert_flip_char(struct tty_port *port, unsigned char ch, char flag)
 {
 	struct tty_buffer *tb;
+	/* 如果flag为normal则为ttyB_normal==1，否则为0 */
 	int flags = (flag == TTY_NORMAL) ? TTYB_NORMAL : 0;
 
+	/* 分配空间 */
 	if (!__tty_buffer_request_room(port, 1, flags))
+		/* 分配空间失败，则直接返回 */
 		return 0;
 
+	/* 保存字符 */
 	tb = port->buf.tail;
 	if (~tb->flags & TTYB_NORMAL)
 		*flag_buf_ptr(tb, tb->used) = flag;
@@ -424,6 +453,7 @@ EXPORT_SYMBOL_GPL(tty_prepare_flip_string);
 
 /**
  *	tty_ldisc_receive_buf		-	forward data to line discipline
+ * 将数据转发到行规程
  *	@ld:	line discipline to process input
  *	@p:	char buffer
  *	@f:	TTY_* flags buffer
@@ -431,6 +461,7 @@ EXPORT_SYMBOL_GPL(tty_prepare_flip_string);
  *
  *	Callers other than flush_to_ldisc() need to exclude the kworker
  *	from concurrent use of the line discipline, see paste_selection().
+ * flush_to_ldisc（）以外的调用程序需要将kworker排除在行规程的并发使用之外，请参见paste_selection（）。
  *
  *	Returns the number of bytes processed
  */
@@ -448,16 +479,27 @@ int tty_ldisc_receive_buf(struct tty_ldisc *ld, const unsigned char *p,
 }
 EXPORT_SYMBOL_GPL(tty_ldisc_receive_buf);
 
+/**
+ * @brief 
+ * 
+ * @param[] port 端口
+ * @param[] head tty_buffer指针
+ * @param[] count 待发送的字节数
+ * @return int 
+ */
 static int
 receive_buf(struct tty_port *port, struct tty_buffer *head, int count)
 {
+	/* 获取要读写的起始地址 */
 	unsigned char *p = char_buf_ptr(head, head->read);
 	char	      *f = NULL;
 	int n;
 
 	if (~head->flags & TTYB_NORMAL)
+	/* 非normal数据，f为flag的保存位置 */
 		f = flag_buf_ptr(head, head->read);
 
+	/* 这里将p指针传递下去，也即buffer头的起始地址 */
 	n = port->client_ops->receive_buf(port, p, f, count);
 	if (n > 0)
 		memset(p, 0, n);
@@ -501,11 +543,14 @@ static void flush_to_ldisc(struct work_struct *work)
 		/* paired w/ release in __tty_buffer_request_room() or in
 		 * tty_buffer_flush(); ensures we see the committed buffer data
 		 */
+		/* 待发送的字符个数 */
 		count = smp_load_acquire(&head->commit) - head->read;
 		if (!count) {
+		/* 待发送字符个数为0 */
 			if (next == NULL)
 				break;
 			buf->head = next;
+			/* 释放该tty_buffer空间 */
 			tty_buffer_free(port, head);
 			continue;
 		}
@@ -523,6 +568,7 @@ static void flush_to_ldisc(struct work_struct *work)
 
 }
 
+/* 将当前tty_buffer提交的字节数保存到commit内容中 */
 static inline void tty_flip_buffer_commit(struct tty_buffer *tail)
 {
 	/*
@@ -538,9 +584,11 @@ static inline void tty_flip_buffer_commit(struct tty_buffer *tail)
  *
  *	Queue a push of the terminal flip buffers to the line discipline.
  *	Can be called from IRQ/atomic context.
+ * 排队将终端翻转缓冲区推送到线路规程。可以从IRQ/原子上下文调用。
  *
  *	In the event of the queue being busy for flipping the work will be
  *	held off and retried later.
+ * 如果队列正忙于翻转工作，则将推迟并稍后重试。
  */
 
 void tty_flip_buffer_push(struct tty_port *port)
@@ -548,6 +596,7 @@ void tty_flip_buffer_push(struct tty_port *port)
 	struct tty_bufhead *buf = &port->buf;
 
 	tty_flip_buffer_commit(buf->tail);
+	/* 加入工作队列 */
 	queue_work(system_unbound_wq, &buf->work);
 }
 EXPORT_SYMBOL(tty_flip_buffer_push);
@@ -596,6 +645,7 @@ void tty_buffer_init(struct tty_port *port)
 	struct tty_bufhead *buf = &port->buf;
 
 	mutex_init(&buf->lock);
+	/* 对tty_buffer进行初始化 */
 	tty_buffer_reset(&buf->sentinel, 0);
 	buf->head = &buf->sentinel;
 	buf->tail = &buf->sentinel;

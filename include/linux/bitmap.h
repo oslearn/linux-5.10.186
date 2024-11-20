@@ -189,6 +189,17 @@ extern unsigned long bitmap_find_next_zero_area_off(unsigned long *map,
  * the bit offset of all zero areas this function finds is multiples of that
  * power of 2. A @align_mask of 0 means no alignment is required.
  */
+/* 
+bitmap_find_next_zero_area - 查找连续的对齐的零区域
+@map: 进行搜索的地址
+@size: 位图的大小（以位为单位）
+@start: 开始搜索的位号
+@nr: 要查找的连续零位的数量
+@align_mask: 零区域的对齐掩码
+
+@align_mask应为2的幂减1；其效果是，此函数找到的所有零区域的位偏移都是该2的幂的倍数。
+@align_mask为0表示不需要对齐。
+ */
 static inline unsigned long
 bitmap_find_next_zero_area(unsigned long *map,
 			   unsigned long size,

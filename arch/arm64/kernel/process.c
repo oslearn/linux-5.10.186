@@ -220,6 +220,10 @@ static const char *const btypes[] = {
 };
 #undef bstr
 
+/* 打印线程状态信息
+
+[   76.766196] 002: pstate: 60000005 (nZCv daif -PAN -UAO)
+ */
 static void print_pstate(struct pt_regs *regs)
 {
 	u64 pstate = regs->pstate;
@@ -273,9 +277,38 @@ void __show_regs(struct pt_regs *regs)
 		top_reg = 29;
 	}
 
+/* 
+[   76.766039] 002: CPU: 2 PID: 250 Comm: rcu_test-0 Tainted: G        W  O      5.4.91-rt50-CGEL1
+[   76.766153] 002: Hardware name: linux,dummy-virt (DT)	
+ */
 	show_regs_print_info(KERN_DEFAULT);
+	/* 打印线程状态信息 */
+/* 
+[   76.766196] 002: pstate: 60000005 (nZCv daif -PAN -UAO)
+ */
 	print_pstate(regs);
 
+/* 
+[   76.766299] 002: pc : test_thread_panic+0x84/0xb8 [panic]
+[   76.768410] 002: lr : test_thread_panic+0x78/0xb8 [panic]
+[   76.768601] 002: sp : ffff800012463e50
+[   76.768651] 002: x29: ffff800012463e50 x28: 0000000000000000 
+[   76.768815] 002: x27: 0000000000000000 x26: ffff800011feba58 
+[   76.768851] 002: x25: ffff800008cd0000 x24: 0000000000000000 
+[   76.768890] 002: x23: ffff800011393b48 x22: ffff000035ed1838 
+[   76.768928] 002: x21: ffff00003b2acc40 x20: ffff000035ed1800 
+[   76.769078] 002: x19: 0000000000000002 x18: 0000000000000000 
+[   76.769310] 002: x17: 0000000000000000 x16: 0000000000000000 
+[   76.769403] 003: cpu3 irq disabled!
+[   76.769627] 002: x15: 0000000000000000 x14: 003d090000000000 
+[   76.770002] 002: x13: ffff0000361e2038 x12: ffff800012463d60 
+[   76.770225] 002: x11: ffff80001126e720 x10: ffff80001126e738 
+[   76.770280] 002: x9 : ffff800010c95598 x8 : 00000000000675d0 
+[   76.770325] 002: x7 : ffff8000113a01c8 x6 : 0000000000000001 
+[   76.770359] 002: x5 : 0000000000000001 x4 : ffff800012464000 
+[   76.770417] 002: x3 : 0000000000000001 x2 : 8238223153a63a00 
+[   76.770453] 002: x1 : 0000000000000000 x0 : ffff800008cd1078 
+ */
 	if (!user_mode(regs)) {
 		printk("pc : %pS\n", (void *)regs->pc);
 		printk("lr : %pS\n", (void *)ptrauth_strip_insn_pac(lr));
@@ -306,7 +339,36 @@ void __show_regs(struct pt_regs *regs)
 
 void show_regs(struct pt_regs * regs)
 {
+/* 
+[   76.766039] 002: CPU: 2 PID: 250 Comm: rcu_test-0 Tainted: G        W  O      5.4.91-rt50-CGEL1
+[   76.766153] 002: Hardware name: linux,dummy-virt (DT)
+[   76.766196] 002: pstate: 60000005 (nZCv daif -PAN -UAO)
+[   76.766299] 002: pc : test_thread_panic+0x84/0xb8 [panic]
+[   76.768410] 002: lr : test_thread_panic+0x78/0xb8 [panic]
+[   76.768601] 002: sp : ffff800012463e50
+[   76.768651] 002: x29: ffff800012463e50 x28: 0000000000000000 
+[   76.768815] 002: x27: 0000000000000000 x26: ffff800011feba58 
+[   76.768851] 002: x25: ffff800008cd0000 x24: 0000000000000000 
+[   76.768890] 002: x23: ffff800011393b48 x22: ffff000035ed1838 
+[   76.768928] 002: x21: ffff00003b2acc40 x20: ffff000035ed1800 
+[   76.769078] 002: x19: 0000000000000002 x18: 0000000000000000 
+[   76.769310] 002: x17: 0000000000000000 x16: 0000000000000000 
+[   76.769403] 003: cpu3 irq disabled!
+[   76.769627] 002: x15: 0000000000000000 x14: 003d090000000000 
+[   76.770002] 002: x13: ffff0000361e2038 x12: ffff800012463d60 
+[   76.770225] 002: x11: ffff80001126e720 x10: ffff80001126e738 
+[   76.770280] 002: x9 : ffff800010c95598 x8 : 00000000000675d0 
+[   76.770325] 002: x7 : ffff8000113a01c8 x6 : 0000000000000001 
+[   76.770359] 002: x5 : 0000000000000001 x4 : ffff800012464000 
+[   76.770417] 002: x3 : 0000000000000001 x2 : 8238223153a63a00 
+[   76.770453] 002: x1 : 0000000000000000 x0 : ffff800008cd1078
+ */
 	__show_regs(regs);
+/* 
+[   76.770497] 002: Call trace:
+[   76.770513] 002:  test_thread_panic+0x84/0xb8 [panic]
+[   76.770664] 002:  kthread+0x114/0x150
+ */
 	dump_backtrace(regs, NULL, KERN_DEFAULT);
 }
 

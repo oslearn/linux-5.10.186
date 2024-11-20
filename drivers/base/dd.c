@@ -899,6 +899,13 @@ out_unlock:
 	put_device(dev);
 }
 
+/**
+ * @brief 如果使能了自动探测，则会调用该函数
+ * 
+ * @param[] dev 
+ * @param[] allow_async 
+ * @return int 
+ */
 static int __device_attach(struct device *dev, bool allow_async)
 {
 	int ret = 0;
@@ -912,6 +919,7 @@ static int __device_attach(struct device *dev, bool allow_async)
 			ret = 1;
 			goto out_unlock;
 		}
+		/* 设备绑定驱动 */
 		ret = device_bind_driver(dev);
 		if (ret == 0)
 			ret = 1;

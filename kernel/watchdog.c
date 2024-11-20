@@ -37,11 +37,13 @@ static DEFINE_MUTEX(watchdog_mutex);
 # define NMI_WATCHDOG_DEFAULT	0
 #endif
 
+/* watchdog状态 */
 unsigned long __read_mostly watchdog_enabled;
 int __read_mostly watchdog_user_enabled = 1;
 int __read_mostly nmi_watchdog_user_enabled = NMI_WATCHDOG_DEFAULT;
 int __read_mostly soft_watchdog_user_enabled = 1;
 int __read_mostly watchdog_thresh = 10;
+/* 指示nmi功能可用 */
 static int __read_mostly nmi_watchdog_available;
 
 struct cpumask watchdog_cpumask __read_mostly;
@@ -95,6 +97,12 @@ __setup("nmi_watchdog=", hardlockup_panic_setup);
  * softlockup watchdog threads start and stop. The arch must select the
  * SOFTLOCKUP_DETECTOR Kconfig.
  */
+/* 
+如果一个架构实现了自己的硬件锁死检测器，这些函数可以被重写。
+
+watchdog_nmi_enable/disable 可以被实现以在软锁死看门狗线程启动和停止时启动和停止。
+架构必须选择 SOFTLOCKUP_DETECTOR Kconfig。
+ */
 int __weak watchdog_nmi_enable(unsigned int cpu)
 {
 	hardlockup_detector_perf_enable();
@@ -103,6 +111,7 @@ int __weak watchdog_nmi_enable(unsigned int cpu)
 
 void __weak watchdog_nmi_disable(unsigned int cpu)
 {
+	/* 根据是否使能了硬件perf功能，进行动作 */
 	hardlockup_detector_perf_disable();
 }
 
@@ -144,8 +153,10 @@ void __weak watchdog_nmi_start(void) { }
 static void lockup_detector_update_enable(void)
 {
 	watchdog_enabled = 0;
+	/* 如果没有使能watchdog，则返回 */
 	if (!watchdog_user_enabled)
 		return;
+	/*  */
 	if (nmi_watchdog_available && nmi_watchdog_user_enabled)
 		watchdog_enabled |= NMI_WATCHDOG_ENABLED;
 	if (soft_watchdog_user_enabled)
@@ -160,19 +171,26 @@ static void lockup_detector_update_enable(void)
 int __read_mostly sysctl_softlockup_all_cpu_backtrace;
 #endif
 
+/* 使能了watchdog的cpu掩码 */
 static struct cpumask watchdog_allowed_mask __read_mostly;
 
 /* Global variables, exported for sysctl */
 unsigned int __read_mostly softlockup_panic =
 			CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC_VALUE;
 
+/* 标识是否进行softlockup初始化 */
 static bool softlockup_initialized __read_mostly;
+/* 定时器超时周期 */
 static u64 __read_mostly sample_period;
 
+/* 时间戳，当该时间超过2*watchdog_thresh未更新，则触发softlockup */
 static DEFINE_PER_CPU(unsigned long, watchdog_touch_ts);
+/* 定时器 */
 static DEFINE_PER_CPU(struct hrtimer, watchdog_hrtimer);
 static DEFINE_PER_CPU(bool, softlockup_touch_sync);
+/* hrtimer中断发生计数，也即作为hardlookup的判断依据 */
 static DEFINE_PER_CPU(unsigned long, hrtimer_interrupts);
+/* 上一次NMI中断检查时的hrtimer_interrupts值 */
 static DEFINE_PER_CPU(unsigned long, hrtimer_interrupts_saved);
 static unsigned long soft_lockup_nmi_warn;
 
@@ -206,6 +224,9 @@ static void __lockup_detector_cleanup(void);
  * the thresholds with a factor: we make the soft threshold twice the amount of
  * time the hard threshold is.
  */
+/* 硬锁定警告应该在几秒钟后触发。软锁定在极端条件下可能会有误报。因此，我们通常希望软锁定的阈值比硬
+锁定的阈值更高。因此，我们将阈值与一个因子结合：我们将软阈值设置为硬阈值的两倍。
+ */
 static int get_softlockup_thresh(void)
 {
 	return watchdog_thresh * 2;
@@ -216,6 +237,7 @@ static int get_softlockup_thresh(void)
  * resolution, and we don't need to waste time with a big divide when
  * 2^30ns == 1.074s.
  */
+/* 返回大概的秒数，大约。 我们不需要纳秒分辨率，因此这里进行可移位操作。 */
 static unsigned long get_timestamp(void)
 {
 	return running_clock() >> 30LL;  /* 2^30 ~= 10^9 */
@@ -230,6 +252,7 @@ static void set_sample_period(void)
 	 * and hard thresholds) to increment before the
 	 * hardlockup detector generates a warning
 	 */
+	/* 设置定时器的超时回调，这里为4s */
 	sample_period = get_softlockup_thresh() * ((u64)NSEC_PER_SEC / 5);
 	watchdog_update_hrtimer_threshold(sample_period);
 }
@@ -288,12 +311,20 @@ void touch_softlockup_watchdog_sync(void)
 	__this_cpu_write(watchdog_touch_ts, SOFTLOCKUP_RESET);
 }
 
+/**
+ * @brief 
+ * 
+ * @param[] touch_ts 当前获取到的时间戳的时间
+ * @return int 0：则没有发生softlockup >0:softlockup超时时长
+ */
 static int is_softlockup(unsigned long touch_ts)
 {
+	/* 获取当前时间戳 */
 	unsigned long now = get_timestamp();
 
 	if ((watchdog_enabled & SOFT_WATCHDOG_ENABLED) && watchdog_thresh){
 		/* Warn about unreasonable delays. */
+		/* 如果当前时间已经是上次时间戳+2倍阈值之后的时间，则返回超时时间 */
 		if (time_after(now, touch_ts + get_softlockup_thresh()))
 			return now - touch_ts;
 	}
@@ -301,22 +332,34 @@ static int is_softlockup(unsigned long touch_ts)
 }
 
 /* watchdog detector functions */
+
+/**
+ * @brief 该函数在NMI中断中调用，用于检查定时器中断的次数是否增加，如果未增加，说明长时间关中断了，则发生了hardlookup
+ * 
+ * @return true 发生了hardlookup
+ * @return false 没有发生
+ */
 bool is_hardlockup(void)
 {
+	/* 获取hrtimer中断次数 */
 	unsigned long hrint = __this_cpu_read(hrtimer_interrupts);
 
+	/* 如果当前计数与上次的计数一致，则发生了hardlookup */
 	if (__this_cpu_read(hrtimer_interrupts_saved) == hrint)
 		return true;
 
+	/* 没有发生，则更新当前的中断计数值 */
 	__this_cpu_write(hrtimer_interrupts_saved, hrint);
 	return false;
 }
 
+/* 增加看门狗中断技术 */
 static void watchdog_interrupt_count(void)
 {
 	__this_cpu_inc(hrtimer_interrupts);
 }
 
+/* 等待完成，该变量感觉像是针对每个核的hrtimer之类的，如果时间处理完成，则会释放阻塞在当前变量上的任务 */
 static DEFINE_PER_CPU(struct completion, softlockup_completion);
 static DEFINE_PER_CPU(struct cpu_stop_work, softlockup_stop_work);
 
@@ -328,17 +371,32 @@ static DEFINE_PER_CPU(struct cpu_stop_work, softlockup_stop_work);
  * for more than 2*watchdog_thresh seconds then the debug-printout
  * triggers in watchdog_timer_fn().
  */
+/* 
+看门狗线程函数 - 触碰时间戳。
+它每隔一个采样周期秒（默认每4秒）运行一次，以重置软锁定时间戳。如果这个过程延迟超过2倍的
+watchdog_thresh秒，那么在watchdog_timer_fn()中将触发调试打印输出。
+ */
+/* 也即该任务每4s运行一次，用于更新softlockup的时间戳，如果touch_ts时间超过2*watchdog_thresh，则触发 */
 static int softlockup_fn(void *data)
 {
+	/* 更新时间戳 */
 	update_touch_ts();
+	/* 表明处理完成，通知阻塞的事件 */
 	complete(this_cpu_ptr(&softlockup_completion));
 
 	return 0;
 }
 
 /* watchdog kicker functions */
+/**
+ * @brief hrtimer的超时函数
+ * 
+ * @param[] hrtimer 定时器
+ * @return enum hrtimer_restart 
+ */
 static enum hrtimer_restart watchdog_timer_fn(struct hrtimer *hrtimer)
 {
+	/* 读取上个时间戳的时间 */
 	unsigned long touch_ts = __this_cpu_read(watchdog_touch_ts);
 	struct pt_regs *regs = get_irq_regs();
 	int duration;
@@ -348,19 +406,26 @@ static enum hrtimer_restart watchdog_timer_fn(struct hrtimer *hrtimer)
 		return HRTIMER_NORESTART;
 
 	/* kick the hardlockup detector */
+	/* hrtimer_interrupts计数++ */
 	watchdog_interrupt_count();
 
 	/* kick the softlockup detector */
+	/* 如果没有等待者，则返回1 */
 	if (completion_done(this_cpu_ptr(&softlockup_completion))) {
+	/* 如果任务在等待在该完成量 */
+		/* 重置 softlockup_completion.done = 0; 也即重新初始化完成量 */
 		reinit_completion(this_cpu_ptr(&softlockup_completion));
+		/* 设置softlockup_stop_work的fn为softlockup_fn，参数为NULL，然后将该work加入到指定的cpu的migration/* */
 		stop_one_cpu_nowait(smp_processor_id(),
 				softlockup_fn, NULL,
 				this_cpu_ptr(&softlockup_stop_work));
 	}
 
 	/* .. and repeat */
+	/* 重置定时器的超时时间 */
 	hrtimer_forward_now(hrtimer, ns_to_ktime(sample_period));
 
+	/* 如果当前时间戳已经达到了最大值，则重置时间戳 */
 	if (touch_ts == SOFTLOCKUP_RESET) {
 		if (unlikely(__this_cpu_read(softlockup_touch_sync))) {
 			/*
@@ -383,13 +448,21 @@ static enum hrtimer_restart watchdog_timer_fn(struct hrtimer *hrtimer)
 	 * indicate it is getting cpu time.  If it hasn't then
 	 * this is a good indication some task is hogging the cpu
 	 */
+	/* 
+	检查软锁定
+
+	这是通过确保一个高优先级任务正在被调度来完成的。该任务触碰看门狗以表明
+	它正在获得CPU时间。如果没有，则很可能表明某些任务正在占用CPU。
+	 */
 	duration = is_softlockup(touch_ts);
 	if (unlikely(duration)) {
+		/* 不为0，则说明已经发生了softlockup */
 		/*
 		 * If a virtual machine is stopped by the host it can look to
 		 * the watchdog like a soft lockup, check to see if the host
 		 * stopped the vm before we issue the warning
 		 */
+		/* 如果虚拟机被主机停止，这在看门狗看来可能像是软锁定。在发出警告之前，检查主机是否停止了虚拟机。 */
 		if (kvm_check_and_clear_guest_paused())
 			return HRTIMER_RESTART;
 
@@ -397,6 +470,7 @@ static enum hrtimer_restart watchdog_timer_fn(struct hrtimer *hrtimer)
 		 * Prevent multiple soft-lockup reports if one cpu is already
 		 * engaged in dumping all cpu back traces.
 		 */
+		/* 如果一个CPU已经在转储所有CPU回溯信息，则防止多个软锁定报告。 */
 		if (softlockup_all_cpu_backtrace) {
 			if (test_and_set_bit_lock(0, &soft_lockup_nmi_warn))
 				return HRTIMER_RESTART;
@@ -405,6 +479,7 @@ static enum hrtimer_restart watchdog_timer_fn(struct hrtimer *hrtimer)
 		/* Start period for the next softlockup warning. */
 		update_touch_ts();
 
+		/* 打印softlock信息 */
 		pr_emerg("BUG: soft lockup - CPU#%d stuck for %us! [%s:%d]\n",
 			smp_processor_id(), duration,
 			current->comm, task_pid_nr(current));
@@ -428,34 +503,54 @@ static enum hrtimer_restart watchdog_timer_fn(struct hrtimer *hrtimer)
 	return HRTIMER_RESTART;
 }
 
+/**
+ * @brief 
+ * 
+ * @param[] cpu 
+ */
 static void watchdog_enable(unsigned int cpu)
 {
+	/* 获取当前cpu的看门狗高精度定时器 */
 	struct hrtimer *hrtimer = this_cpu_ptr(&watchdog_hrtimer);
 	struct completion *done = this_cpu_ptr(&softlockup_completion);
 
 	WARN_ON_ONCE(cpu != smp_processor_id());
 
+	/* 早期版本中这里使用的是高优先级的线程，这里使用的是completion机制 */
 	init_completion(done);
+	/* done->x++;唤醒对队列上的任务 */
 	complete(done);
 
 	/*
 	 * Start the timer first to prevent the NMI watchdog triggering
 	 * before the timer has a chance to fire.
 	 */
+	/* 初始化定时器 */
 	hrtimer_init(hrtimer, CLOCK_MONOTONIC, HRTIMER_MODE_REL_HARD);
+	/* 指定定时器超时函数 */
 	hrtimer->function = watchdog_timer_fn;
+	/* 使能定时器 */
 	hrtimer_start(hrtimer, ns_to_ktime(sample_period),
 		      HRTIMER_MODE_REL_PINNED_HARD);
 
 	/* Initialize timestamp */
+	/* 更新当前的时间戳 */
 	update_touch_ts();
 	/* Enable the perf event */
+	/* 如果使能了nmi看门狗 */
 	if (watchdog_enabled & NMI_WATCHDOG_ENABLED)
+		/* 这里也即使能hardlookup功能 */
 		watchdog_nmi_enable(cpu);
 }
 
+/**
+ * @brief 关闭指定cpu的watchdog
+ * 
+ * @param[] cpu 
+ */
 static void watchdog_disable(unsigned int cpu)
 {
+	/* 获取当前核的hrtimer */
 	struct hrtimer *hrtimer = this_cpu_ptr(&watchdog_hrtimer);
 
 	WARN_ON_ONCE(cpu != smp_processor_id());
@@ -465,8 +560,11 @@ static void watchdog_disable(unsigned int cpu)
 	 * between disabling the timer and disabling the perf event causes
 	 * the perf NMI to detect a false positive.
 	 */
+	/* 首先禁用性能事件。这可以防止在禁用计时器和禁用性能事件之间存在较大延迟，从而导致性能NMI检测到误报。 */
 	watchdog_nmi_disable(cpu);
+	/* 取消定时器 */
 	hrtimer_cancel(hrtimer);
+	/* 等待完成 */
 	wait_for_completion(this_cpu_ptr(&softlockup_completion));
 }
 
@@ -480,12 +578,16 @@ static void softlockup_stop_all(void)
 {
 	int cpu;
 
+	/* 如果没有进行softlockup初始化，则直接返回 */
 	if (!softlockup_initialized)
 		return;
 
+	/* 停止softlockup */
 	for_each_cpu(cpu, &watchdog_allowed_mask)
+		/* 关闭每个核的watchdog */
 		smp_call_on_cpu(cpu, softlockup_stop_fn, NULL, false);
 
+	/* 清楚cpu的watchdog掩码 */
 	cpumask_clear(&watchdog_allowed_mask);
 }
 
@@ -500,6 +602,7 @@ static void softlockup_start_all(void)
 	int cpu;
 
 	cpumask_copy(&watchdog_allowed_mask, &watchdog_cpumask);
+	/* 使能每个核的watchdog */
 	for_each_cpu(cpu, &watchdog_allowed_mask)
 		smp_call_on_cpu(cpu, softlockup_start_fn, NULL, false);
 }
@@ -518,14 +621,22 @@ int lockup_detector_offline_cpu(unsigned int cpu)
 	return 0;
 }
 
+/**
+ * @brief 使能softlockup场景
+ * 
+ */
 static void __lockup_detector_reconfigure(void)
 {
 	cpus_read_lock();
+	/* 关NMI，除ppc外，无动作 */
 	watchdog_nmi_stop();
 
+	/* +： */
 	softlockup_stop_all();
+	/* +： */
 	set_sample_period();
 	lockup_detector_update_enable();
+	/* +： */
 	if (watchdog_enabled && watchdog_thresh)
 		softlockup_start_all();
 
@@ -535,6 +646,7 @@ static void __lockup_detector_reconfigure(void)
 	 * Must be called outside the cpus locked section to prevent
 	 * recursive locking in the perf code.
 	 */
+	/* + */
 	__lockup_detector_cleanup();
 }
 
@@ -552,12 +664,19 @@ void lockup_detector_reconfigure(void)
  * the threads are successfully initialized, take the proper locks and
  * unpark the threads in the watchdog_cpumask if the watchdog is enabled.
  */
+/* 
+创建看门狗线程基础结构并配置检测器。
+
+由于watchdog_allowed_mask为空，线程不会被解锁。当线程成功初始化后，如果看门狗被启用，
+则采取适当的锁定并解锁在watchdog_cpumask中的线程。
+ */
 static __init void lockup_detector_setup(void)
 {
 	/*
 	 * If sysctl is off and watchdog got disabled on the command line,
 	 * nothing to do here.
 	 */
+	/* 更新watchdog_enabled标识 */
 	lockup_detector_update_enable();
 
 	if (!IS_ENABLED(CONFIG_SYSCTL) &&
@@ -738,6 +857,7 @@ int proc_watchdog_cpumask(struct ctl_table *table, int write,
 }
 #endif /* CONFIG_SYSCTL */
 
+/* softlockupup检测 */
 void __init lockup_detector_init(void)
 {
 	if (tick_nohz_full_enabled())
@@ -746,6 +866,7 @@ void __init lockup_detector_init(void)
 	cpumask_copy(&watchdog_cpumask,
 		     housekeeping_cpumask(HK_FLAG_TIMER));
 
+	/* 检查nmi功能是否可用，可用则返回0 */
 	if (!watchdog_nmi_probe())
 		nmi_watchdog_available = true;
 	lockup_detector_setup();

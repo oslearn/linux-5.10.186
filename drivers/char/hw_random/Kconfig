@@ -225,6 +225,11 @@ config HW_RANDOM_VIRTIO
 
 	  To compile this driver as a module, choose M here: the
 	  module will be called virtio-rng.  If unsure, say N.
+#三态 "VirtIO随机数生成器支持"
+#依赖于 VIRTIO
+#该驱动程序提供了虚拟随机数生成器硬件的内核支持。
+#要将此驱动程序编译为模块，请选择M：该模块将被命名为virtio-rng。如果不确定，请选择N。
+
 
 config HW_RANDOM_TX4939
 	tristate "TX4939 Random Number Generator support"

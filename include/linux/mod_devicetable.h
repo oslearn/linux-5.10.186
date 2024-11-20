@@ -259,6 +259,7 @@ struct sdw_device_id {
 /*
  * Struct used for matching a device
  */
+/* 用于匹配一个设备 */
 struct of_device_id {
 	char	name[32];
 	char	type[32];

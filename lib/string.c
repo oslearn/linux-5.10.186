@@ -348,6 +348,7 @@ EXPORT_SYMBOL(strncat);
 #ifndef __HAVE_ARCH_STRLCAT
 /**
  * strlcat - Append a length-limited, C-string to another
+ * 将一个长度限制的 C 字符串附加到另一个字符串
  * @dest: The string to be appended to
  * @src: The string to append to it
  * @count: The size of the destination buffer.

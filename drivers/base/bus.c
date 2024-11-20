@@ -39,9 +39,16 @@ static struct kset *system_kset;
 static int __must_check bus_rescan_devices_helper(struct device *dev,
 						void *data);
 
+/**
+ * @brief 增加该总线私有数据域中kset中kobj的引用计数值
+ * 
+ * @param[] bus 
+ * @return struct bus_type* 
+ */
 static struct bus_type *bus_get(struct bus_type *bus)
 {
 	if (bus) {
+		/* 这里传入的总线私有数据域的kset对象 */
 		kset_get(&bus->p->subsys);
 		return bus;
 	}
@@ -128,11 +135,21 @@ static const struct sysfs_ops bus_sysfs_ops = {
 	.store	= bus_attr_store,
 };
 
+/**
+ * @brief 在给定bus下创建属性文件
+ * 
+ * @param[] bus 
+ * @param[] attr 
+ * @return int 
+ */
 int bus_create_file(struct bus_type *bus, struct bus_attribute *attr)
 {
 	int error;
+	/* 调用get函数增加对bus的kobj的引用计数值 */
 	if (bus_get(bus)) {
+		/* 这里调用的是 __must_check sysfs_create_file ，本质上调用的是sysfs_create_file_ns，不过命名空间为NULL */
 		error = sysfs_create_file(&bus->p->subsys.kobj, &attr->attr);
+		/* 这里释放对总线pri的kset的kobj的引用计数 */
 		bus_put(bus);
 	} else
 		error = -EINVAL;
@@ -444,14 +461,17 @@ EXPORT_SYMBOL_GPL(bus_for_each_drv);
  */
 int bus_add_device(struct device *dev)
 {
+	/* 增加对当前总线的引用计数 */
 	struct bus_type *bus = bus_get(dev->bus);
 	int error = 0;
 
 	if (bus) {
 		pr_debug("bus: '%s': add device %s\n", bus->name, dev_name(dev));
+		/* 这里也即创建属性组？？？？？前面是不是创建了么？--》前面没有创建总线的属性组 */
 		error = device_add_groups(dev, bus->dev_groups);
 		if (error)
 			goto out_put;
+		/* 创建连接 */
 		error = sysfs_create_link(&bus->p->devices_kset->kobj,
 						&dev->kobj, dev_name(dev));
 		if (error)
@@ -460,6 +480,7 @@ int bus_add_device(struct device *dev)
 				&dev->bus->p->subsys.kobj, "subsystem");
 		if (error)
 			goto out_subsys;
+		/* 将当前设备结点添加到总线上 */
 		klist_add_tail(&dev->p->knode_bus, &bus->p->klist_devices);
 	}
 	return 0;
@@ -475,6 +496,7 @@ out_put:
 
 /**
  * bus_probe_device - probe drivers for a new device
+ * 没看太明白
  * @dev: device to probe
  *
  * - Automatically probe for a driver if the bus allows it.
@@ -488,6 +510,7 @@ void bus_probe_device(struct device *dev)
 		return;
 
 	if (bus->p->drivers_autoprobe)
+	/* 如果使能了自动探测， */
 		device_initial_probe(dev);
 
 	mutex_lock(&bus->p->mutex);
@@ -553,6 +576,8 @@ static void remove_bind_files(struct device_driver *drv)
 	driver_remove_file(drv, &driver_attr_unbind);
 }
 
+/* #define BUS_ATTR_RW(_name)  struct bus_attribute bus_attr_##_name = __ATTR_RW(_name) */
+/* #define __ATTR_RW(_name) __ATTR(_name, 0644, _name##_show, _name##_store) */
 static BUS_ATTR_WO(drivers_probe);
 static BUS_ATTR_RW(drivers_autoprobe);
 
@@ -560,6 +585,8 @@ static int add_probe_files(struct bus_type *bus)
 {
 	int retval;
 
+	/* 创建驱动probe文件
+	文件名为drivers_probe drivers_probe_show drivers_probe_store */
 	retval = bus_create_file(bus, &bus_attr_drivers_probe);
 	if (retval)
 		goto out;
@@ -807,6 +834,7 @@ int bus_register(struct bus_type *bus)
 	struct subsys_private *priv;
 	struct lock_class_key *key = &bus->lock_key;
 
+	/* 私有数据域空间分配 */
 	priv = kzalloc(sizeof(struct subsys_private), GFP_KERNEL);
 	if (!priv)
 		return -ENOMEM;
@@ -816,6 +844,7 @@ int bus_register(struct bus_type *bus)
 
 	BLOCKING_INIT_NOTIFIER_HEAD(&priv->bus_notifier);
 
+	/* 设置名字 */
 	retval = kobject_set_name(&priv->subsys.kobj, "%s", bus->name);
 	if (retval)
 		goto out;
@@ -824,14 +853,18 @@ int bus_register(struct bus_type *bus)
 	priv->subsys.kobj.ktype = &bus_ktype;
 	priv->drivers_autoprobe = 1;
 
+	/* 这里对bus私有数据域中的kset进行注册（因为不需要分配空间，因此没有调用kset_create_and_add函数） */
 	retval = kset_register(&priv->subsys);
 	if (retval)
 		goto out;
 
+	/* 创建总线文件，也即这里创建的是uevent目录 */
+	/* static struct bus_attribute bus_attr_uevent = __ATTR(uevent, S_IWUSR, NULL, bus_uevent_store); */
 	retval = bus_create_file(bus, &bus_attr_uevent);
 	if (retval)
 		goto bus_uevent_fail;
 
+	/* 添加总线设备的kset */
 	priv->devices_kset = kset_create_and_add("devices", NULL,
 						 &priv->subsys.kobj);
 	if (!priv->devices_kset) {
@@ -839,6 +872,7 @@ int bus_register(struct bus_type *bus)
 		goto bus_devices_fail;
 	}
 
+	/* 创建总线驱动的kset */
 	priv->drivers_kset = kset_create_and_add("drivers", NULL,
 						 &priv->subsys.kobj);
 	if (!priv->drivers_kset) {
@@ -851,10 +885,12 @@ int bus_register(struct bus_type *bus)
 	klist_init(&priv->klist_devices, klist_devices_get, klist_devices_put);
 	klist_init(&priv->klist_drivers, NULL, NULL);
 
+	/* 添加probe相关的文件 */
 	retval = add_probe_files(bus);
 	if (retval)
 		goto bus_probe_files_fail;
 
+	/* 创建总线的groups相关属性，也即这里会根据总线的bus_groups创建属性文件 */
 	retval = bus_add_groups(bus, bus->bus_groups);
 	if (retval)
 		goto bus_groups_fail;
@@ -1096,6 +1132,14 @@ static void system_root_device_release(struct device *dev)
 	kfree(dev);
 }
 
+/**
+ * @brief 
+ * 
+ * @param[] subsys 总线类型
+ * @param[] groups 总线属性
+ * @param[] parent_of_root 父节点
+ * @return int 
+ */
 static int subsys_register(struct bus_type *subsys,
 			   const struct attribute_group **groups,
 			   struct kobject *parent_of_root)
@@ -1187,6 +1231,11 @@ int subsys_virtual_register(struct bus_type *subsys,
 }
 EXPORT_SYMBOL_GPL(subsys_virtual_register);
 
+/**
+ * @brief 总线初始化
+ * 
+ * @return int 
+ */
 int __init buses_init(void)
 {
 	bus_kset = kset_create_and_add("bus", &bus_uevent_ops, NULL);

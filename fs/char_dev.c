@@ -93,6 +93,16 @@ static int find_dynamic_major(void)
  * with given major.
  *
  */
+
+/**
+ * @brief ？？？？
+ * 
+ * @param[] major 
+ * @param[] baseminor 
+ * @param[] minorct 
+ * @param[] name 
+ * @return struct char_device_struct* 
+ */
 static struct char_device_struct *
 __register_chrdev_region(unsigned int major, unsigned int baseminor,
 			   int minorct, const char *name)
@@ -192,10 +202,12 @@ __unregister_chrdev_region(unsigned major, unsigned baseminor, int minorct)
  * register_chrdev_region() - register a range of device numbers
  * @from: the first in the desired range of device numbers; must include
  *        the major number.
+ * 主设备号
  * @count: the number of consecutive device numbers required
  * @name: the name of the device or driver.
  *
  * Return value is zero on success, a negative error code on failure.
+ * 
  */
 int register_chrdev_region(dev_t from, unsigned count, const char *name)
 {
@@ -204,6 +216,7 @@ int register_chrdev_region(dev_t from, unsigned count, const char *name)
 	dev_t n, next;
 
 	for (n = from; n < to; n = next) {
+		/* 取出主设备号，然后对主设备号+1 */
 		next = MKDEV(MAJOR(n)+1, 0);
 		if (next > to)
 			next = to;

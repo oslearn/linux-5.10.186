@@ -52,6 +52,7 @@ static inline void idle_init(unsigned int cpu)
 	struct task_struct *tsk = per_cpu(idle_threads, cpu);
 
 	if (!tsk) {
+		/* 创建idle线程 */
 		tsk = fork_idle(cpu);
 		if (IS_ERR(tsk))
 			pr_err("SMP: fork_idle() failed for CPU %u\n", cpu);
@@ -67,6 +68,7 @@ void __init idle_threads_init(void)
 {
 	unsigned int cpu, boot_cpu;
 
+	/* 获取当前核id */
 	boot_cpu = smp_processor_id();
 
 	for_each_possible_cpu(cpu) {
@@ -102,6 +104,14 @@ enum {
  * thread.
  *
  * Returns 1 when the thread should exit, 0 otherwise.
+ */
+/* 
+   smpboot_thread_fn - 每CPU热插拔线程循环函数
+ * @data: 线程数据指针
+ *
+ * 检查线程停止和停车条件。为注册的线程调用必要的设置、清理、停车和解锁函数。
+ *
+ * 当线程应退出时返回1，否则返回0。
  */
 static int smpboot_thread_fn(void *data)
 {
@@ -161,11 +171,19 @@ static int smpboot_thread_fn(void *data)
 		} else {
 			__set_current_state(TASK_RUNNING);
 			preempt_enable();
+			/*  */
 			ht->thread_fn(td->cpu);
 		}
 	}
 }
 
+/**
+ * @brief 
+ * 
+ * @param[] ht 
+ * @param[] cpu 
+ * @return int 
+ */
 static int
 __smpboot_create_thread(struct smp_hotplug_thread *ht, unsigned int cpu)
 {
@@ -181,6 +199,7 @@ __smpboot_create_thread(struct smp_hotplug_thread *ht, unsigned int cpu)
 	td->cpu = cpu;
 	td->ht = ht;
 
+	/* 创建内核线程 */
 	tsk = kthread_create_on_cpu(smpboot_thread_fn, td, cpu,
 				    ht->thread_comm);
 	if (IS_ERR(tsk)) {
@@ -286,6 +305,7 @@ static void smpboot_destroy_threads(struct smp_hotplug_thread *ht)
  *
  * Creates and starts the threads on all online cpus.
  */
+/* 为每个cpu注册一个热补丁相关的线程 */
 int smpboot_register_percpu_thread(struct smp_hotplug_thread *plug_thread)
 {
 	unsigned int cpu;
@@ -294,6 +314,7 @@ int smpboot_register_percpu_thread(struct smp_hotplug_thread *plug_thread)
 	get_online_cpus();
 	mutex_lock(&smpboot_threads_lock);
 	for_each_online_cpu(cpu) {
+		/* 为每个cpu创建线程 */
 		ret = __smpboot_create_thread(plug_thread, cpu);
 		if (ret) {
 			smpboot_destroy_threads(plug_thread);
@@ -301,6 +322,7 @@ int smpboot_register_percpu_thread(struct smp_hotplug_thread *plug_thread)
 		}
 		smpboot_unpark_thread(plug_thread, cpu);
 	}
+	/* 将热补丁线程添加到链表中 */
 	list_add(&plug_thread->list, &hotplug_threads);
 out:
 	mutex_unlock(&smpboot_threads_lock);

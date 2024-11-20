@@ -24,6 +24,7 @@ int early_serial_base;
  * These functions are in .inittext so they can be used to signal
  * error during initialization.
  */
+/* 这些函数位于 .inittext 中，因此它们可用于在初始化期间发出错误信号。 */
 
 static void __section(".inittext") serial_putchar(int ch)
 {
@@ -44,6 +45,7 @@ static void __section(".inittext") bios_putchar(int ch)
 	ireg.cx = 0x0001;
 	ireg.ah = 0x0e;
 	ireg.al = ch;
+	/* 执行bios中断调用，将字符输出到屏幕上 */
 	intcall(0x10, &ireg, NULL);
 }
 
@@ -52,8 +54,10 @@ void __section(".inittext") putchar(int ch)
 	if (ch == '\n')
 		putchar('\r');	/* \n -> \r\n */
 
+	/* 将字符输出到显示器 */
 	bios_putchar(ch);
 
+	/* 如果定义了early串口，则输出到串口 */
 	if (early_serial_base != 0)
 		serial_putchar(ch);
 }

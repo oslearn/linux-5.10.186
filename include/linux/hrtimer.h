@@ -495,6 +495,14 @@ hrtimer_forward(struct hrtimer *timer, ktime_t now, ktime_t interval);
  * Note: This only updates the timer expiry value and does not requeue
  * the timer.
  */
+/* 
+@timer: 要推进的高分辨率定时器
+
+@interval: 推进的时间间隔
+将计时器的到期时间向前推进，使其在高分辨率定时器时钟基准的当前时间之后到期。返回超时次数。
+可以安全地从@timer的回调函数中调用。如果从其他上下文中调用，则@timer必须既未排队也未运行回调，调用者需要负责序列化处理。
+注意：这只更新计时器的到期值，并不重新排队计时器。
+ */
 static inline u64 hrtimer_forward_now(struct hrtimer *timer,
 				      ktime_t interval)
 {

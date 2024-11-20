@@ -61,6 +61,12 @@ EXPORT_SYMBOL_GPL(pm_power_off_prepare);
  *	trouble so this is our best effort to reboot.  This is
  *	safe to call in interrupt context.
  */
+/* 
+emergency_restart - 重启系统  
+
+   不关闭任何硬件或获取任何锁的情况下重启系统。当我们知道遇到问题时会调用这个方法，
+   因此这是我们重启的最大努力。在中断上下文中调用这个方法是安全的。
+ */
 void emergency_restart(void)
 {
 	kmsg_dump(KMSG_DUMP_EMERG);

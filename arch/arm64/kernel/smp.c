@@ -843,10 +843,13 @@ void arch_irq_work_raise(void)
 
 static void local_cpu_stop(void)
 {
+	/* 下线当前cpu */
 	set_cpu_online(smp_processor_id(), false);
 
+	/*  */
 	local_daif_mask();
 	sdei_mask_local_cpu();
+	/* 关闭当前核 */
 	cpu_park_loop();
 }
 
@@ -885,6 +888,7 @@ static void ipi_cpu_crash_stop(unsigned int cpu, struct pt_regs *regs)
 /*
  * Main handler for inter-processor interrupts
  */
+/* IPI处理函数 */
 static void do_handle_IPI(int ipinr)
 {
 	unsigned int cpu = smp_processor_id();
@@ -942,15 +946,22 @@ static void do_handle_IPI(int ipinr)
 		trace_ipi_exit_rcuidle(ipi_types[ipinr]);
 }
 
+/* ipi中断处理函数 */
 static irqreturn_t ipi_handler(int irq, void *data)
 {
 	do_handle_IPI(irq - ipi_irq_base);
 	return IRQ_HANDLED;
 }
 
+/**
+ * target：待发送的目标cpu掩码
+ * ininr：ipi 信号类型
+*/
 static void smp_cross_call(const struct cpumask *target, unsigned int ipinr)
 {
+	/* trace信息 */
 	trace_ipi_raise(target, ipi_types[ipinr]);
+	/* 往目标cpu发送指定ipi中断 */
 	__ipi_send_mask(ipi_desc[ipinr], target);
 }
 
@@ -985,9 +996,11 @@ void __init set_smp_ipi_range(int ipi_base, int n)
 	WARN_ON(n < NR_IPI);
 	nr_ipi = min(n, NR_IPI);
 
+	/* 依次将每个ipi中断注册到各个cpu中 */
 	for (i = 0; i < nr_ipi; i++) {
 		int err;
 
+		/* 为每个cpu注册ipi中断处理函数 */
 		err = request_percpu_irq(ipi_base + i, ipi_handler,
 					 "IPI", &cpu_number);
 		WARN_ON(err);
@@ -1037,10 +1050,12 @@ void smp_send_stop(void)
 
 		if (system_state <= SYSTEM_RUNNING)
 			pr_crit("SMP: stopping secondary CPUs\n");
+		/* 往其他在线cpu发送stop信号 */
 		smp_cross_call(&mask, IPI_CPU_STOP);
 	}
 
 	/* Wait up to one second for other CPUs to stop */
+	/* 等待最多一秒钟，让其他 CPU 停止 */
 	timeout = USEC_PER_SEC;
 	while (num_other_online_cpus() && timeout--)
 		udelay(1);

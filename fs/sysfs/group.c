@@ -40,6 +40,7 @@ static int create_files(struct kernfs_node *parent, struct kobject *kobj,
 	int error = 0, i;
 
 	if (grp->attrs) {
+	/* 依次创建属性文件 */
 		for (i = 0, attr = grp->attrs; *attr && !error; i++, attr++) {
 			umode_t mode = (*attr)->mode;
 
@@ -105,6 +106,17 @@ exit:
 }
 
 
+/**
+ * @brief 不清楚这里创建的group是干嘛的，在sysfs create_dir创建目录及属性文件后会执行到这，感觉像是间接的软连接啥的
+ * 总线创建也会调用到该函数进行创建组文件夹
+ * 
+ * 感觉这里首先会判断group的名字是否存在，存在的话会先在当前kobj目录下创建文件夹，然后在该文件夹下依次创建属性文件，否则会直接在当前kobj目录下依次创建属性文件
+ * 
+ * @param[] kobj 
+ * @param[] update 在kset创建sysfs时，该参数给定为0
+ * @param[] grp 
+ * @return int 
+ */
 static int internal_create_group(struct kobject *kobj, int update,
 				 const struct attribute_group *grp)
 {
@@ -125,8 +137,11 @@ static int internal_create_group(struct kobject *kobj, int update,
 		return -EINVAL;
 	}
 	kobject_get_ownership(kobj, &uid, &gid);
+	/* 也即这里如果属性组名不为空，则创建属性组名 */
 	if (grp->name) {
+	/* 组名不为空 */
 		if (update) {
+			/* 如果为更新组 */
 			kn = kernfs_find_and_get(kobj->sd, grp->name);
 			if (!kn) {
 				pr_warn("Can't update unknown attr grp name: %s/%s\n",
@@ -134,6 +149,8 @@ static int internal_create_group(struct kobject *kobj, int update,
 				return -EINVAL;
 			}
 		} else {
+			/* 不为更新则创建文件目录，也即在当前kobj的目录下创建子目录
+			如果是bus创建组属性文件，那么这里也即在xbus目录下创建 */
 			kn = kernfs_create_dir_ns(kobj->sd, grp->name,
 						  S_IRWXU | S_IRUGO | S_IXUGO,
 						  uid, gid, kobj, NULL);
@@ -144,13 +161,17 @@ static int internal_create_group(struct kobject *kobj, int update,
 			}
 		}
 	} else
+	/* 属性组的名字为空的话，那么该属性将直接在当前kobj目录下创建 */
 		kn = kobj->sd;
+	/* 获取文件夹引用计数 */
 	kernfs_get(kn);
+	/* 创建属性文件s */
 	error = create_files(kn, kobj, uid, gid, grp, update);
 	if (error) {
 		if (grp->name)
 			kernfs_remove(kn);
 	}
+	/* 释放该文件夹的引用计数 */
 	kernfs_put(kn);
 
 	if (grp->name && update)
@@ -176,6 +197,17 @@ int sysfs_create_group(struct kobject *kobj,
 }
 EXPORT_SYMBOL_GPL(sysfs_create_group);
 
+/**
+ * @brief 在sysfs中创建目录后及属性文件后，会创建组
+ * 总线创建时，这里的kobj为pri中的kset的kobj，groups为bus_groups
+ * 
+ * 这里传入了kojb，如果属性组有名字，则在当前kobj目录下先创建文件夹，然后再创建属性文件，否则直接在当前kobj对应目录下创建属性文件
+ * 
+ * @param[] kobj 
+ * @param[] update 
+ * @param[] groups 
+ * @return int 
+ */
 static int internal_create_groups(struct kobject *kobj, int update,
 				  const struct attribute_group **groups)
 {
@@ -198,6 +230,8 @@ static int internal_create_groups(struct kobject *kobj, int update,
 
 /**
  * sysfs_create_groups - given a directory kobject, create a bunch of attribute groups
+ * 创建属性组，在创建sysfs文件目录且创建完默认属性后create_dir调用该函数
+ * 在总线创建bus_register函数中也会调用该函数进行创建组
  * @kobj:	The kobject to create the group on
  * @groups:	The attribute groups to create, NULL terminated
  *

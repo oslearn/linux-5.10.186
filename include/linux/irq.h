@@ -88,6 +88,7 @@ enum {
 
 	IRQ_LEVEL		= (1 <<  8),
 	IRQ_PER_CPU		= (1 <<  9),
+	/* 中断不能被自动探测到 */
 	IRQ_NOPROBE		= (1 << 10),
 	IRQ_NOREQUEST		= (1 << 11),
 	IRQ_NOAUTOEN		= (1 << 12),
@@ -143,14 +144,19 @@ struct irq_domain;
  * @ipi_offset:		Offset of first IPI target cpu in @affinity. Optional.
  */
 struct irq_common_data {
+	/* 中断状态信息，标准或者公共的状态信息 */
+
+	/* 状态信息，包括是否设置亲和性 */
 	unsigned int		__private state_use_accessors;
 #ifdef CONFIG_NUMA
 	unsigned int		node;
 #endif
 	void			*handler_data;
 	struct msi_desc		*msi_desc;
+	/* 中断亲和性掩码 */
 	cpumask_var_t		affinity;
 #ifdef CONFIG_GENERIC_IRQ_EFFECTIVE_AFF_MASK
+	/* 生效的cpu亲和性 */
 	cpumask_var_t		effective_affinity;
 #endif
 #ifdef CONFIG_GENERIC_IRQ_IPI
@@ -175,13 +181,16 @@ struct irq_common_data {
 struct irq_data {
 	u32			mask;
 	unsigned int		irq;
+	/* 中断号，使能与失能的时候会涉及 */
 	unsigned long		hwirq;
 	struct irq_common_data	*common;
+	/* 这个结构体涉及到了具体的中断处理了 */
 	struct irq_chip		*chip;
 	struct irq_domain	*domain;
 #ifdef	CONFIG_IRQ_DOMAIN_HIERARCHY
 	struct irq_data		*parent_data;
 #endif
+/* 这里似乎保存的是struct plic_priv *这个指针，应该是不同的控制器，保存的不同 */
 	void			*chip_data;
 };
 
@@ -220,12 +229,14 @@ struct irq_data {
  * IRQD_IRQ_ENABLED_ON_SUSPEND	- Interrupt is enabled on suspend by irq pm if
  *				  irqchip have flag IRQCHIP_ENABLE_WAKEUP_ON_SUSPEND set.
  */
+/* desc状态信息，desc设置了相应的状态，就设置对应的标识 */
 enum {
 	IRQD_TRIGGER_MASK		= 0xf,
 	IRQD_SETAFFINITY_PENDING	= (1 <<  8),
 	IRQD_ACTIVATED			= (1 <<  9),
 	IRQD_NO_BALANCING		= (1 << 10),
 	IRQD_PER_CPU			= (1 << 11),
+	/* 标识已经设置了中断亲和性 */
 	IRQD_AFFINITY_SET		= (1 << 12),
 	IRQD_LEVEL			= (1 << 13),
 	IRQD_WAKEUP_STATE		= (1 << 14),
@@ -344,6 +355,7 @@ static inline bool irqd_irq_disabled(struct irq_data *d)
 	return __irqd_to_state(d) & IRQD_IRQ_DISABLED;
 }
 
+/* 判断desc是否masked */
 static inline bool irqd_irq_masked(struct irq_data *d)
 {
 	return __irqd_to_state(d) & IRQD_IRQ_MASKED;
@@ -500,6 +512,7 @@ static inline irq_hw_number_t irqd_to_hwirq(struct irq_data *d)
  * @irq_nmi_teardown:	function called from core code after disabling an NMI
  * @flags:		chip specific flags
  */
+/* 这个结构体似乎是保存的具体的处理策略 */
 struct irq_chip {
 	struct device	*parent_device;
 	const char	*name;
@@ -508,6 +521,7 @@ struct irq_chip {
 	void		(*irq_enable)(struct irq_data *data);
 	void		(*irq_disable)(struct irq_data *data);
 
+	/* 中断应答 */
 	void		(*irq_ack)(struct irq_data *data);
 	void		(*irq_mask)(struct irq_data *data);
 	void		(*irq_mask_ack)(struct irq_data *data);
@@ -532,6 +546,7 @@ struct irq_chip {
 	void		(*irq_calc_mask)(struct irq_data *data);
 
 	void		(*irq_print_chip)(struct irq_data *data, struct seq_file *p);
+	/* 中断注册时调用进行分配资源 */
 	int		(*irq_request_resources)(struct irq_data *data);
 	void		(*irq_release_resources)(struct irq_data *data);
 
@@ -738,6 +753,8 @@ irq_set_handler(unsigned int irq, irq_flow_handler_t handle)
  * (a chained handler is automatically enabled and set to
  *  IRQ_NOREQUEST, IRQ_NOPROBE, and IRQ_NOTHREAD)
  */
+
+/* 注册指定号的中断处理函数：irq：中断号， handle：中断处理函数 */
 static inline void
 irq_set_chained_handler(unsigned int irq, irq_flow_handler_t handle)
 {
@@ -854,6 +871,7 @@ static inline struct msi_desc *irq_data_get_msi_desc(struct irq_data *d)
 	return d->common->msi_desc;
 }
 
+/* 获取desc描述符中的type */
 static inline u32 irq_get_trigger_type(unsigned int irq)
 {
 	struct irq_data *d = irq_get_irq_data(irq);
@@ -1261,6 +1279,10 @@ int ipi_send_mask(unsigned int virq, const struct cpumask *dest);
  * Returns 0 on success, or -EBUSY if an IRQ handler has already been
  * registered.
  */
+/* 注册一个通用的 IRQ 处理函数作为系统中的顶级 IRQ 处理程序，
+这通常是从汇编体系结构特定的中断处理程序调用的第一个 C 代码。
+
+成功时返回 0，如果已经注册了 IRQ 处理程序则返回 -EBUSY。 */
 int __init set_handle_irq(void (*handle_irq)(struct pt_regs *));
 
 /*

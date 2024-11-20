@@ -101,6 +101,7 @@
 #define __smp_mb__after_atomic()	__smp_mb()
 #endif
 
+/* 带内存屏障的存储函数 */
 #ifndef __smp_store_release
 #define __smp_store_release(p, v)					\
 do {									\
@@ -111,6 +112,10 @@ do {									\
 #endif
 
 #ifndef __smp_load_acquire
+/**
+ * @brief 带内存屏障的加载函数
+ * 
+ */
 #define __smp_load_acquire(p)						\
 ({									\
 	__unqual_scalar_typeof(*p) ___p1 = READ_ONCE(*p);		\
@@ -134,10 +139,12 @@ do {									\
 #define smp_mb__after_atomic()	__smp_mb__after_atomic()
 #endif
 
+/* 带内存屏障的存储函数 */
 #ifndef smp_store_release
 #define smp_store_release(p, v) __smp_store_release(p, v)
 #endif
 
+/* 带内存屏障的加载函数 */
 #ifndef smp_load_acquire
 #define smp_load_acquire(p) __smp_load_acquire(p)
 #endif
@@ -196,6 +203,13 @@ do {									\
  *
  * Architectures that do not do load speculation can have this be barrier().
  */
+/* 
+`smp_acquire__after_ctrl_dep()` - 提供控制依赖后的获取顺序
+控制依赖提供了 LOAD->STORE 顺序，额外的 RMB（Read Memory Barrier，读内存屏障）
+提供了 LOAD->LOAD 顺序，两者结合提供了 LOAD->{LOAD,STORE} 顺序，也就是所谓的 (load)-ACQUIRE。
+在不进行加载推测的架构中，可以简单地将其替代为 `barrier()`。
+ */
+
 #ifndef smp_acquire__after_ctrl_dep
 #define smp_acquire__after_ctrl_dep()		smp_rmb()
 #endif
@@ -209,6 +223,16 @@ do {									\
  *
  * Due to C lacking lambda expressions we load the value of *ptr into a
  * pre-named variable @VAL to be used in @cond.
+ */
+
+/* 
+smp_cond_load_relaxed() - （自旋）等待没有顺序保证的条件
+@ptr: 指向要等待的变量的指针
+@cond: 要等待的布尔表达式
+这个函数相当于在条件变量上使用 READ_ONCE()。
+由于C语言缺少lambda表达式，我们将 *ptr 的值加载到一个预先命名的变量 @VAL 中，以便在 @cond 中使用。
+
+注意：这里的for会一直循环判断，直到条件表达式满足
  */
 #ifndef smp_cond_load_relaxed
 #define smp_cond_load_relaxed(ptr, cond_expr) ({		\
@@ -231,6 +255,15 @@ do {									\
  *
  * Equivalent to using smp_load_acquire() on the condition variable but employs
  * the control dependency of the wait to reduce the barrier on many platforms.
+ */
+
+/* 
+smp_cond_load_acquire() - （自旋）等待具有获取顺序的条件  条件获取？
+@ptr: 指向要等待的变量的指针
+@cond: 要等待的布尔表达式
+这个函数相当于在条件变量上使用 smp_load_acquire()，但利用等待的控制依赖在许多平台上减少屏障。
+
+持续等待条件变量满足
  */
 #ifndef smp_cond_load_acquire
 #define smp_cond_load_acquire(ptr, cond_expr) ({		\

@@ -170,6 +170,7 @@ void dump_backtrace(struct pt_regs *regs, struct task_struct *tsk,
 				thread_saved_pc(tsk));
 	}
 
+	/* 打印 */
 	printk("%sCall trace:\n", loglvl);
 	do {
 		/* skip until specified stack frame */

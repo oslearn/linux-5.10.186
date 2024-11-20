@@ -235,6 +235,9 @@ do {						\
  * definition would be fine we need to use different ones for the time being
  * to avoid build issues.
  */
+/* 
+某些架构没有定义 arch_irqs_disabled()，因此即使任一定义都是可以的，我们目前需要使用不同的定义以避免构建问题。
+ */
 #ifdef CONFIG_TRACE_IRQFLAGS_SUPPORT
 #define irqs_disabled()					\
 	({						\

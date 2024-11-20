@@ -99,6 +99,15 @@ static bool check_dr_size(size_t size, size_t *tot_size)
 	return true;
 }
 
+/**
+ * @brief 
+ * 
+ * @param[] release 内存释放函数
+ * @param[] size 
+ * @param[] gfp 
+ * @param[] nid 设备节点
+ * @return __always_inline struct* 
+ */
 static __always_inline struct devres * alloc_dr(dr_release_t release,
 						size_t size, gfp_t gfp, int nid)
 {

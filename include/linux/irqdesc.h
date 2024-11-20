@@ -54,8 +54,10 @@ struct pt_regs;
  */
 struct irq_desc {
 	struct irq_common_data	irq_common_data;
+	/* irq数据 */
 	struct irq_data		irq_data;
 	unsigned int __percpu	*kstat_irqs;
+	/* 对应的中断处理函数 */
 	irq_flow_handler_t	handle_irq;
 	struct irqaction	*action;	/* IRQ action list */
 	unsigned int		status_use_accessors;
@@ -101,6 +103,7 @@ struct irq_desc {
 	struct mutex		request_mutex;
 	int			parent_irq;
 	struct module		*owner;
+	/* 中断名 */
 	const char		*name;
 } ____cacheline_internodealigned_in_smp;
 
@@ -149,6 +152,7 @@ static inline void *irq_desc_get_handler_data(struct irq_desc *desc)
  */
 static inline void generic_handle_irq_desc(struct irq_desc *desc)
 {
+	/* 调用对应的中断处理函数进行处理 */
 	desc->handle_irq(desc);
 }
 
@@ -161,6 +165,8 @@ int generic_handle_irq(unsigned int irq);
  * conversion failed. Providing a NULL domain indicates that the
  * conversion has already been done.
  */
+/* 使用 IRQ 域将硬件中断号转换为逻辑中断号，并处理结果中断号。
+如果转换失败，则返回 -EINVAL。提供一个空的域表示已经完成了转换。 */
 int __handle_domain_irq(struct irq_domain *domain, unsigned int hwirq,
 			bool lookup, struct pt_regs *regs);
 
@@ -221,10 +227,12 @@ static inline void
 irq_set_chip_handler_name_locked(struct irq_data *data, struct irq_chip *chip,
 				 irq_flow_handler_t handler, const char *name)
 {
+	/* 通过data获取中断描述结构体 */
 	struct irq_desc *desc = irq_data_to_desc(data);
 
 	desc->handle_irq = handler;
 	desc->name = name;
+	/* 设置chip结构体 */
 	data->chip = chip;
 }
 

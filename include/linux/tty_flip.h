@@ -1,3 +1,11 @@
+/*
+ * @Author: lzh liao.zenghui@zte.com.cn
+ * @Date: 2024-02-04 10:14:55
+ * @LastEditors: lzh liao.zenghui@zte.com.cn
+ * @LastEditTime: 2024-02-21 15:01:10
+ * @FilePath: /linux-5.10.186/include/linux/tty_flip.h
+ * @Description: 这是默认设置,请设置`customMade`, 打开koroFileHeader查看配置 进行设置: https://github.com/OBKoro1/koro1FileHeader/wiki/%E9%85%8D%E7%BD%AE
+ */
 /* SPDX-License-Identifier: GPL-2.0 */
 #ifndef _LINUX_TTY_FLIP_H
 #define _LINUX_TTY_FLIP_H
@@ -14,19 +22,35 @@ extern int tty_prepare_flip_string(struct tty_port *port,
 extern void tty_flip_buffer_push(struct tty_port *port);
 int __tty_insert_flip_char(struct tty_port *port, unsigned char ch, char flag);
 
+
+/**
+ * @brief 
+ * 
+ * @param[] port 
+ * @param[] ch 
+ * @param[] flag 当前控制器的状态
+ * @return int 
+ */
 static inline int tty_insert_flip_char(struct tty_port *port,
 					unsigned char ch, char flag)
 {
 	struct tty_buffer *tb = port->buf.tail;
 	int change;
 
+	/* 如果当前tty_buf为NORAML且当前flag不为NORMAL，则change为1，表示状态发生改变，
+	不严格满足上述两个条件均算未改变，则为0 */
 	change = (tb->flags & TTYB_NORMAL) && (flag != TTY_NORMAL);
+	/* 如果状态未发生改变且使用的空间小于空间容量，则存放到缓存中 */
 	if (!change && tb->used < tb->size) {
+	/* 走这个分支只有两种情况:1、当前buf不为normal 2、当前buf为normal且当前ch的flag为normal */
 		if (~tb->flags & TTYB_NORMAL)
+		/* 如果之前缓存不为NORMAL，则需要保存当前的flag信息 */
 			*flag_buf_ptr(tb, tb->used) = flag;
+		/* 将字符写入到tty_buf */
 		*char_buf_ptr(tb, tb->used++) = ch;
 		return 1;
 	}
+	/* 如果状态发生了改变或者没有空间可以使用了，调用下面的函数分配空间，并保存 */
 	return __tty_insert_flip_char(port, ch, flag);
 }
 

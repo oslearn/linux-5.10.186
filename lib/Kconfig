@@ -493,6 +493,7 @@ config CPUMASK_OFFSTACK
 	  Use dynamic allocation for cpumask_var_t, instead of putting
 	  them on the stack.  This is a bit more expensive, but avoids
 	  stack overflow.
+	  #也即进行动态分配cpumask_var_t类型的变量,而不是使用栈空间。虽然开销更大，但是还可以避免栈溢出
 
 config CPU_RMAP
 	bool

@@ -338,6 +338,7 @@ static void parse_elf(void *output)
  *             |-------uncompressed kernel image---------|
  *
  */
+/* 内核解压函数 */*/
 asmlinkage __visible void *extract_kernel(void *rmode, memptr heap,
 				  unsigned char *input_data,
 				  unsigned long input_len,

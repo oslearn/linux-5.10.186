@@ -82,8 +82,16 @@ static void data_abort_decode(unsigned int esr)
 		 (esr & ESR_ELx_WNR) >> ESR_ELx_WNR_SHIFT);
 }
 
+/* 打印内存信息 */
 static void mem_abort_decode(unsigned int esr)
 {
+/* 
+[   76.757329] 002: Mem abort info:
+[   76.757361] 002:   ESR = 0x96000006
+[   76.757453] 002:   EC = 0x25: DABT (current EL), IL = 32 bits
+[   76.757501] 002:   SET = 0, FnV = 0
+[   76.757540] 002:   EA = 0, S1PTW = 0
+ */
 	pr_alert("Mem abort info:\n");
 
 	pr_alert("  ESR = 0x%08x\n", esr);
@@ -99,6 +107,11 @@ static void mem_abort_decode(unsigned int esr)
 
 	if (esr_is_data_abort(esr))
 		data_abort_decode(esr);
+/* 
+[   76.757595] 002: Data abort info:
+[   76.757780] 002:   ISV = 0, ISS = 0x00000006
+[   76.757851] 002:   CM = 0, WnR = 0
+ */
 }
 
 static inline unsigned long mm_to_pgd_phys(struct mm_struct *mm)
@@ -135,6 +148,11 @@ static void show_pte(unsigned long addr)
 			 addr);
 		return;
 	}
+
+/* 
+[   76.758996] 002: user pgtable: 4k pages, 48-bit VAs, pgdp=000000007b10e000
+[   76.759835] 002: [0000000000000000] pgd=00000000652b6003, pud=000000007b19f003, pmd=00000000000
+ */
 
 	pr_alert("%s pgtable: %luk pages, %llu-bit VAs, pgdp=%016lx\n",
 		 mm == &init_mm ? "swapper" : "user", PAGE_SIZE / SZ_1K,
@@ -285,11 +303,13 @@ static void die_kernel_fault(const char *msg, unsigned long addr,
 {
 	bust_spinlocks(1);
 
+	/* 异常地址访问告警，如空指针访问 */
 	pr_alert("Unable to handle kernel %s at virtual address %016lx\n", msg,
 		 addr);
 
 	mem_abort_decode(esr);
 
+	/* 打印页表信息 */
 	show_pte(addr);
 	die("Oops", regs, esr);
 	bust_spinlocks(0);
@@ -717,10 +737,17 @@ static const struct fault_info fault_info[] = {
 	{ do_bad,		SIGKILL, SI_KERNEL,	"unknown 63"			},
 };
 
+/* 异常处理函数
+addr:产生异常的的虚拟地址
+esr：异常表征寄存器值
+regs：stack frame地址，即pt_regs结构体的首地址，在kernel_entry已对其填充
+
+ */
 void do_mem_abort(unsigned long addr, unsigned int esr, struct pt_regs *regs)
 {
 	const struct fault_info *inf = esr_to_fault_info(esr);
 
+	/* 调用fault_info的fn函数进行处理，如果返回为0，则直接返回了。正常情况下应该是返回0的 */
 	if (!inf->fn(addr, esr, regs))
 		return;
 

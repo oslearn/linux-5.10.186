@@ -121,6 +121,12 @@ static void __init handle_initrd(void)
 	}
 }
 
+/**
+ * @brief 感觉该函数是通过image initrd方式加载rootfs
+ * 
+ * @return true 
+ * @return false 
+ */
 bool __init initrd_load(void)
 {
 	if (mount_initrd) {

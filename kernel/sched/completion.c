@@ -11,6 +11,15 @@
  * typically be used for exclusion which gives rise to priority inversion.
  * Waiting for completion is a typically sync point, but not an exclusion point.
  */
+/* 
+通用等待完成处理程序;
+
+它与信号量的不同之处在于它们的默认情况相反，wait_for_completion默认阻塞，而信号量默认不阻塞。
+该接口还使得'完成'多个等待线程变得容易，这对信号量来说并不完全自然。
+
+但更重要的是，原语记录了用法。信号量通常用于排除，这会导致优先级反转。等待完成通常是一个同步点，
+而不是排除点。
+ */
 #include "sched.h"
 
 /**
@@ -25,6 +34,16 @@
  * If this function wakes up a task, it executes a full memory barrier before
  * accessing the task state.
  */
+/**
+ * complete: - 通知等待此完成状态的单个线程
+ * @x:  持有此特定完成状态的变量
+ *
+ * 这将唤醒等待此完成状态的单个线程。线程将按照它们排队的顺序被唤醒。
+ *
+ * 另请参阅 complete_all()，wait_for_completion() 及相关例程。
+ *
+ * 如果此函数唤醒了一个任务，它将在访问任务状态之前执行一个完整的内存屏障。
+ */
 void complete(struct completion *x)
 {
 	unsigned long flags;
@@ -33,6 +52,7 @@ void complete(struct completion *x)
 
 	if (x->done != UINT_MAX)
 		x->done++;
+	/* 这里唤醒队列上的任务 */
 	swake_up_locked(&x->wait);
 	raw_spin_unlock_irqrestore(&x->wait.lock, flags);
 }
@@ -67,11 +87,24 @@ void complete_all(struct completion *x)
 }
 EXPORT_SYMBOL(complete_all);
 
+
+/**
+ * @brief 
+ * 
+ * @param[] x 
+ * @param[] action 等待动作
+ * @param[] timeout 等待时间
+ * @param[] state 
+ * @return long 
+ */
 static inline long __sched
 do_wait_for_common(struct completion *x,
 		   long (*action)(long), long timeout, int state)
 {
 	if (!x->done) {
+		/* 定义等待队列 */
+		/* struct swait_queue name = __SWAITQUEUE_INITIALIZER(name)
+		也即这里定义的是一个局部变量，因此退出后就直接消失了 */
 		DECLARE_SWAITQUEUE(wait);
 
 		do {
@@ -82,18 +115,31 @@ do_wait_for_common(struct completion *x,
 			__prepare_to_swait(&x->wait, &wait);
 			__set_current_state(state);
 			raw_spin_unlock_irq(&x->wait.lock);
+			/* 执行等待动作 */
 			timeout = action(timeout);
 			raw_spin_lock_irq(&x->wait.lock);
 		} while (!x->done && timeout);
+		/* 当不满足条件，并且剩余timeout不为0，则重新等待 */
 		__finish_swait(&x->wait, &wait);
 		if (!x->done)
 			return timeout;
 	}
+	/* 如果是因为条件满足导致的退出等待，则对资源数-- */
 	if (x->done != UINT_MAX)
 		x->done--;
+	/* 如果timeout不为0，则返回timeout，为0，则返回1 */
 	return timeout ?: 1;
 }
 
+/**
+ * @brief 
+ * 
+ * @param[] x 
+ * @param[] action 调用action进行等待
+ * @param[] timeout 等待时间
+ * @param[] state 
+ * @return long 
+ */
 static inline long __sched
 __wait_for_common(struct completion *x,
 		  long (*action)(long), long timeout, int state)
@@ -103,6 +149,7 @@ __wait_for_common(struct completion *x,
 	complete_acquire(x);
 
 	raw_spin_lock_irq(&x->wait.lock);
+	/* 加入等待队列等待 */
 	timeout = do_wait_for_common(x, action, timeout, state);
 	raw_spin_unlock_irq(&x->wait.lock);
 
@@ -311,6 +358,15 @@ EXPORT_SYMBOL(try_wait_for_completion);
  *		 1 if there are no waiters.
  *
  *	Note, this will always return true if complete_all() was called on @X.
+ */
+/* 
+*  completion_done - 检查是否有等待的完成事件
+*	@x:	完成结构
+*
+*	返回：如果有等待者（正在进行wait_for_completion()），则返回0
+*		  如果没有等待者，则返回1
+*
+*	注意，如果对@X调用complete_all()，则总是返回true。
  */
 bool completion_done(struct completion *x)
 {

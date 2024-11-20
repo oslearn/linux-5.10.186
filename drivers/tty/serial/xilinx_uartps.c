@@ -1433,6 +1433,13 @@ static int instances;
  *
  * Return: 0 on success, negative errno otherwise
  */
+
+/**
+ * @brief 平台设备驱动的探测函数，当兼容标识匹配成功，则执行该函数。
+ * 
+ * @param[] pdev 
+ * @return int 
+ */
 static int cdns_uart_probe(struct platform_device *pdev)
 {
 	int rc, id, irq;
@@ -1450,6 +1457,7 @@ static int cdns_uart_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	/* Look for a serialN alias */
+	/* 获取别名为serial的设备标识符 */
 	id = of_alias_get_id(pdev->dev.of_node, "serial");
 	if (id < 0)
 		id = 0;
@@ -1459,17 +1467,25 @@ static int cdns_uart_probe(struct platform_device *pdev)
 		return -ENODEV;
 	}
 
+	/* 如果该驱动的状态为空，则指定 */
 	if (!cdns_uart_uart_driver.state) {
 		cdns_uart_uart_driver.owner = THIS_MODULE;
+		/* "xuartps" */
 		cdns_uart_uart_driver.driver_name = CDNS_UART_NAME;
+		/* "ttyPS" */
 		cdns_uart_uart_driver.dev_name = CDNS_UART_TTY_NAME;
+		/* 0 */
 		cdns_uart_uart_driver.major = CDNS_UART_MAJOR;
+		/* 0 */
 		cdns_uart_uart_driver.minor = CDNS_UART_MINOR;
+		/* 16 */
 		cdns_uart_uart_driver.nr = CDNS_UART_NR_PORTS;
 #ifdef CONFIG_SERIAL_XILINX_PS_UART_CONSOLE
+		/* 这里如果将该串口作为console，则会指定console结构体 */
 		cdns_uart_uart_driver.cons = &cdns_uart_console;
 #endif
 
+		/* 注册串口驱动 */
 		rc = uart_register_driver(&cdns_uart_uart_driver);
 		if (rc < 0) {
 			dev_err(&pdev->dev, "Failed to register driver\n");
@@ -1486,6 +1502,7 @@ static int cdns_uart_probe(struct platform_device *pdev)
 		cdns_uart_data->quirks = data->quirks;
 	}
 
+	/* 从设备树中获取信息 */
 	cdns_uart_data->pclk = devm_clk_get(&pdev->dev, "pclk");
 	if (PTR_ERR(cdns_uart_data->pclk) == -EPROBE_DEFER) {
 		rc = PTR_ERR(cdns_uart_data->pclk);
@@ -1562,12 +1579,15 @@ static int cdns_uart_probe(struct platform_device *pdev)
 	 * This function also registers this device with the tty layer
 	 * and triggers invocation of the config_port() entry point.
 	 */
+	/* 这里指定了寄存器起始地址 */
 	port->mapbase = res->start;
 	port->irq = irq;
 	port->dev = &pdev->dev;
+	/* 获取时钟的时钟频率 */
 	port->uartclk = clk_get_rate(cdns_uart_data->uartclk);
 	port->private_data = cdns_uart_data;
 	cdns_uart_data->port = port;
+	/*  */
 	platform_set_drvdata(pdev, port);
 
 	pm_runtime_use_autosuspend(&pdev->dev);
@@ -1589,6 +1609,7 @@ static int cdns_uart_probe(struct platform_device *pdev)
 	}
 #endif
 
+	/* 注册平台设备驱动 */
 	rc = uart_add_one_port(&cdns_uart_uart_driver, port);
 	if (rc) {
 		dev_err(&pdev->dev,
@@ -1677,6 +1698,7 @@ static struct platform_driver cdns_uart_platform_driver = {
 		},
 };
 
+/* 这里直接注册了平台设备驱动 */
 static int __init cdns_uart_init(void)
 {
 	/* Register the platform driver */

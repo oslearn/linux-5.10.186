@@ -20,6 +20,7 @@
 #include <uapi/linux/serial_core.h>
 
 #ifdef CONFIG_SERIAL_CORE_CONSOLE
+/* 检查该端口是否为终端设备 */
 #define uart_console(port) \
 	((port)->cons && (port)->cons->index == (port)->line)
 #else
@@ -159,6 +160,7 @@ struct uart_port {
 	unsigned int		read_status_mask;	/* driver specific */
 	unsigned int		ignore_status_mask;	/* driver specific */
 	struct uart_state	*state;			/* pointer to parent state */
+	/* 用于统计 */
 	struct uart_icount	icount;			/* statistics */
 
 	struct console		*cons;			/* struct console, if any */
@@ -412,8 +414,16 @@ static const bool earlycon_acpi_spcr_enable EARLYCON_USED_OR_UNUSED;
 static inline int setup_earlycon(char *buf) { return 0; }
 #endif
 
+/**
+ * @brief 是否使能console判断
+ * 
+ * @param[] port 
+ * @return true 
+ * @return false 
+ */
 static inline bool uart_console_enabled(struct uart_port *port)
 {
+	/* 在8250中由于con->index为-1，而这里port->line不可能为-1，因此这里返回值应该是false */
 	return uart_console(port) && (port->cons->flags & CON_ENABLED);
 }
 
@@ -512,6 +522,13 @@ static inline int uart_handle_sysrq_char(struct uart_port *port, unsigned int ch
 	return 0;
 }
 
+/**
+ * @brief 这里感觉是启动魔数按键的意思
+ * 
+ * @param[] port 
+ * @param[] ch 
+ * @return int 
+ */
 static inline int uart_prepare_sysrq_char(struct uart_port *port, unsigned int ch)
 {
 	if (!port->sysrq)

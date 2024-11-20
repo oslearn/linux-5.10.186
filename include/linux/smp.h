@@ -14,6 +14,7 @@
 #include <linux/init.h>
 #include <linux/smp_types.h>
 
+/* 定义一个函数指针类型 */
 typedef void (*smp_call_func_t)(void *info);
 typedef bool (*smp_cond_func_t)(int cpu, void *info);
 
@@ -27,6 +28,7 @@ struct __call_single_data {
 			struct llist_node llist;
 			unsigned int flags;
 #ifdef CONFIG_64BIT
+			/* src:源CPU dst：目的CPU */
 			u16 src, dst;
 #endif
 		};

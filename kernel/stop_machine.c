@@ -29,6 +29,7 @@
  */
 struct cpu_stop_done {
 	atomic_t		nr_todo;	/* nr left to execute */
+	/* fn的执行返回值 */
 	int			ret;		/* collected return value */
 	struct completion	completion;	/* fired if nr_todo reaches 0 */
 };
@@ -125,6 +126,7 @@ int stop_one_cpu(unsigned int cpu, cpu_stop_fn_t fn, void *arg)
 	struct cpu_stop_done done;
 	struct cpu_stop_work work = { .fn = fn, .arg = arg, .done = &done };
 
+	/* 初始化完成量，以及nr_todo=1 */
 	cpu_stop_init_done(&done, 1);
 	if (!cpu_stop_queue_work(cpu, &work))
 		return -ENOENT;
@@ -364,6 +366,21 @@ int stop_two_cpus(unsigned int cpu1, unsigned int cpu2, cpu_stop_fn_t fn, void *
  * true if cpu_stop_work was queued successfully and @fn will be called,
  * false otherwise.
  */
+/* 
+stop_one_cpu_nowait - 停止一个CPU但不等待完成
+ * @cpu: 要停止的CPU
+ * @fn: 要执行的函数
+ * @arg: 传递给@fn的参数
+ * @work_buf: 指向cpu_stop_work结构的指针
+ *
+ * 类似于stop_one_cpu()，但不等待完成。调用者负责确保@work_buf当前未被使用，并且在stopper开始执行@fn之前将保持不变。
+ *
+ * 上下文：
+ * 无需关心。
+ *
+ * 返回值：
+ * 如果cpu_stop_work被成功排队并且@fn将被调用，则返回true；否则返回false。
+ */
 bool stop_one_cpu_nowait(unsigned int cpu, cpu_stop_fn_t fn, void *arg,
 			struct cpu_stop_work *work_buf)
 {
@@ -465,6 +482,12 @@ static int cpu_stop_should_run(unsigned int cpu)
 	return run;
 }
 
+
+/**
+ * @brief migration线程执行入口函数
+ * 
+ * @param[] cpu 
+ */
 static void cpu_stopper_thread(unsigned int cpu)
 {
 	struct cpu_stopper *stopper = &per_cpu(cpu_stopper, cpu);
@@ -473,6 +496,7 @@ static void cpu_stopper_thread(unsigned int cpu)
 repeat:
 	work = NULL;
 	raw_spin_lock_irq(&stopper->lock);
+	/* 取一个work */
 	if (!list_empty(&stopper->works)) {
 		work = list_first_entry(&stopper->works,
 					struct cpu_stop_work, list);
@@ -488,6 +512,7 @@ repeat:
 
 		/* cpu stop callbacks must not sleep, make in_atomic() == T */
 		preempt_count_inc();
+		/* 执行函数 */
 		ret = fn(arg);
 		if (done) {
 			if (ret)

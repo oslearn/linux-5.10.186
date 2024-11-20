@@ -232,6 +232,13 @@ int fdt_check_prop_offset_(const void *fdt, int offset)
 	return offset;
 }
 
+/**
+ * 并返回下一个节点的偏移量，同时可以更新当前深度
+ * fdt：设备树指针
+ * offset：当前节点偏移
+ * depth：指向深度计数的指针，用于跟踪当前节点的嵌套深度
+ * return int：next节点偏移
+*/
 int fdt_next_node(const void *fdt, int offset, int *depth)
 {
 	int nextoffset = 0;

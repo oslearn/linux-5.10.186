@@ -104,6 +104,7 @@ config ARCH_MMAP_RND_BITS_MAX
 config RISCV_M_MODE
 	bool
 	default !MMU
+#linux 运行的模式，一般为s模式吧
 
 # set if we are running in S-mode and can use SBI calls
 config RISCV_SBI
@@ -288,6 +289,7 @@ config NR_CPUS
 	range 2 32
 	depends on SMP
 	default "8"
+#CPU个数
 
 config HOTPLUG_CPU
 	bool "Support for hot-pluggable CPUs"
@@ -444,6 +446,9 @@ config EFI
 	  clock, and platform reset). A UEFI stub is also provided to
 	  allow the kernel to be booted as an EFI application. This
 	  is only useful on systems that have UEFI firmware.
+#也即是否提供UEFI运行时支持
+#此选项提供对 UEFI 固件所提供的运行时服务的支持（例如非易失性变量、实时钟和平台重置）。
+#还提供了一个 UEFI stub，以允许内核作为 EFI 应用程序启动。这仅在具有 UEFI 固件的系统上有用。
 
 endmenu
 

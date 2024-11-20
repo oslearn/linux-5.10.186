@@ -96,6 +96,21 @@ static void __synchronize_hardirq(struct irq_desc *desc, bool sync_chip)
  *	called with interrupts disabled and the target CPU of the interrupt
  *	is the current CPU.
  */
+/* synchronize_hardirq - 在其他CPU上等待挂起的硬中断处理程序完成
+
+@irq: 要等待的中断号
+
+此函数在返回之前等待此中断的任何挂起的硬中断处理程序完成。
+如果在持有资源时使用此函数，中断处理程序可能会导致死锁。它不考虑相关的线程处理程序。
+
+不要在必须确保所有部分（hardirq和线程处理程序）都已完成的关机方案中使用此函数。
+
+返回：如果有线程处理程序处于活动状态，则返回false。
+
+可以小心地从IRQ上下文中调用此函数。
+
+它不检查是否在硬件级别上有未服务的中断正在进行中，
+因为这可能在禁用中断并且中断的目标CPU是当前CPU时导致死锁 */
 bool synchronize_hardirq(unsigned int irq)
 {
 	struct irq_desc *desc = irq_to_desc(irq);
@@ -124,6 +139,7 @@ EXPORT_SYMBOL(synchronize_hardirq);
  *	that the interrupt is not pending in any CPU and waiting for
  *	service.
  */
+/* 等待中断执行结束 */
 void synchronize_irq(unsigned int irq)
 {
 	struct irq_desc *desc = irq_to_desc(irq);
@@ -347,15 +363,26 @@ static bool irq_set_affinity_deactivated(struct irq_data *data,
 	    irqd_is_activated(data) || !irqd_affinity_on_activate(data))
 		return false;
 
+	/* 拷贝亲和性 */
 	cpumask_copy(desc->irq_common_data.affinity, mask);
 	irq_init_effective_affinity(data, mask);
+	/* 标识设置了中断亲和性 */
 	irqd_set(data, IRQD_AFFINITY_SET);
 	return true;
 }
 
+/**
+ * @brief 
+ * 
+ * @param[] data desc->irq_data
+ * @param[] mask cpu掩码
+ * @param[] force 
+ * @return int 
+ */
 int irq_set_affinity_locked(struct irq_data *data, const struct cpumask *mask,
 			    bool force)
 {
+	/* 获取对应的chip */
 	struct irq_chip *chip = irq_data_get_irq_chip(data);
 	struct irq_desc *desc = irq_data_to_desc(data);
 	int ret = 0;
@@ -386,8 +413,17 @@ int irq_set_affinity_locked(struct irq_data *data, const struct cpumask *mask,
 	return ret;
 }
 
+/**
+ * @brief 
+ * 
+ * @param[] irq virq
+ * @param[] mask cpu掩码
+ * @param[] force 
+ * @return int 
+ */
 int __irq_set_affinity(unsigned int irq, const struct cpumask *mask, bool force)
 {
+	/* 获取desc */
 	struct irq_desc *desc = irq_to_desc(irq);
 	unsigned long flags;
 	int ret;
@@ -396,6 +432,7 @@ int __irq_set_affinity(unsigned int irq, const struct cpumask *mask, bool force)
 		return -EINVAL;
 
 	raw_spin_lock_irqsave(&desc->lock, flags);
+	/*  */
 	ret = irq_set_affinity_locked(irq_desc_get_irq_data(desc), mask, force);
 	raw_spin_unlock_irqrestore(&desc->lock, flags);
 	return ret;
@@ -833,6 +870,7 @@ EXPORT_SYMBOL(irq_set_irq_wake);
  * particular irq has been exclusively allocated or is available
  * for driver use.
  */
+/* 内部函数，用于告知体系结构代码是否已独占分配特定 irq 或是否可供驱动程序使用。 */
 int can_request_irq(unsigned int irq, unsigned long irqflags)
 {
 	unsigned long flags;
@@ -1350,6 +1388,14 @@ static void irq_nmi_teardown(struct irq_desc *desc)
 		c->irq_nmi_teardown(d);
 }
 
+/**
+ * @brief 创建中断处理线程
+ * 
+ * @param[] new 
+ * @param[] irq 
+ * @param[] secondary 
+ * @return int 
+ */
 static int
 setup_irq_thread(struct irqaction *new, unsigned int irq, bool secondary)
 {
@@ -1366,6 +1412,7 @@ setup_irq_thread(struct irqaction *new, unsigned int irq, bool secondary)
 	if (IS_ERR(t))
 		return PTR_ERR(t);
 
+	/* 设置线程的调度策略 */
 	sched_set_fifo(t);
 
 	/*
@@ -1383,6 +1430,10 @@ setup_irq_thread(struct irqaction *new, unsigned int irq, bool secondary)
 	 * correct as we want the thread to move to the cpu(s)
 	 * on which the requesting code placed the interrupt.
 	 */
+	/* 告诉线程设置其亲和性。这对于共享中断处理程序非常重要，
+	因为我们不会为次要处理程序调用setup_affinity()，因为一切都已经设置好了。
+	即使对于标记为IRQF_NO_BALANCE的中断，这也是正确的，
+	因为我们希望线程移动到请求代码放置中断的CPU上。 */
 	set_bit(IRQTF_AFFINITY, &new->thread_flags);
 	return 0;
 }
@@ -1401,6 +1452,16 @@ setup_irq_thread(struct irqaction *new, unsigned int irq, bool secondary)
  * interrupt related functions. desc->request_mutex solely serializes
  * request/free_irq().
  */
+/* 用于注册irqaction的内部函数-通常用于分配作为体系结构的一部分的特殊中断。
+
+锁定规则:
+
+desc->request_mutex 提供对并发的free_irq()进行序列化保护。
+	chip_bus_lock 提供对慢速总线操作的序列化保护。
+		desc->lock 提供对硬中断进行序列化保护。
+
+chip_bus_lock和desc->lock对于所有其他管理和与中断相关的函数来说已经足够。
+desc->request_mutex仅对request/free_irq()进行序列化保护。 */
 static int
 __setup_irq(unsigned int irq, struct irq_desc *desc, struct irqaction *new)
 {
@@ -1416,6 +1477,7 @@ __setup_irq(unsigned int irq, struct irq_desc *desc, struct irqaction *new)
 	if (!try_module_get(desc->owner))
 		return -ENODEV;
 
+	/* 设置virq */
 	new->irq = irq;
 
 	/*
@@ -1429,6 +1491,7 @@ __setup_irq(unsigned int irq, struct irq_desc *desc, struct irqaction *new)
 	 * Check whether the interrupt nests into another interrupt
 	 * thread.
 	 */
+	/* 检查中断是否嵌套在另一个中断线程中 */
 	nested = irq_settings_is_nested_thread(desc);
 	if (nested) {
 		if (!new->thread_fn) {
@@ -1440,9 +1503,12 @@ __setup_irq(unsigned int irq, struct irq_desc *desc, struct irqaction *new)
 		 * the driver for non nested interrupt handling by the
 		 * dummy function which warns when called.
 		 */
+		/* 替换驱动程序提供的主要处理程序，以便通过调用时发出警告的虚拟函数进行非嵌套中断处理。 */
 		new->handler = irq_nested_primary_handler;
 	} else {
+		/* 判断中断是否能线程化 */
 		if (irq_settings_can_thread(desc)) {
+			/* 强制中断线程化设置 */
 			ret = irq_setup_forced_threading(new);
 			if (ret)
 				goto out_mput;
@@ -1454,7 +1520,9 @@ __setup_irq(unsigned int irq, struct irq_desc *desc, struct irqaction *new)
 	 * and the interrupt does not nest into another interrupt
 	 * thread.
 	 */
+	/* 当提供线程函数且中断未嵌套到另一个中断线程中时，创建处理程序线程。 */
 	if (new->thread_fn && !nested) {
+		/* 为该中断创建一个内核线程 */
 		ret = setup_irq_thread(new, irq, false);
 		if (ret)
 			goto out_mput;
@@ -1494,6 +1562,7 @@ __setup_irq(unsigned int irq, struct irq_desc *desc, struct irqaction *new)
 	chip_bus_lock(desc);
 
 	/* First installed action requests resources. */
+	/* 首个分配的action，需要请求分配资源 */
 	if (!desc->action) {
 		ret = irq_request_resources(desc);
 		if (ret) {
@@ -1512,6 +1581,7 @@ __setup_irq(unsigned int irq, struct irq_desc *desc, struct irqaction *new)
 	raw_spin_lock_irqsave(&desc->lock, flags);
 	old_ptr = &desc->action;
 	old = *old_ptr;
+	/* 如果desc->action非零，说明中断需要共享 */
 	if (old) {
 		/*
 		 * Can't share interrupts unless both agree to and are
@@ -1521,6 +1591,9 @@ __setup_irq(unsigned int irq, struct irq_desc *desc, struct irqaction *new)
 		 * agree on ONESHOT.
 		 * Interrupt lines used for NMIs cannot be shared.
 		 */
+		/* 除非两者都同意并且具有相同的类型（电平、边沿、极性），否则不能共享中断。
+		因此，两个标志字段必须都设置了IRQF_SHARED，并且设置触发器类型的位必须匹配。
+		此外，所有中断必须都同意使用ONESHOT模式。用于非屏蔽中断（NMI）的中断线不能共享。 */
 		unsigned int oldtype;
 
 		if (desc->istate & IRQS_NMI) {
@@ -1558,10 +1631,12 @@ __setup_irq(unsigned int irq, struct irq_desc *desc, struct irqaction *new)
 			 * so we can find the next zero bit for this
 			 * new action.
 			 */
+			/* 现成mask位图 */
 			thread_mask |= old->thread_mask;
 			old_ptr = &old->next;
 			old = *old_ptr;
 		} while (old);
+		/* 说明中断共享 */
 		shared = 1;
 	}
 
@@ -1571,6 +1646,7 @@ __setup_irq(unsigned int irq, struct irq_desc *desc, struct irqaction *new)
 	 * conditional in irq_wake_thread().
 	 */
 	if (new->flags & IRQF_ONESHOT) {
+		/* 也即不支持中断嵌套 */
 		/*
 		 * Unlikely to have 32 resp 64 irqs sharing one line,
 		 * but who knows.
@@ -1624,6 +1700,7 @@ __setup_irq(unsigned int irq, struct irq_desc *desc, struct irqaction *new)
 		goto out_unlock;
 	}
 
+	/* 中断非共享 */
 	if (!shared) {
 		/* Setup the type (level, edge polarity) if configured: */
 		if (new->flags & IRQF_TRIGGER_MASK) {
@@ -1645,6 +1722,10 @@ __setup_irq(unsigned int irq, struct irq_desc *desc, struct irqaction *new)
 		 * fails. Interrupts which are in managed shutdown mode
 		 * will simply ignore that activation request.
 		 */
+		/* 激活中断。该激活必须独立于IRQ_NOAUTOEN进行。request_irq()可能会失败，
+		调用者应该处理这种情况。使用IRQ_NOAUTOEN请求的中断的enable_irq()不应该失败。
+		激活将其保持在关机模式，如果需要，仅仅关联资源，如果不可能则失败。
+		处于受管关机模式的中断将简单地忽略该激活请求。 */
 		ret = irq_activate(desc);
 		if (ret)
 			goto out_unlock;
@@ -2038,6 +2119,29 @@ const void *free_nmi(unsigned int irq, void *dev_id)
  *	IRQF_TRIGGER_*		Specify active edge(s) or level
  *
  */
+/* request_threaded_irq - 分配一个中断线
+@irq：要分配的中断线
+@handler：中断发生时调用的函数。线程中断的主要处理程序。如果handler为NULL且thread_fn != NULL，则安装默认的主要处理程序。
+@thread_fn：从中断处理程序线程调用的函数。如果为NULL，则不创建中断线程。
+@irqflags：中断类型标志
+@devname：要声明设备的ASCII名称
+@dev_id：传递给处理程序函数的cookie
+
+此调用分配中断资源并启用中断线和中断处理。从调用此函数开始，可能会调用您的处理程序函数。
+由于您的处理程序函数必须清除板上引发的任何中断，因此您必须注意正确初始化硬件并以正确的顺序设置中断处理程序。
+
+如果要为设备设置线程化的中断处理程序，则需要提供@handler和@thread_fn。
+@handler仍然在硬中断上下文中调用，并且必须检查中断是否来自设备。如果是，
+则需要在设备上禁用中断并返回IRQ_WAKE_THREAD，这将唤醒处理程序线程并运行
+@thread_fn。这种分离的处理程序设计对于支持共享中断是必要的。
+
+dev_id必须在全局上是唯一的。通常，设备数据结构的地址用作cookie。由于处理程序接收到这个值，使用它是有意义的。
+如果您的中断是共享的，则必须传递一个非NULL的dev_id，因为释放中断时需要它。
+
+标志：
+IRQF_SHARED：中断是共享的
+IRQF_TRIGGER_*：指定活动边缘或电平
+IRQF_ONESHOT：使用屏蔽中断线运行thread_fn */
 int request_threaded_irq(unsigned int irq, irq_handler_t handler,
 			 irq_handler_t thread_fn, unsigned long irqflags,
 			 const char *devname, void *dev_id)
@@ -2062,6 +2166,9 @@ int request_threaded_irq(unsigned int irq, irq_handler_t handler,
 	 * Also IRQF_COND_SUSPEND only makes sense for shared interrupts and
 	 * it cannot be set along with IRQF_NO_SUSPEND.
 	 */
+/* 健全性检查：共享中断必须传递真实的dev-ID，否则我们在稍后尝试确定哪个中断是哪个时会遇到问题（破坏中断释放逻辑等）。
+同样，共享中断与禁用自动使能不兼容。共享中断可能在仍处于禁用状态时请求它，然后永远等待中断。
+同样，IRQF_COND_SUSPEND仅对共享中断有意义，并且不能与IRQF_NO_SUSPEND同时设置。 */
 	if (((irqflags & IRQF_SHARED) && !dev_id) ||
 	    ((irqflags & IRQF_SHARED) && (irqflags & IRQF_NO_AUTOEN)) ||
 	    (!(irqflags & IRQF_SHARED) && (irqflags & IRQF_COND_SUSPEND)) ||
@@ -2086,10 +2193,14 @@ int request_threaded_irq(unsigned int irq, irq_handler_t handler,
 	if (!action)
 		return -ENOMEM;
 
+	/* 中断处理函数 */
 	action->handler = handler;
+	/* 线程函数 */
 	action->thread_fn = thread_fn;
+	/* 注册的中断标识 */
 	action->flags = irqflags;
 	action->name = devname;
+	/* 设备ID */
 	action->dev_id = dev_id;
 
 	retval = irq_chip_pm_get(&desc->irq_data);

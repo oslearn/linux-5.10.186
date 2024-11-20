@@ -257,6 +257,7 @@ EXPORT_SYMBOL_GPL(platform_get_irq_optional);
  *
  * Return: non-zero IRQ number on success, negative error number on failure.
  */
+/* 获取设备的中断号 dev：设备num：*/
 int platform_get_irq(struct platform_device *dev, unsigned int num)
 {
 	int ret;
@@ -547,6 +548,13 @@ EXPORT_SYMBOL_GPL(platform_device_add_properties);
  * This is part 2 of platform_device_register(), though may be called
  * separately _iff_ pdev was allocated by platform_device_alloc().
  */
+
+/**
+ * @brief 添加一个平台设备
+ * 
+ * @param[] pdev 
+ * @return int 
+ */
 int platform_device_add(struct platform_device *pdev)
 {
 	u32 i;
@@ -608,6 +616,7 @@ int platform_device_add(struct platform_device *pdev)
 	pr_debug("Registering platform device '%s'. Parent at %s\n",
 		 dev_name(&pdev->dev), dev_name(pdev->dev.parent));
 
+	/* 添加设备 */
 	ret = device_add(&pdev->dev);
 	if (ret == 0)
 		return ret;

@@ -243,6 +243,18 @@ static const struct kernfs_ops sysfs_bin_kfops_mmap = {
 	.mmap		= sysfs_kf_bin_mmap,
 };
 
+/**
+ * @brief 在sysfs中创建文件
+ * 
+ * @param[] parent 父文件
+ * @param[] attr 属性
+ * @param[] is_bin 是否二进制
+ * @param[] mode 
+ * @param[] uid 
+ * @param[] gid 
+ * @param[] ns 命名空间
+ * @return int 
+ */
 int sysfs_add_file_mode_ns(struct kernfs_node *parent,
 			   const struct attribute *attr, bool is_bin,
 			   umode_t mode, kuid_t uid, kgid_t gid, const void *ns)
@@ -253,7 +265,9 @@ int sysfs_add_file_mode_ns(struct kernfs_node *parent,
 	loff_t size;
 
 	if (!is_bin) {
+		/* 在结构体中priv为void类型 */
 		struct kobject *kobj = parent->priv;
+		/* 获取sysfs操作函数 */
 		const struct sysfs_ops *sysfs_ops = kobj->ktype->sysfs_ops;
 
 		/* every kobject with an attribute needs a ktype assigned */
@@ -264,6 +278,7 @@ int sysfs_add_file_mode_ns(struct kernfs_node *parent,
 
 		if (sysfs_ops->show && sysfs_ops->store) {
 			if (mode & SYSFS_PREALLOC)
+			/* 预分配？ */
 				ops = &sysfs_prealloc_kfops_rw;
 			else
 				ops = &sysfs_file_kfops_rw;
@@ -282,6 +297,7 @@ int sysfs_add_file_mode_ns(struct kernfs_node *parent,
 
 		size = PAGE_SIZE;
 	} else {
+		/* 为bin文件 */
 		struct bin_attribute *battr = (void *)attr;
 
 		if (battr->mmap)
@@ -303,6 +319,7 @@ int sysfs_add_file_mode_ns(struct kernfs_node *parent,
 		key = attr->key ?: (struct lock_class_key *)&attr->skey;
 #endif
 
+	/* 创建文件 */
 	kn = __kernfs_create_file(parent, attr->name, mode & 0777, uid, gid,
 				  size, ops, (void *)attr, ns, key);
 	if (IS_ERR(kn)) {
@@ -315,9 +332,12 @@ int sysfs_add_file_mode_ns(struct kernfs_node *parent,
 
 /**
  * sysfs_create_file_ns - create an attribute file for an object with custom ns
+ * 这里创建的文件，本质上也就是kobj的sd成员指向的文件
  * @kobj: object we're creating for
  * @attr: attribute descriptor
+ * 属性
  * @ns: namespace the new file should belong to
+ * 新文件所属的命名空间
  */
 int sysfs_create_file_ns(struct kobject *kobj, const struct attribute *attr,
 			 const void *ns)
@@ -328,13 +348,22 @@ int sysfs_create_file_ns(struct kobject *kobj, const struct attribute *attr,
 	if (WARN_ON(!kobj || !kobj->sd || !attr))
 		return -EINVAL;
 
+	/* 获取该kobj的属性，通过的是ktype中的函数 */
 	kobject_get_ownership(kobj, &uid, &gid);
+	/* 添加文件 */
 	return sysfs_add_file_mode_ns(kobj->sd, attr, false, attr->mode,
 				      uid, gid, ns);
 
 }
 EXPORT_SYMBOL_GPL(sysfs_create_file_ns);
 
+/**
+ * @brief 
+ * 
+ * @param[] kobj 
+ * @param[] ptr 
+ * @return int 
+ */
 int sysfs_create_files(struct kobject *kobj, const struct attribute * const *ptr)
 {
 	int err = 0;
@@ -711,6 +740,7 @@ EXPORT_SYMBOL_GPL(sysfs_change_owner);
 
 /**
  *	sysfs_emit - scnprintf equivalent, aware of PAGE_SIZE buffer.
+ * 似乎用于在***——store函数中输出
  *	@buf:	start of PAGE_SIZE buffer.
  *	@fmt:	format
  *	@...:	optional arguments to @format

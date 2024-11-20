@@ -88,42 +88,78 @@
 # define n_tty_trace(f, args...)	no_printk(f, ##args)
 #endif
 
+/**
+ * @brief 下面的注释主要来源于chatGPT，根据实际情况理解
+ * 用于跟踪和管理 n_tty 线路规则的各种状态和数据。例如，
+ * read_head 和 commit_head 用于确定可供消费者读取的字符范围，
+ * char_map 记录了字符的特殊属性，raw 和 real_raw 标志指示是否处于 Raw 模式，
+ * 而 echo_buf 用于存储回显字符。
+ * 
+ */
 struct n_tty_data {
 	/* producer-published */
+	/* read_buf[]中下一次读取的索引 */
 	size_t read_head;
+	/* 已读取字符的索引，标识可供消费者使用的字符范围 */
 	size_t commit_head;
+	/* 在规范模式下，表示当前行的起始位置。 */
 	size_t canon_head;
+	/* 回显缓冲区中待回显字符的索引 */
 	size_t echo_head;
+	/* 回显缓冲区中已回显字符的索引，表示可供消费者读取的回显字符范围。 */
 	size_t echo_commit;
+	/* 回显缓冲区中标记（mark）字符的索引 */
 	size_t echo_mark;
+	/* 256 位位图，用于记录各个字符的特殊属性 */
 	DECLARE_BITMAP(char_map, 256);
 
 	/* private to n_tty_receive_overrun (single-threaded) */
+	/* 发生溢出错误的时间戳 */
 	unsigned long overrun_time;
+	/* 移除错误次数统计 */
 	int num_overrun;
 
 	/* non-atomic */
+	/* 表示是否没有足够的空间来接收更多的字符 */
 	bool no_room;
 
 	/* must hold exclusive termios_rwsem to reset these */
+	/* 
+	lnext: 表示是否处于 LNEXT 状态（在规范模式下，处理反斜杠字符的状态）。
+	erasing: 表示是否正在进行擦除字符的操作
+	raw: 表示是否处于 Raw 模式，即不对输入进行处理
+	real_raw: 表示是否处于真正的 Raw 模式，即不对输入进行任何处理
+	表示是否处于规范模式，即需要按行进行处理。
+	 */
 	unsigned char lnext:1, erasing:1, raw:1, real_raw:1, icanon:1;
+	/* 表示是否需要将字符推送到终端设备 */
 	unsigned char push:1;
 
 	/* shared by producer and consumer */
+	/* 储接收到的字符的缓冲区 */
 	char read_buf[N_TTY_BUF_SIZE];
+	/* 256 位位图，用于记录 read_buf 中每个位置是否有待处理的字符 */
 	DECLARE_BITMAP(read_flags, N_TTY_BUF_SIZE);
+	/* 存储回显字符的缓冲区。 */
 	unsigned char echo_buf[N_TTY_BUF_SIZE];
 
 	/* consumer-published */
+	/* 数组 read_buf 中已读取字符的索引。 */
 	size_t read_tail;
+	/* 当前行的起始位置。 */
 	size_t line_start;
 
 	/* protected by output lock */
+	/* 当前列数 */
 	unsigned int column;
+	/* 在规范模式下，当前行的列数 */
 	unsigned int canon_column;
+	/* 待处理字符位置 回显缓冲区中待处理字符的索引 */
 	size_t echo_tail;
 
+	/* 用于保护原子读取操作的互斥锁。 */
 	struct mutex atomic_read_lock;
+	/* 用于保护输出操作的互斥锁。 */
 	struct mutex output_lock;
 };
 
@@ -626,11 +662,14 @@ static size_t __process_echoes(struct tty_struct *tty)
 	size_t tail;
 	unsigned char c;
 
+	/* 记录回写缓存的可用空间大小 */
 	old_space = space = tty_write_room(tty);
 
+	/* 回写缓存中待处理字符的位置 */
 	tail = ldata->echo_tail;
 	while (MASK(ldata->echo_commit) != MASK(tail)) {
 		c = echo_buf(ldata, tail);
+		/* 如果当前字符为特殊操作码 */
 		if (c == ECHO_OP_START) {
 			unsigned char op;
 			int no_space_left = 0;
@@ -647,6 +686,7 @@ static size_t __process_echoes(struct tty_struct *tty)
 			 * operation, get the next byte, which is either the
 			 * op code or a control character value.
 			 */
+			/* 获取真实的操作符 */
 			op = echo_buf(ldata, tail + 1);
 
 			switch (op) {
@@ -731,12 +771,26 @@ static size_t __process_echoes(struct tty_struct *tty)
 			if (no_space_left)
 				break;
 		} else {
+/* 
+OPOST 是 POSIX 终端标志之一，用于控制输出处理选项。该标志定义了终端设备驱动程序在发送数据之前对输出进行怎样的处理。
+当 OPOST 标志被设置时，终端设备驱动程序会对输出字符进行各种处理操作，包括：
+- 输出回车换行符（CR-LF）：将输出的换行符（LF）转换为回车换行符（CR-LF），以符合终端设备的要求。
+- 输出回退（Backspace）和空格替换：在输出回退字符时，终端设备驱动程序会先发送退格符（Backspace）将光标移回前一个位置，
+	并在显示上擦除相应字符。此外，如果输出空格字符，则终端设备驱动程序可能会在实际的显示上显示空白。
+- 输出控制字符替换：对于某些特殊的控制字符（例如换页字符、挂起字符等），终端设备驱动程序可能会替换它们为具有可视表示的字符串，以便更好地显示或处理。
+- 输出延迟处理：终端设备驱动程序可能会引入适当的延迟来确保输出字符按照正确的速率发送到终端设备。
+需要注意的是，OPOST 标志仅影响输出字符的处理，不影响输入字符的处理。终端设备驱动程序根据终端的配置和特性来决定是否启用 OPOST 标志。
+
+通过设置或清除 OPOST 标志，可以控制终端设备驱动程序在发送输出之前是否进行上述处理操作。对于某些特殊情况，可能会需要禁用 OPOST 标志以获得更原始的输出行为。
+*/
+			/* OPOST也即一些特殊的操作，这里判断当前是否使能该标志 */
 			if (O_OPOST(tty)) {
 				int retval = do_output_char(c, tty, space);
 				if (retval < 0)
 					break;
 				space -= retval;
 			} else {
+			/* 直接将字符写入终端 */
 				if (!space)
 					break;
 				tty_put_char(tty, c);
@@ -1173,6 +1227,7 @@ static void n_tty_receive_break(struct tty_struct *tty)
 		return;
 	}
 	if (I_PARMRK(tty)) {
+		/* 也即如果发生了break错误，则将该字符写入 */
 		put_tty_queue('\377', ldata);
 		put_tty_queue('\0', ldata);
 	}
@@ -1472,10 +1527,12 @@ n_tty_receive_char_flagged(struct tty_struct *tty, unsigned char c, char flag)
 {
 	switch (flag) {
 	case TTY_BREAK:
+	/* 判断是否接收到break字符 */
 		n_tty_receive_break(tty);
 		break;
 	case TTY_PARITY:
 	case TTY_FRAME:
+	/* 收到奇偶校验错误时进行处理 */
 		n_tty_receive_parity_error(tty, c);
 		break;
 	case TTY_OVERRUN:
@@ -1614,15 +1671,26 @@ n_tty_receive_buf_fast(struct tty_struct *tty, const unsigned char *cp,
 	}
 }
 
+/**
+ * @brief 
+ * 
+ * @param[] tty 
+ * @param[] cp 
+ * @param[] fp 
+ * @param[] count 
+ */
 static void __receive_buf(struct tty_struct *tty, const unsigned char *cp,
 			  char *fp, int count)
 {
 	struct n_tty_data *ldata = tty->disc_data;
+	/* 根据终端设备情况、判断是否需要进行预处理 */
 	bool preops = I_ISTRIP(tty) || (I_IUCLC(tty) && L_IEXTEN(tty));
 
 	if (ldata->real_raw)
+	/* 没有走该分支 */
 		n_tty_receive_buf_real_raw(tty, cp, fp, count);
 	else if (ldata->raw || (L_EXTPROC(tty) && !preops))
+	/* 下面的函数会进行符号判断 */
 		n_tty_receive_buf_raw(tty, cp, fp, count);
 	else if (tty->closing && !L_EXTPROC(tty))
 		n_tty_receive_buf_closing(tty, cp, fp, count);
@@ -1669,27 +1737,45 @@ static void __receive_buf(struct tty_struct *tty, const unsigned char *cp,
  *	been received. This function must be called from soft contexts
  *	not from interrupt context. The driver is responsible for making
  *	calls one at a time and in order (or using flush_to_ldisc)
+ * 当接收到字符块时由终端驱动程序调用。此函数必须从软上下文调用，而不是从中断上下文调用。驱动程序负责按顺序调用（或使用flush_to_ldisk）
  *
  *	Returns the # of input chars from @cp which were processed.
+ * 返回@cp中已处理的输入字符数。
  *
  *	In canonical mode, the maximum line length is 4096 chars (including
  *	the line termination char); lines longer than 4096 chars are
  *	truncated. After 4095 chars, input data is still processed but
  *	not stored. Overflow processing ensures the tty can always
  *	receive more input until at least one line can be read.
+ * 在规范模式下，最大行长度为4096个字符（包括行终止字符）；长度超过4096个字符的行将被截断。
+ * 在4095个字符之后，输入数据仍然被处理但不被存储。溢出处理确保tty始终可以接收更多的输入，
+ * 直到可以读取至少一行。
  *
  *	In non-canonical mode, the read buffer will only accept 4095 chars;
  *	this provides the necessary space for a newline char if the input
  *	mode is switched to canonical.
+ * 在非规范模式下，读取缓冲区将只接受4095个字符；如果输入模式切换到规范模式，这为换行符提供了必要的空间。
  *
  *	Note it is possible for the read buffer to _contain_ 4096 chars
  *	in non-canonical mode: the read buffer could already contain the
  *	maximum canon line of 4096 chars when the mode is switched to
  *	non-canonical.
+ * 注意，在非规范模式下，读取缓冲区可能包含_contain_4096个字符：当模式切换到非规范模式时，读取缓冲区时可能已经包含4096个字符的最大规范行。
  *
  *	n_tty_receive_buf()/producer path:
  *		claims non-exclusive termios_rwsem
  *		publishes commit_head or canon_head
+ */
+
+/**
+ * @brief 
+ * 
+ * @param[] tty 
+ * @param[] cp 字符起始地址
+ * @param[] fp 符号地址
+ * @param[] count 字节数
+ * @param[] flow 流
+ * @return int 
  */
 static int
 n_tty_receive_buf_common(struct tty_struct *tty, const unsigned char *cp,
@@ -1698,6 +1784,7 @@ n_tty_receive_buf_common(struct tty_struct *tty, const unsigned char *cp,
 	struct n_tty_data *ldata = tty->disc_data;
 	int room, n, rcvd = 0, overflow;
 
+	/* 获取信号量？？？？是的 */
 	down_read(&tty->termios_rwsem);
 
 	do {
@@ -1713,9 +1800,11 @@ n_tty_receive_buf_common(struct tty_struct *tty, const unsigned char *cp,
 		 * paired with store in *_copy_from_read_buf() -- guarantees
 		 * the consumer has loaded the data in read_buf up to the new
 		 * read_tail (so this producer will not overwrite unread data)
+		 * 与*_copy_from_read_buf（）中的存储配对--确保消费者已将read_buf中的数据加载到新的read_tail（因此此生产者不会覆盖未读数据）
 		 */
 		size_t tail = smp_load_acquire(&ldata->read_tail);
 
+		/* 感觉像是计算tty_buf的剩余空间 */
 		room = N_TTY_BUF_SIZE - (ldata->read_head - tail);
 		if (I_PARMRK(tty))
 			room = (room + 2) / 3;
@@ -1767,6 +1856,15 @@ static void n_tty_receive_buf(struct tty_struct *tty, const unsigned char *cp,
 	n_tty_receive_buf_common(tty, cp, fp, count, 0);
 }
 
+/**
+ * @brief 
+ * 
+ * @param[] tty 
+ * @param[] cp 
+ * @param[] fp 
+ * @param[] count 
+ * @return int 
+ */
 static int n_tty_receive_buf2(struct tty_struct *tty, const unsigned char *cp,
 			      char *fp, int count)
 {
@@ -1783,6 +1881,8 @@ static int n_tty_receive_buf2(struct tty_struct *tty, const unsigned char *cp,
  *	and is protected from re-entry by the tty layer. The user is
  *	guaranteed that this function will not be re-entered or in progress
  *	when the ldisc is closed.
+ * 当用户更改termios标志时由tty层调用，以便行规程可以提前计划。该功能无法休眠，
+ * 并且受到tty层的保护，不会重新进入。保证用户在ldisc关闭时不会重新输入或进行此功能。
  *
  *	Locking: Caller holds tty->termios_rwsem
  */
@@ -1907,6 +2007,7 @@ static int n_tty_open(struct tty_struct *tty)
 	struct n_tty_data *ldata;
 
 	/* Currently a malloc failure here can panic */
+	/* 分配n_tty_data结构体空间 */
 	ldata = vzalloc(sizeof(*ldata));
 	if (!ldata)
 		return -ENOMEM;

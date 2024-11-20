@@ -225,6 +225,14 @@ out_no_task:
 	return result;
 }
 
+/**
+ * @brief 
+ * 
+ * @param[] file 
+ * @param[] ctx 
+ * @param[] instantiate 
+ * @return int 
+ */
 static int proc_readfd_common(struct file *file, struct dir_context *ctx,
 			      instantiate_t instantiate)
 {
@@ -258,6 +266,7 @@ static int proc_readfd_common(struct file *file, struct dir_context *ctx,
 		data.fd = fd;
 
 		len = snprintf(name, sizeof(name), "%u", fd);
+		/*  */
 		if (!proc_fill_cache(file, ctx,
 				     name, len, instantiate, p,
 				     &data))

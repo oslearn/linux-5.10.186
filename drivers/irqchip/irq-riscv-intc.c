@@ -28,6 +28,7 @@ static asmlinkage void riscv_intc_irq(struct pt_regs *regs)
 
 	switch (cause) {
 #ifdef CONFIG_SMP
+	/* 处理软中断 */
 	case RV_IRQ_SOFT:
 		/*
 		 * We only use software interrupts to pass IPIs, so if a
@@ -109,6 +110,9 @@ static int __init riscv_intc_init(struct device_node *node,
 	 * for each INTC DT node. We only need to do INTC initialization
 	 * for the INTC DT node belonging to boot CPU (or boot HART).
 	 */
+	/* 设备树（DT）将在每个 CPU（或 HART）的 DT 节点下具有一个 INTC DT 节点，
+	因此 riscv_intc_init() 函数将对每个 INTC DT 节点调用一次。我们只需要对引导
+	 CPU（或引导 HART）所属的 INTC DT 节点进行 INTC 初始化。 */
 	if (riscv_hartid_to_cpuid(hartid) != smp_processor_id())
 		return 0;
 
@@ -119,6 +123,7 @@ static int __init riscv_intc_init(struct device_node *node,
 		return -ENXIO;
 	}
 
+	/* 注册顶级中断处理函数 */
 	rc = set_handle_irq(&riscv_intc_irq);
 	if (rc) {
 		pr_err("failed to set irq handler\n");

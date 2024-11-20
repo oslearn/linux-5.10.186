@@ -22,6 +22,8 @@ ENTRY(_start)
 	 * Do not modify it without modifying the structure and all bootloaders
 	 * that expects this header format!!
 	 */
+	/* Linux 引导加载程序所期望的镜像头。镜像头数据结构在 asm/image.h 中有描述。
+	不要在不修改该结构和所有期望此头格式的引导加载程序的情况下修改它！ */
 #ifdef CONFIG_EFI
 	/*
 	 * This instruction decodes to "MZ" ASCII required by UEFI.
@@ -71,12 +73,16 @@ relocate:
 	/* Relocate return address */
 	li a1, PAGE_OFFSET
 	la a2, _start
+	/* a1 = 偏移地址 */
 	sub a1, a1, a2
+	/* 计算重定位后的返回地址 */
 	add ra, ra, a1
 
 	/* Point stvec to virtual address of intruction after satp write */
+	/* 将 stvec 指向写入 satp 之后的指令的虚拟地址。 */
 	la a2, 1f
 	add a2, a2, a1
+	/* 对异常处理函数的地址进行重定位 */
 	csrw CSR_TVEC, a2
 
 	/* Compute satp for kernel page tables, but don't load it yet */
@@ -98,6 +104,7 @@ relocate:
 .align 2
 1:
 	/* Set trap vector to spin forever to help debug */
+	/* 将陷阱向量设置为无限循环以帮助调试。 */
 	la a0, .Lsecondary_park
 	csrw CSR_TVEC, a0
 
@@ -118,6 +125,7 @@ relocate:
 
 	ret
 #endif /* CONFIG_MMU */
+
 #ifdef CONFIG_SMP
 	.global secondary_start_sbi
 secondary_start_sbi:
@@ -163,8 +171,10 @@ secondary_start_common:
 #endif /* CONFIG_SMP */
 
 .align 2
+/* 设置异常向量表？ */
 setup_trap_vector:
 	/* Set trap vector to exception handler */
+	/* 设置异常向量表 */
 	la a0, handle_exception
 	csrw CSR_TVEC, a0
 
@@ -172,12 +182,14 @@ setup_trap_vector:
 	 * Set sup0 scratch register to 0, indicating to exception vector that
 	 * we are presently executing in kernel.
 	 */
+	/* 将 sup0 临时寄存器设置为 0，指示异常向量当前正在内核中执行。 */
 	csrw CSR_SCRATCH, zero
 	ret
 
 .align 2
 .Lsecondary_park:
 	/* We lack SMP support or have too many harts, so park this hart */
+	/* 我们缺乏 SMP 支持或有太多 harts，因此将这个 hart 停泊。 */
 	wfi
 	j .Lsecondary_park
 
@@ -186,6 +198,7 @@ END(_start)
 	__INIT
 ENTRY(_start_kernel)
 	/* Mask all interrupts */
+	/* 关中断 */
 	csrw CSR_IE, zero
 	csrw CSR_IP, zero
 
@@ -201,6 +214,8 @@ ENTRY(_start_kernel)
 	 * not implement PMPs, so we set up a quick trap handler to just skip
 	 * touching the PMPs on any trap.
 	 */
+	/* 设置一个 PMP 以允许访问所有内存。某些机器可能不支持 PMP，
+	因此我们设置了一个快速陷阱处理程序，以便在任何陷阱发生时跳过对 PMP 的操作。 */
 	la a0, pmp_done
 	csrw CSR_TVEC, a0
 
@@ -221,6 +236,7 @@ pmp_done:
 	/* Load the global pointer */
 .option push
 .option norelax
+	/* 加载全局指针到gp寄存器 */
 	la gp, __global_pointer$
 .option pop
 
@@ -233,6 +249,7 @@ pmp_done:
 
 #ifdef CONFIG_SMP
 	li t0, CONFIG_NR_CPUS
+	/* 如果a0 < t0，则跳转 */
 	blt a0, t0, .Lgood_cores
 	tail .Lsecondary_park
 .Lgood_cores:
@@ -241,12 +258,15 @@ pmp_done:
 	/* Pick one hart to run the main boot sequence */
 	la a3, hart_lottery
 	li a2, 1
+	/* 读取该变量并增加该变量的值 */
 	amoadd.w a3, a2, (a3)
+	/* 第一个运行到这的核负责启动其他核，因为该变量是原子的变量 */
 	bnez a3, .Lsecondary_start
 
 	/* Clear BSS for flat non-ELF images */
 	la a3, __bss_start
 	la a4, __bss_stop
+	/* 清零bss段 */
 	ble a4, a3, clear_bss_done
 clear_bss:
 	REG_S zero, (a3)
@@ -255,6 +275,8 @@ clear_bss:
 clear_bss_done:
 
 	/* Save hart ID and DTB physical address */
+	/* s0 = a0 = hartid */
+	/* s1 = a1 = dtb 物理地址 */
 	mv s0, a0
 	mv s1, a1
 	la a2, boot_cpu_hartid
@@ -270,6 +292,7 @@ clear_bss_done:
 	call relocate
 #endif /* CONFIG_MMU */
 
+	/* 初始化异常向量表 */
 	call setup_trap_vector
 	/* Restore C environment */
 	la tp, init_task
@@ -283,9 +306,11 @@ clear_bss_done:
 	call soc_early_init
 	tail start_kernel
 
+/* 辅助核启动流程 */
 .Lsecondary_start:
 #ifdef CONFIG_SMP
 	/* Set trap vector to spin forever to help debug */
+	/* 将陷阱向量设置为无限循环以帮助调试 */
 	la a3, .Lsecondary_park
 	csrw CSR_TVEC, a3
 

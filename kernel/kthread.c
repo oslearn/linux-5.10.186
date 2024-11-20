@@ -552,6 +552,9 @@ bool kthread_is_per_cpu(struct task_struct *p)
  * waits for it to return. If the thread is marked percpu then its
  * bound to the cpu again.
  */
+/* 
+启动线程
+ */
 void kthread_unpark(struct task_struct *k)
 {
 	struct kthread *kthread = to_kthread(k);

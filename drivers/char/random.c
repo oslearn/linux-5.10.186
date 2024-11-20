@@ -761,28 +761,47 @@ static void __cold _credit_init_bits(size_t bits)
  * that might otherwise be identical and have very little entropy
  * available to them (particularly common in the embedded world).
  *
+ * add_device_randomness（）向输入池中添加数据，这些数据在两个设备之间（
+ * 或者可能在每次引导时）可能不同。这可能是诸如MAC地址或序列号之类的东西，或RTC的读取结果。
+ * 这不会向池中添加任何实际的熵，但它会为可能完全相同且可用于它们的熵非常少的设备
+ * （在嵌入式世界中特别常见）初始化池的不同值。
+ *
  * add_hwgenerator_randomness() is for true hardware RNGs, and will credit
  * entropy as specified by the caller. If the entropy pool is full it will
  * block until more entropy is needed.
  *
+ * add_hwgenerator_randomness（）用于真正的硬件RNG，并根据调用者指定的熵值进行熵增。
+ * 如果熵池已满，则它将阻塞，直到需要更多熵。
+ * 
  * add_bootloader_randomness() is called by bootloader drivers, such as EFI
  * and device tree, and credits its input depending on whether or not the
  * configuration option CONFIG_RANDOM_TRUST_BOOTLOADER is set.
  *
+ * add_bootloader_randomness（）由引导加载程序驱动程序（如EFI和设备树）调用，
+ * 并根据配置选项CONFIG_RANDOM_TRUST_BOOTLOADER授予其输入的熵。
+ * 
  * add_interrupt_randomness() uses the interrupt timing as random
  * inputs to the entropy pool. Using the cycle counters and the irq source
  * as inputs, it feeds the input pool roughly once a second or after 64
  * interrupts, crediting 1 bit of entropy for whichever comes first.
  *
+ * add_interrupt_randomness（）使用中断定时作为输入随机输入熵池。使用循环计数器和irq源作为输入，
+ * 它大约每秒或64次中断后将输入池馈送一次，先到者获得1比特的熵。
+ * 
  * add_input_randomness() uses the input layer interrupt timing, as well
  * as the event type information from the hardware.
  *
+ * add_input_randomness（）使用输入层中断定时以及来自硬件的事件类型信息。
+ * 
  * add_disk_randomness() uses what amounts to the seek time of block
  * layer request events, on a per-disk_devt basis, as input to the
  * entropy pool. Note that high-speed solid state drives with very low
  * seek times do not make for good sources of entropy, as their seek
  * times are usually fairly consistent.
  *
+ * add_disk_randomness（）使用块层请求事件的搜索时间（基于每个磁盘设备的）作为输入熵池。
+ * 请注意，具有非常低搜索时间的高速固态驱动器不适合作为熵的良好来源，因为它们的搜索时间通常是相当一致的。
+ * 
  * The last two routines try to estimate how many bits of entropy
  * to credit. They do this by keeping track of the first and second
  * order deltas of the event timings.

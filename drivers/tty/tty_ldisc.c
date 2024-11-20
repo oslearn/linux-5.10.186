@@ -279,6 +279,7 @@ EXPORT_SYMBOL_GPL(tty_ldisc_ref_wait);
  *	Dereference the line discipline for the terminal and take a
  *	reference to it. If the line discipline is in flux then
  *	return NULL. Can be called from IRQ and timer functions.
+ * 取消对终端的行规程的引用？？？？，并对其进行引用。如果行规程正在变化，则返回NULL。可以从IRQ和定时器函数调用。
  */
 
 struct tty_ldisc *tty_ldisc_ref(struct tty_struct *tty)
@@ -288,6 +289,7 @@ struct tty_ldisc *tty_ldisc_ref(struct tty_struct *tty)
 	if (ldsem_down_read_trylock(&tty->ldisc_sem)) {
 		ld = tty->ldisc;
 		if (!ld)
+		/*  */
 			ldsem_up_read(&tty->ldisc_sem);
 	}
 	return ld;

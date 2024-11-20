@@ -61,6 +61,7 @@ config GENERIC_IRQ_CHIP
        select IRQ_DOMAIN
 
 # Generic irq_domain hw <--> linux irq number translation
+#也即是否使能了domain进行hw到virq的转换
 config IRQ_DOMAIN
 	bool
 
@@ -71,6 +72,7 @@ config IRQ_SIM
 	select IRQ_DOMAIN
 
 # Support for hierarchical irq domains
+#是否支持级联控制器
 config IRQ_DOMAIN_HIERARCHY
 	bool
 	select IRQ_DOMAIN
@@ -145,3 +147,4 @@ config GENERIC_IRQ_MULTI_HANDLER
 	bool
 	help
 	  Allow to specify the low level IRQ handler at run time.
+	  #允许在运行时指定低级中断请求（IRQ）处理程序。

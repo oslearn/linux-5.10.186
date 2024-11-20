@@ -1644,15 +1644,28 @@ static inline int device_is_not_partition(struct device *dev)
 }
 #endif
 
+/**
+ * @brief 
+ * 主要作用是在平台设备和驱动程序之间进行事件和状态通知。当某些重要的事件或状态发生变化时，可以使用该函数来向相关的设备和驱动程序发送通知。
+ * 具体而言，device_platform_notify 函数可用于以下方面：
+ * - 设备初始化和激活：在设备初始化过程中，可以使用该函数通知驱动程序设备已准备就绪，并请求进行设备的激活。
+ * - 设备状态更改：如果设备的状态发生变化（例如启用、禁用、重启等），可以使用该函数通知驱动程序相应的状态更改。
+ * - 错误和异常处理：当设备遇到错误或异常情况时，可以使用该函数向相关的驱动程序发送错误通知，以便进行适当的错误处理和恢复操作。
+ * @param[] dev 对应的设备
+ * @param[] action kobj动作
+ * @return int 
+ */
 static int
 device_platform_notify(struct device *dev, enum kobject_action action)
 {
 	int ret;
 
+	/* acpi相同通知 */
 	ret = acpi_platform_notify(dev, action);
 	if (ret)
 		return ret;
 
+	/* LQ：待进一步深入 */
 	ret = software_node_notify(dev, action);
 	if (ret)
 		return ret;
@@ -1704,6 +1717,15 @@ static ssize_t dev_attr_show(struct kobject *kobj, struct attribute *attr,
 	return ret;
 }
 
+/**
+ * @brief 设备kobj对应ktype中的属性操作store函数，
+ * 
+ * @param[] kobj 
+ * @param[] attr 
+ * @param[] buf 
+ * @param[] count 
+ * @return ssize_t 
+ */
 static ssize_t dev_attr_store(struct kobject *kobj, struct attribute *attr,
 			      const char *buf, size_t count)
 {
@@ -1711,11 +1733,13 @@ static ssize_t dev_attr_store(struct kobject *kobj, struct attribute *attr,
 	struct device *dev = kobj_to_dev(kobj);
 	ssize_t ret = -EIO;
 
+	/* 这里调用对应属性的store函数 */
 	if (dev_attr->store)
 		ret = dev_attr->store(dev, dev_attr, buf, count);
 	return ret;
 }
 
+/* 设备ktype中的属性操作函数 */
 static const struct sysfs_ops dev_sysfs_ops = {
 	.show	= dev_attr_show,
 	.store	= dev_attr_store,
@@ -1857,6 +1881,7 @@ static void device_get_ownership(struct kobject *kobj, kuid_t *uid, kgid_t *gid)
 		dev->class->get_ownership(dev, uid, gid);
 }
 
+/* 创建设备时指定设备kobj的ktype */
 static struct kobj_type device_ktype = {
 	.release	= device_release,
 	.sysfs_ops	= &dev_sysfs_ops,
@@ -2196,6 +2221,14 @@ void devm_device_remove_groups(struct device *dev,
 }
 EXPORT_SYMBOL_GPL(devm_device_remove_groups);
 
+
+/**
+ * @brief 为设备添加属性？？？包括类结构体中的设备属性组、type类型下的属性组、
+ * 注意：这里没有创建bus的属性组
+ * 
+ * @param[] dev 
+ * @return int 
+ */
 static int device_add_attrs(struct device *dev)
 {
 	struct class *class = dev->class;
@@ -2209,11 +2242,13 @@ static int device_add_attrs(struct device *dev)
 	}
 
 	if (type) {
+		/* 类型属性 */
 		error = device_add_groups(dev, type->groups);
 		if (error)
 			goto err_remove_class_groups;
 	}
 
+	/* 设备的属性组 */
 	error = device_add_groups(dev, dev->groups);
 	if (error)
 		goto err_remove_type_groups;
@@ -2438,6 +2473,7 @@ static void klist_children_put(struct klist_node *n)
  */
 void device_initialize(struct device *dev)
 {
+	/* 设备的kobj的kset为设备的kset */
 	dev->kobj.kset = devices_kset;
 	kobject_init(&dev->kobj, &device_ktype);
 	INIT_LIST_HEAD(&dev->dma_pools);
@@ -2462,11 +2498,18 @@ void device_initialize(struct device *dev)
 }
 EXPORT_SYMBOL_GPL(device_initialize);
 
+/**
+ * @brief 返回虚拟设备kobj，如果没有的话，则先创建一个虚拟设备的kobj
+ * 
+ * @param[] dev 
+ * @return struct kobject* 
+ */
 struct kobject *virtual_device_parent(struct device *dev)
 {
 	static struct kobject *virtual_dir = NULL;
 
 	if (!virtual_dir)
+	/* 也即virtuall是在devices目录下 */
 		virtual_dir = kobject_create_and_add("virtual",
 						     &devices_kset->kobj);
 
@@ -2499,21 +2542,31 @@ static struct kobj_type class_dir_ktype = {
 	.child_ns_type	= class_dir_child_ns_type
 };
 
+/**
+ * @brief 创建指定类文件，
+ * 
+ * @param[] class 要创建的类
+ * @param[] parent_kobj 
+ * @return struct kobject* 
+ */
 static struct kobject *
 class_dir_create_and_add(struct class *class, struct kobject *parent_kobj)
 {
 	struct class_dir *dir;
 	int retval;
 
+	/* 分配类空间 */
 	dir = kzalloc(sizeof(*dir), GFP_KERNEL);
 	if (!dir)
 		return ERR_PTR(-ENOMEM);
 
 	dir->class = class;
+	/* 初始化类的kobj */
 	kobject_init(&dir->kobj, &class_dir_ktype);
 
 	dir->kobj.kset = &class->p->glue_dirs;
 
+	/* 添加kobj */
 	retval = kobject_add(&dir->kobj, parent_kobj, "%s", class->name);
 	if (retval < 0) {
 		kobject_put(&dir->kobj);
@@ -2524,6 +2577,13 @@ class_dir_create_and_add(struct class *class, struct kobject *parent_kobj)
 
 static DEFINE_MUTEX(gdp_mutex);
 
+/**
+ * @brief  没搞明白，感觉反正就是获取父设备
+ * 
+ * @param[] dev 
+ * @param[] parent 
+ * @return struct kobject* 
+ */
 static struct kobject *get_device_parent(struct device *dev,
 					 struct device *parent)
 {
@@ -2546,8 +2606,10 @@ static struct kobject *get_device_parent(struct device *dev,
 		 * Class-devices with a non class-device as parent, live
 		 * in a "glue" directory to prevent namespace collisions.
 		 */
+		/* 如果父设备为NULL，则为虚拟设备 */
 		if (parent == NULL)
 			parent_kobj = virtual_device_parent(dev);
+		/* 父设备不为空，且父设备的类不为空，且类的命名空间查找回调函数为空 */
 		else if (parent->class && !dev->class->ns_type)
 			return &parent->kobj;
 		else
@@ -2557,7 +2619,9 @@ static struct kobject *get_device_parent(struct device *dev,
 
 		/* find our class-directory at the parent and reference it */
 		spin_lock(&dev->class->p->glue_dirs.list_lock);
+		/* LQ：？？？？？？ */
 		list_for_each_entry(k, &dev->class->p->glue_dirs.list, entry)
+		/* 查找当前设备所在类下的kset */
 			if (k->parent == parent_kobj) {
 				kobj = kobject_get(k);
 				break;
@@ -2667,11 +2731,18 @@ static void cleanup_glue_dir(struct device *dev, struct kobject *glue_dir)
 	mutex_unlock(&gdp_mutex);
 }
 
+/**
+ * @brief 感觉像是将当前设备结点在device、subsystem、of_node下建立符号链接
+ * 
+ * @param[] dev 
+ * @return int 
+ */
 static int device_add_class_symlinks(struct device *dev)
 {
 	struct device_node *of_node = dev_of_node(dev);
 	int error;
 
+	/* 这里完全不懂啊 */
 	if (of_node) {
 		error = sysfs_create_link(&dev->kobj, of_node_kobj(of_node), "of_node");
 		if (error)
@@ -2777,6 +2848,12 @@ static struct kobject *device_to_dev_kobj(struct device *dev)
 	return kobj;
 }
 
+/**
+ * @brief 
+ * 
+ * @param[] dev 
+ * @return int 
+ */
 static int device_create_sys_dev_entry(struct device *dev)
 {
 	struct kobject *kobj = device_to_dev_kobj(dev);
@@ -2802,8 +2879,10 @@ static void device_remove_sys_dev_entry(struct device *dev)
 	}
 }
 
+/* 设备添加的过程中执行对设备私有数据的初始化 */
 static int device_private_init(struct device *dev)
 {
+	/*  */
 	dev->p = kzalloc(sizeof(*dev->p), GFP_KERNEL);
 	if (!dev->p)
 		return -ENOMEM;
@@ -2849,11 +2928,13 @@ int device_add(struct device *dev)
 	int error = -EINVAL;
 	struct kobject *glue_dir = NULL;
 
+	/* 增加对当前设备的引用计数 */
 	dev = get_device(dev);
 	if (!dev)
 		goto done;
 
 	if (!dev->p) {
+		/* 设备私有数据初始化 */
 		error = device_private_init(dev);
 		if (error)
 			goto done;
@@ -2870,6 +2951,7 @@ int device_add(struct device *dev)
 	}
 
 	/* subsystems can specify simple device enumeration */
+	/* 如果设备的名字为空，中线和总线名字不为空，则设置设备名为总线名+设备id */
 	if (!dev_name(dev) && dev->bus && dev->bus->dev_name)
 		dev_set_name(dev, "%s%u", dev->bus->dev_name, dev->id);
 
@@ -2880,6 +2962,7 @@ int device_add(struct device *dev)
 
 	pr_debug("device: '%s': %s\n", dev_name(dev), __func__);
 
+	/* 增加对父设备的引用计数 */
 	parent = get_device(dev->parent);
 	kobj = get_device_parent(dev, parent);
 	if (IS_ERR(kobj)) {
@@ -2887,6 +2970,7 @@ int device_add(struct device *dev)
 		goto parent_error;
 	}
 	if (kobj)
+	/* 设置父设备 */
 		dev->kobj.parent = kobj;
 
 	/* use parent numa_node */
@@ -2895,6 +2979,7 @@ int device_add(struct device *dev)
 
 	/* first, register with generic layer. */
 	/* we require the name to be set before, and pass NULL */
+	/* 将当前dev的kobj添加到父设备下，并创建kobj文件 */
 	error = kobject_add(&dev->kobj, dev->kobj.parent, NULL);
 	if (error) {
 		glue_dir = get_glue_dir(dev);
@@ -2902,29 +2987,36 @@ int device_add(struct device *dev)
 	}
 
 	/* notify platform of device entry */
+	/* 通知机制，感觉还有创建link连接，后续需要深入了解下 */
 	error = device_platform_notify(dev, KOBJ_ADD);
 	if (error)
 		goto platform_error;
 
+	/* 为设备创建uevent属性 */
 	error = device_create_file(dev, &dev_attr_uevent);
 	if (error)
 		goto attrError;
 
+	/* 感觉像是建立符号链接 */
 	error = device_add_class_symlinks(dev);
 	if (error)
 		goto SymlinkError;
+	/* 为设备添加属性 */
 	error = device_add_attrs(dev);
 	if (error)
 		goto AttrsError;
+	/* 为当前设备创建bus 属性，并将当前设备添加到总线上 */
 	error = bus_add_device(dev);
 	if (error)
 		goto BusError;
+	/* 为pm创建相关属性 */
 	error = dpm_sysfs_add(dev);
 	if (error)
 		goto DPMError;
 	device_pm_add(dev);
 
 	if (MAJOR(dev->devt)) {
+		/* 创建设备文件属性 dev */
 		error = device_create_file(dev, &dev_attr_dev);
 		if (error)
 			goto DevAttrError;
@@ -2939,10 +3031,12 @@ int device_add(struct device *dev)
 	/* Notify clients of device addition.  This call must come
 	 * after dpm_sysfs_add() and before kobject_uevent().
 	 */
+	/* 如果总线不为空，则 */
 	if (dev->bus)
 		blocking_notifier_call_chain(&dev->bus->p->bus_notifier,
 					     BUS_NOTIFY_ADD_DEVICE, dev);
 
+	/* 向命名空间发送一个注册了kobj的事件 */
 	kobject_uevent(&dev->kobj, KOBJ_ADD);
 
 	/*
@@ -2962,8 +3056,10 @@ int device_add(struct device *dev)
 		fw_devlink_link_device(dev);
 	}
 
+	/* 总线探测设备 ，没看太明白*/
 	bus_probe_device(dev);
 	if (parent)
+	/* knode_parent添加到父设备的klist_children中 */
 		klist_add_tail(&dev->p->knode_parent,
 			       &parent->p->klist_children);
 
@@ -2981,6 +3077,7 @@ int device_add(struct device *dev)
 		mutex_unlock(&dev->class->p->mutex);
 	}
 done:
+	/* 减少对该设备的引用计数 */
 	put_device(dev);
 	return error;
  SysEntryError:
@@ -3034,7 +3131,9 @@ EXPORT_SYMBOL_GPL(device_add);
  */
 int device_register(struct device *dev)
 {
+	/* 初始化设备，主要是对设备结构体中的部分内容进行填充初始化 */
 	device_initialize(dev);
+	/* 添加到系统中 */
 	return device_add(dev);
 }
 EXPORT_SYMBOL_GPL(device_register);
@@ -3042,6 +3141,7 @@ EXPORT_SYMBOL_GPL(device_register);
 /**
  * get_device - increment reference count for device.
  * @dev: device.
+ * LQ：这里比较好奇就是为啥不直接返回dev，而需要通过kobj到dev？？？
  *
  * This simply forwards the call to kobject_get(), though
  * we do take care to provide for the case that we get a NULL
@@ -3373,17 +3473,28 @@ struct device *device_find_child_by_name(struct device *parent,
 }
 EXPORT_SYMBOL_GPL(device_find_child_by_name);
 
+/**
+ * @brief 设备初始化函数
+ * 在/sys/下创建devices目录
+ * 在/sys/下创建文件dev，并在该文件下创建block和char目录
+ * 
+ * @return int 
+ */
 int __init devices_init(void)
 {
+	/* 创建设备目录 */
 	devices_kset = kset_create_and_add("devices", &device_uevent_ops, NULL);
 	if (!devices_kset)
 		return -ENOMEM;
+	/* 创建一个dev目录 */
 	dev_kobj = kobject_create_and_add("dev", NULL);
 	if (!dev_kobj)
 		goto dev_kobj_err;
+	/* 在dev下创建block目录 */
 	sysfs_dev_block_kobj = kobject_create_and_add("block", dev_kobj);
 	if (!sysfs_dev_block_kobj)
 		goto block_kobj_err;
+	/* 载dev下创建char目录 */
 	sysfs_dev_char_kobj = kobject_create_and_add("char", dev_kobj);
 	if (!sysfs_dev_char_kobj)
 		goto char_kobj_err;

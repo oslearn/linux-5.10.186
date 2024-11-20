@@ -110,14 +110,22 @@ int __init init_chmod(const char *filename, umode_t mode)
 	return error;
 }
 
+/**
+ * @brief 用于检查给定文件的访问权限
+ * 
+ * @param[] filename 
+ * @return int 
+ */
 int __init init_eaccess(const char *filename)
 {
 	struct path path;
 	int error;
 
+	/* 获取文件路径信息 */
 	error = kern_path(filename, LOOKUP_FOLLOW, &path);
 	if (error)
 		return error;
+	/* 权限检查，这里d_inode(path.dentry)负责查找对应的inode对象。返回指为0表示具有访问权限，否则不具有 */
 	error = inode_permission(d_inode(path.dentry), MAY_ACCESS);
 	path_put(&path);
 	return error;

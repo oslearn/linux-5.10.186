@@ -78,6 +78,7 @@ SYM_FUNC_START(startup_32)
 	 * kernel(text+data+bss+brk) ramdisk, zero_page, command line
 	 * all need to be under the 4G limit.
 	 */
+	/* 将标志寄存器的 DF （方向标志）位清空 */
 	cld
 	cli
 
@@ -89,12 +90,19 @@ SYM_FUNC_START(startup_32)
  * data at 0x1e4 (defined as a scratch field) are used as the stack
  * for this calculation. Only 4 bytes are needed.
  */
+ /* OFFSET(BP_scratch, boot_params, scratch); 也即这里将scratch+4的位置作为栈顶*/
 	leal	(BP_scratch+4)(%esi), %esp
 	call	1f
+	 /* 跳转，那么这里的返回值就是1标号位置，也即这里从栈中将返回地址，也即1标号的位置保存到ebp */
 1:	popl	%ebp
+	/* 1标号地址减去1的偏移 获得startup_32的地址 */
 	subl	$ rva(1b), %ebp
 
+	/* 也即，这里ebp保存了startup_32的实际地址 */
+
 	/* Load new GDT with the 64bit segments using 32bit descriptor */
+	/* 使用 32 位描述符加载具有 64 位段的新 GDT */
+	/* 将gdt的地址保存到gdtr中 */
 	leal	rva(gdt)(%ebp), %eax
 	movl	%eax, 2(%eax)
 	lgdt	(%eax)
@@ -110,6 +118,7 @@ SYM_FUNC_START(startup_32)
 /* setup a stack and make sure cpu supports long mode. */
 	leal	rva(boot_stack_end)(%ebp), %esp
 
+	/* 验证cpu是否支持长模式 */
 	call	verify_cpu
 	testl	%eax, %eax
 	jnz	.Lno_longmode
@@ -122,6 +131,9 @@ SYM_FUNC_START(startup_32)
  * contains the address where we should move the kernel image temporarily
  * for safe in-place decompression.
  */
+ /* 计算编译时程序预期运行位置与实际运行位置之间的偏移量。
+	%ebp 寄存器包含了 boot loader 加载程序的地址，  -》这里也即startup_32的地址
+	而 %ebx 寄存器包含了内核镜像应该临时移动的地址，以便进行安全的原地解压缩*/
 
 #ifdef CONFIG_RELOCATABLE
 	movl	%ebp, %ebx
@@ -135,6 +147,11 @@ SYM_FUNC_START(startup_32)
  *	image_offset = startup_32 - image_base
  * Otherwise image_offset will be zero and has no effect on the calculations.
  */
+ /* 如果我们是通过EFI LoadImage服务加载的，startup_32将偏移到为镜像分配空间的起始处。
+ 	efi_pe_entry会设置image_offset告诉我们镜像实际开始的地方，这样我们就可以使用整个可用的缓冲区。
+	image_offset = startup_32 - image_base
+	否则，image_offset将为零，并对计算没有影响。 */
+
 	subl    rva(image_offset)(%ebp), %ebx
 #endif
 
@@ -143,9 +160,12 @@ SYM_FUNC_START(startup_32)
 	addl	%eax, %ebx
 	notl	%eax
 	andl	%eax, %ebx
+	/* LOAD_PHYSICAL_ADDR：表示了内核加载位置的物理地址 */
 	cmpl	$LOAD_PHYSICAL_ADDR, %ebx
 	jae	1f
 #endif
+/* endif CONFIG_RELOCATABLE */
+
 	movl	$LOAD_PHYSICAL_ADDR, %ebx
 1:
 
@@ -153,11 +173,21 @@ SYM_FUNC_START(startup_32)
 	addl	BP_init_size(%esi), %ebx
 	subl	$ rva(_end), %ebx
 
+	/* 此时：ebp 包含了我们加载时的地址，ebx 被设为内核解压缩的目标地址 */
+
 /*
  * Prepare for entering 64 bit mode
  */
 
 	/* Enable PAE mode */
+	/* 启用 PAE 模式。方法是将 cr4 寄存器的值传入 eax ，将第5位置1，然后再写回 cr4 */
+	/* 在x86-64（64位）架构中，PAE代表物理地址扩展（Physical Address Extension）。
+	PAE是一种扩展内存寻址能力的技术，允许操作系统和应用程序访问超过4GB物理内存的能力。
+	在传统的32位x86系统中，由于地址总线宽度限制，最多只能寻址4GB物理内存，
+	包括RAM、显存等。而引入PAE技术后，x86-64系统可以支持超过4GB的物理内存。
+	通过PAE，操作系统可以使用物理地址位扩展到36位，从而支持最高64GB的物理内存寻址。
+	这对于需要大量内存的应用场景，如数据库服务器、虚拟化环境等，具有重要意义。
+	PAE技术的引入使得x86-64系统能够更好地利用大容量物理内存，提高系统性能和扩展性。 */
 	movl	%cr4, %eax
 	orl	$X86_CR4_PAE, %eax
 	movl	%eax, %cr4
@@ -226,6 +256,7 @@ SYM_FUNC_START(startup_32)
 	leal	rva(pgtable)(%ebx), %eax
 	movl	%eax, %cr3
 
+	/* 使能长模式 */
 	/* Enable Long mode in EFER (Extended Feature Enable Register) */
 	movl	$MSR_EFER, %ecx
 	rdmsr
@@ -278,10 +309,12 @@ SYM_FUNC_START(startup_32)
 	pushl	%eax
 
 	/* Enter paged protected Mode, activating Long Mode */
+	/* 使能pg和pe */
 	movl	$(X86_CR0_PG | X86_CR0_PE), %eax /* Enable Paging and Protected mode */
 	movl	%eax, %cr0
 
 	/* Jump from 32bit compatibility mode into 64bit mode. */
+	/* 跳转到startup_64执行 */
 	lret
 SYM_FUNC_END(startup_32)
 
@@ -331,7 +364,14 @@ SYM_CODE_START(startup_64)
 	 * and command line.
 	 */
 
+	/*cld 指令用于将方向标志位（DF，Direction Flag）设置为0，即向前方向。
+	DF控制字符串操作的方向，当DF为0时，字符串操作将向前移动；当DF为1时，
+	字符串操作将向后移动。因此，使用cld指令可以明确指定字符串操作的方向为向前，
+	这样可以确保后续的字符串操作按预期执行。 */
 	cld
+	/* cli 指令用于清空中断标志位（IF，Interrupt Flag），即禁用中断。通过执行cli指令，
+	可以暂时禁止CPU响应外部中断请求，从而确保关键代码的执行不被中断打断。
+	一般在需要原子操作或者临界区保护的情况下会使用cli指令来禁用中断。 */
 	cli
 
 	/* Setup data segments. */
@@ -354,9 +394,13 @@ SYM_CODE_START(startup_64)
 	 * We cannot rely on the calculation done in 32-bit mode, since we
 	 * may have been invoked via the 64-bit entry point.
 	 */
+	 /* 计算解压后的内核起始地址。这个地址是我们加载到的地址对齐到2M边界的地方。%rbp 包含了解压后的内核起始地址。
+		如果它是一个可重定位内核，那么解压并从加载地址对齐到2MB的地址上运行内核，否则解压并从LOAD_PHYSICAL_ADDR地址上运行内核。
+		我们不能依赖32位模式下的计算，因为我们可能是通过64位入口点调用的。 */
 
 	/* Start with the delta to where the kernel will run at. */
 #ifdef CONFIG_RELOCATABLE
+	/* 将当前指令的下一条指令地址加上startup_32的偏移量计算得到的有效地址加载到%rbp寄存器中 */
 	leaq	startup_32(%rip) /* - $startup_32 */, %rbp
 
 #ifdef CONFIG_EFI_STUB
@@ -368,6 +412,7 @@ SYM_CODE_START(startup_64)
  *	image_offset = startup_32 - image_base
  * Otherwise image_offset will be zero and has no effect on the calculations.
  */
+	
 	movl    image_offset(%rip), %eax
 	subq	%rax, %rbp
 #endif
@@ -514,6 +559,8 @@ trampoline_return:
 /*
  * Jump to the relocated address.
  */
+ /* 跳转到重定位后的地址，这里rax保存的是linux内核的入口地址
+ 通过调用 decompress_kernel （arch/x86/boot/compressed/misc.c） 函数后获得 */
 	leaq	rva(.Lrelocated)(%rbx), %rax
 	jmp	*%rax
 SYM_CODE_END(startup_64)
@@ -538,6 +585,7 @@ SYM_FUNC_START_LOCAL_NOALIGN(.Lrelocated)
 /*
  * Clear BSS (stack is currently empty)
  */
+ /* 清理bss段 */
 	xorl	%eax, %eax
 	leaq    _bss(%rip), %rdi
 	leaq    _ebss(%rip), %rcx
@@ -565,6 +613,17 @@ SYM_FUNC_START_LOCAL_NOALIGN(.Lrelocated)
 
 /*
  * Do the extraction, and jump to the new kernel..
+ */
+ /* 再一次设置rdi为指向boot_params结构体的指针并把它保存到栈中。
+ 	同时我们设置rsi指向用于内核解压的区域。
+	最后一步是准备extract_kernel的参数并调用这个解压内核的函数。
+	extract_kernel函数在 arch/x86/boot/compressed/misc.c 源文件定义并有六个参数：
+rmode - 指向 boot_params 结构体的指针，boot_params被引导加载器填充或在早期内核初始化时填充
+heap - 指向早期启动堆的起始地址 boot_heap 的指针
+input_data - 指向压缩的内核，即 arch/x86/boot/compressed/vmlinux.bin.bz2 的指针
+input_len - 压缩的内核的大小
+output - 解压后内核的起始地址
+output_len - 解压后内核的大小
  */
 	pushq	%rsi			/* Save the real mode argument */
 	movq	%rsi, %rdi		/* real mode address */
@@ -669,6 +728,7 @@ SYM_FUNC_END(.Lpaging_enabled)
 	.org	trampoline_32bit_src + TRAMPOLINE_32BIT_CODE_SIZE
 
 	.code32
+	/* 不支持长模式，这里hlt指令停止cpu */
 SYM_FUNC_START_LOCAL_NOALIGN(.Lno_longmode)
 	/* This isn't an x86-64 CPU, so hang intentionally, we cannot continue */
 1:
@@ -684,6 +744,7 @@ SYM_DATA_START_LOCAL(gdt64)
 	.quad   gdt - gdt64
 SYM_DATA_END(gdt64)
 	.balign	8
+/* GDT定义 */
 SYM_DATA_START_LOCAL(gdt)
 	.word	gdt_end - gdt - 1
 	.long	0

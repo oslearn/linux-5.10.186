@@ -40,18 +40,23 @@ struct kmalloced_param {
 	struct list_head list;
 	char val[];
 };
+/* 命令行参数链表头 */
 static LIST_HEAD(kmalloced_params);
+/* 命令行参数操作锁 */
 static DEFINE_SPINLOCK(kmalloced_params_lock);
 
+/* 往链表中添加命令行参数节点 */
 static void *kmalloc_parameter(unsigned int size)
 {
 	struct kmalloced_param *p;
 
+	/* 命令行参数空间分配 */
 	p = kmalloc(sizeof(*p) + size, GFP_KERNEL);
 	if (!p)
 		return NULL;
 
 	spin_lock(&kmalloced_params_lock);
+	/* 将当前命令行参数加入到链表中 */
 	list_add(&p->list, &kmalloced_params);
 	spin_unlock(&kmalloced_params_lock);
 
@@ -59,11 +64,13 @@ static void *kmalloc_parameter(unsigned int size)
 }
 
 /* Does nothing if parameter wasn't kmalloced above. */
+/* 遍历参数列表，如果已经存在，则从参数链表中删除对应的参数节点 */
 static void maybe_kfree_parameter(void *param)
 {
 	struct kmalloced_param *p;
 
 	spin_lock(&kmalloced_params_lock);
+	/* 遍历参数列表 */
 	list_for_each_entry(p, &kmalloced_params, list) {
 		if (p->val == param) {
 			list_del(&p->list);
@@ -81,6 +88,7 @@ static char dash2underscore(char c)
 	return c;
 }
 
+/* 对指定长度的命令行参数进行判断是否一致 */
 bool parameqn(const char *a, const char *b, size_t n)
 {
 	size_t i;
@@ -92,6 +100,7 @@ bool parameqn(const char *a, const char *b, size_t n)
 	return true;
 }
 
+/* 检查命令行参数名字是否一致 */
 bool parameq(const char *a, const char *b)
 {
 	return parameqn(a, b, strlen(a)+1);
@@ -112,6 +121,19 @@ static bool param_check_unsafe(const struct kernel_param *kp)
 	return true;
 }
 
+/* 
+解析和处理内核参数
+char *param: 需要解析的参数名。
+char *val: 参数的值。
+const char *doing: 描述当前操作的字符串，便于调试。
+const struct kernel_param *params: 内核参数结构体的数组，存储所有可处理的参数。
+unsigned num_params: 可处理参数的数量。
+s16 min_level: 允许的最低权限级别。
+s16 max_level: 允许的最高权限级别。
+void *arg: 传递给处理未知参数的回调函数的附加参数。
+int (*handle_unknown)(...): 指向处理未知参数的回调函数的指针。
+
+ */
 static int parse_one(char *param,
 		     char *val,
 		     const char *doing,
@@ -128,18 +150,25 @@ static int parse_one(char *param,
 
 	/* Find parameter */
 	for (i = 0; i < num_params; i++) {
+		/* 检查当前解析出来的参数是否在可解析的参数列表中 */
 		if (parameq(param, params[i].name)) {
+		/* 如果在，则进行解析 */
+			/* 检查该参数等级是否符合预期 */
 			if (params[i].level < min_level
 			    || params[i].level > max_level)
 				return 0;
 			/* No one handled NULL, so do it here. */
+			/* 参数值为0，且参数不具有无参数标识，则返回 */
 			if (!val &&
 			    !(params[i].ops->flags & KERNEL_PARAM_OPS_FL_NOARG))
 				return -EINVAL;
 			pr_debug("handling %s with %p\n", param,
 				params[i].ops->set);
+			/* 内核参数模块相关 */
 			kernel_param_lock(params[i].mod);
+			/*  */
 			if (param_check_unsafe(&params[i]))
+				/* 执行set操作 */
 				err = params[i].ops->set(val, &params[i]);
 			else
 				err = -EPERM;
@@ -148,6 +177,7 @@ static int parse_one(char *param,
 		}
 	}
 
+	/* 如果不为空。则调用该函数对该参数进行处理 */
 	if (handle_unknown) {
 		pr_debug("doing %s: %s='%s'\n", doing, param, val);
 		return handle_unknown(param, val, doing, arg);
@@ -158,6 +188,18 @@ static int parse_one(char *param,
 }
 
 /* Args looks like "foo=bar,bar2 baz=fuz wiz". */
+/* 
+这段代码实现了一个解析命令行参数的函数 parse_args。该函数的
+主要功能是在给定的字符串格式中解析参数，并根据参数的值执行相应的操作
+
+doing：当前正在执行的操作，通常是上下文或功能描述，以便在日志中记录。
+args：需要解析的参数字符串，格式可能为 "foo=bar,bar2 baz=fuz wiz"。
+params：参数结构体数组，定义了可解析的参数及其属性。
+num：参数数组的大小
+min_level 和 s16 max_level：定义了参数的访问级别，用于安全检查（通常用于权限控制），例如，某些参数可能仅在特定级别下可修改。
+arg：指向用户数据的指针，可以在调用时传递上下文信息
+unknown:函数指针，用于处理未识别的参数
+ */
 char *parse_args(const char *doing,
 		 char *args,
 		 const struct kernel_param *params,
@@ -177,14 +219,20 @@ char *parse_args(const char *doing,
 		pr_debug("doing %s, parsing ARGS: '%s'\n", doing, args);
 
 	while (*args) {
+	/* 使用 while 循环遍历参数字符串，直到解析完所有参数 */
 		int ret;
 		int irq_was_disabled;
 
+		/* 从 args 中提取下一个参数及其值，将结果存储在 param 和 val 中 */
 		args = next_arg(args, &param, &val);
 		/* Stop at -- */
+		/* 如果 val 为 NULL 且 param 为 "--"，则解析结束，返回当前的 args 或可能的错误 */
 		if (!val && strcmp(param, "--") == 0)
 			return err ?: args;
+		/* 获取当前的中断状态 */
 		irq_was_disabled = irqs_disabled();
+		/* 调用 parse_one 来解析当前的参数 param 和 val，
+		根据返回值判断是否启用了中断，并打印警告信息 */
 		ret = parse_one(param, val, doing, params, num,
 				min_level, max_level, arg, unknown);
 		if (irq_was_disabled && !irqs_disabled())
@@ -193,11 +241,14 @@ char *parse_args(const char *doing,
 
 		switch (ret) {
 		case 0:
+		/* 正常处理 */
 			continue;
 		case -ENOENT:
+		/* 无效参数 */
 			pr_err("%s: Unknown parameter `%s'\n", doing, param);
 			break;
 		case -ENOSPC:
+		/* 参数值过大 */
 			pr_err("%s: `%s' too large for parameter `%s'\n",
 			       doing, val ?: "", param);
 			break;
@@ -212,6 +263,10 @@ char *parse_args(const char *doing,
 
 	return err;
 }
+
+
+
+
 
 /* Lazy bastard, eh? */
 #define STANDARD_PARAM_DEF(name, type, format, strtolfn)      		\
@@ -243,6 +298,12 @@ STANDARD_PARAM_DEF(ulong,	unsigned long,		"%lu",		kstrtoul);
 STANDARD_PARAM_DEF(ullong,	unsigned long long,	"%llu",		kstrtoull);
 STANDARD_PARAM_DEF(hexint,	unsigned int,		"%#08x", 	kstrtouint);
 
+
+
+/* char类型 */
+
+
+
 int param_set_charp(const char *val, const struct kernel_param *kp)
 {
 	if (strlen(val) > 1024) {
@@ -250,6 +311,7 @@ int param_set_charp(const char *val, const struct kernel_param *kp)
 		return -ENOSPC;
 	}
 
+	/* 检查参数列表中是否已经存在该指定参数，如果存在则从列表中删除 */
 	maybe_kfree_parameter(*(char **)kp->arg);
 
 	/* This is a hack.  We can't kmalloc in early boot, and we
@@ -285,6 +347,19 @@ const struct kernel_param_ops param_ops_charp = {
 };
 EXPORT_SYMBOL(param_ops_charp);
 
+
+
+
+
+
+
+
+
+
+/* bool类型 */
+
+
+
 /* Actually could be a bool or an int, for historical reasons. */
 int param_set_bool(const char *val, const struct kernel_param *kp)
 {
@@ -292,6 +367,7 @@ int param_set_bool(const char *val, const struct kernel_param *kp)
 	if (!val) val = "1";
 
 	/* One of =[yYnN01] */
+	/* 这里根据val的值，设置kp->arg */
 	return strtobool(val, kp->arg);
 }
 EXPORT_SYMBOL(param_set_bool);
@@ -310,23 +386,40 @@ const struct kernel_param_ops param_ops_bool = {
 };
 EXPORT_SYMBOL(param_ops_bool);
 
+
+
+
+
+
+
+
+
+
+/* bool类型 */
+
+
+
 int param_set_bool_enable_only(const char *val, const struct kernel_param *kp)
 {
 	int err = 0;
 	bool new_value;
+	/* 获取原值 */
 	bool orig_value = *(bool *)kp->arg;
 	struct kernel_param dummy_kp = *kp;
 
 	dummy_kp.arg = &new_value;
 
+	/* 根据val设置kp->arg为true或者false */
 	err = param_set_bool(val, &dummy_kp);
 	if (err)
 		return err;
 
 	/* Don't let them unset it once it's set! */
+	/* 如果新值为false，而原值为ture，则返回错误 */
 	if (!new_value && orig_value)
 		return -EROFS;
 
+	/* 如果新值为true，则设置 */
 	if (new_value)
 		err = param_set_bool(val, kp);
 
@@ -340,6 +433,14 @@ const struct kernel_param_ops param_ops_bool_enable_only = {
 	.get = param_get_bool,
 };
 EXPORT_SYMBOL_GPL(param_ops_bool_enable_only);
+
+
+
+
+
+/* 有效类型的bool */
+
+
 
 /* This one must be bool. */
 int param_set_invbool(const char *val, const struct kernel_param *kp)
@@ -368,6 +469,17 @@ const struct kernel_param_ops param_ops_invbool = {
 };
 EXPORT_SYMBOL(param_ops_invbool);
 
+
+
+
+
+
+
+
+
+/* bool类型的int */
+
+
 int param_set_bint(const char *val, const struct kernel_param *kp)
 {
 	/* Match bool exactly, by re-using it. */
@@ -390,6 +502,11 @@ const struct kernel_param_ops param_ops_bint = {
 	.get = param_get_int,
 };
 EXPORT_SYMBOL(param_ops_bint);
+
+
+
+
+/* string类型 */
 
 /* We break the rule and mangle the string. */
 static int param_array(struct module *mod,
@@ -489,6 +606,16 @@ const struct kernel_param_ops param_array_ops = {
 };
 EXPORT_SYMBOL(param_array_ops);
 
+
+
+
+
+
+
+
+/* string类型 */
+
+
 int param_set_copystring(const char *val, const struct kernel_param *kp)
 {
 	const struct kparam_string *kps = kp->str;
@@ -515,6 +642,10 @@ const struct kernel_param_ops param_ops_string = {
 	.get = param_get_string,
 };
 EXPORT_SYMBOL(param_ops_string);
+
+
+/*  */
+
 
 /* sysfs output in /sys/modules/XYZ/parameters/ */
 #define to_module_attr(n) container_of(n, struct module_attribute, attr)

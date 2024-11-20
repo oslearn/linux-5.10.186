@@ -8,10 +8,13 @@
 
 /* You can override this manually, but generally this should match the
    module name. */
+/* 您可以手动覆盖此项，但通常应该与模块名称匹配 */
+/* #ifdef MODULE 也即是否作为模块进行加载，如果是直接内联的话，就不是作为的模块，不支持卸载 */
 #ifdef MODULE
 #define MODULE_PARAM_PREFIX /* empty */
 #define __MODULE_INFO_PREFIX /* empty */
 #else
+
 #define MODULE_PARAM_PREFIX KBUILD_MODNAME "."
 /* We cannot use MODULE_PARAM_PREFIX because some modules override it. */
 #define __MODULE_INFO_PREFIX KBUILD_MODNAME "."
@@ -40,10 +43,16 @@ struct kernel_param;
  *
  * NOARG - the parameter allows for no argument (foo instead of foo=1)
  */
+/* 
+可用于 kernel_param_ops 的标志
+	- NOARG - 该参数不允许任何参数（使用 foo 而不是 foo=1）
+ */
 enum {
 	KERNEL_PARAM_OPS_FL_NOARG = (1 << 0)
 };
 
+
+/* 命令行参数支持的操作 */
 struct kernel_param_ops {
 	/* How the ops should behave */
 	unsigned int flags;
@@ -61,19 +70,28 @@ struct kernel_param_ops {
  * UNSAFE - the parameter is dangerous and setting it will taint the kernel
  * HWPARAM - Hardware param not permitted in lockdown mode
  */
+/* 
+内核参数可用标志
+UNSAFE - 该参数是危险的，设置它会污染内核
+HWPARAM - 硬件参数，在锁定模式下不允许设置
+ */
 enum {
 	KERNEL_PARAM_FL_UNSAFE	= (1 << 0),
 	KERNEL_PARAM_FL_HWPARAM	= (1 << 1),
 };
 
 struct kernel_param {
+	/* 参数名 */
 	const char *name;
 	struct module *mod;
+	/* 参数操作 */
 	const struct kernel_param_ops *ops;
 	const u16 perm;
+	/* 参数等级 */
 	s8 level;
 	u8 flags;
 	union {
+		/* 参数值，如果该类型为bool参数，则值为ture或false */
 		void *arg;
 		const struct kparam_string *str;
 		const struct kparam_array *arr;
@@ -172,6 +190,14 @@ struct kparam_array
  *
  * The ops can have NULL set or get functions.
  */
+/**
+ * module_param_cb - 模块/命令行参数的一般回调
+ * @name: 一个有效的 C 标识符，作为参数名称。
+ * @ops: 此参数的设置和获取操作。
+ * @arg: @ops 的参数
+ * @perm: 在 sysfs 中的可见性。
+ * ops 可以具有 NULL 的设置或获取函数。
+*/
 #define module_param_cb(name, ops, arg, perm)				      \
 	__module_param_call(MODULE_PARAM_PREFIX, name, ops, arg, perm, -1, 0)
 
@@ -191,6 +217,14 @@ struct kparam_array
  *
  * The ops can have NULL set or get functions.
  */
+/**
+ * core_param_cb - 模块/命令行参数的一般回调，在核心初始化调用级别之前进行评估
+ * @name: 一个有效的 C 标识符，作为参数名称。
+ * @ops: 此参数的设置和获取操作。
+ * @arg: @ops 的参数
+ * @perm: 在 sysfs 中的可见性。
+ * ops 可以具有 NULL 的设置或获取函数。
+*/
 #define core_param_cb(name, ops, arg, perm)		\
 	__level_param_cb(name, ops, arg, perm, 1)
 
@@ -294,6 +328,7 @@ struct kparam_array
 	    VERIFY_OCTAL_PERMISSIONS(perm), level, flags, { arg } }
 
 /* Obsolete - use module_param_cb() */
+/* 废弃的 */
 #define module_param_call(name, _set, _get, arg, perm)			\
 	static const struct kernel_param_ops __param_ops_##name =	\
 		{ .flags = 0, .set = _set, .get = _get };		\
@@ -325,6 +360,15 @@ static inline void kernel_param_unlock(struct module *mod)
  * with __setup(), and it makes sense as truly core parameters aren't
  * tied to the particular file they're in.
  */
+/**
+ * 定义一个具有历史的core内核参数
+ * @name: cmdline 和 sysfs 参数的名称（通常与 var 相同）
+ * @var: 变量
+ * @type: 参数的类型
+ * @perm: 在 sysfs 中的可见性
+ * core_param 类似于 module_param()，但不能是模块化的，并且不添加前缀（如 "printk."）。
+ * 这是为了与 __setup() 兼容，实际上核心参数并不依赖于它所处的特定文件。
+ */
 #define core_param(name, var, type, perm)				\
 	param_check_##type(name, &(var));				\
 	__module_param_call("", name, &param_ops_##type, &var, perm, -1, 0)
@@ -335,6 +379,9 @@ static inline void kernel_param_unlock(struct module *mod)
  * @var: the variable
  * @type: the type of the parameter
  * @perm: visibility in sysfs
+ */
+/**
+ * core_param_unsafe - 与 core_param 相同，但会污染内核。
  */
 #define core_param_unsafe(name, var, type, perm)		\
 	param_check_##type(name, &(var));				\
@@ -352,6 +399,14 @@ static inline void kernel_param_unlock(struct module *mod)
  *
  * This actually copies the string when it's set (unlike type charp).
  * @len is usually just sizeof(string).
+ */
+/**
+ * module_param_string - 字符数组参数
+ * @name: 参数的名称
+ * @string: 字符串变量
+ * @len: 字符串的最大长度，包括结束符
+ * @perm: 在 sysfs 中的可见性
+ * 设置该参数时会实际复制字符串（与类型 charp 不同）。@len 通常就是 sizeof(string)。
  */
 #define module_param_string(name, string, len, perm)			\
 	static const struct kparam_string __param_string_##name		\
@@ -411,6 +466,7 @@ static inline void destroy_params(const struct kernel_param *params,
 extern const struct kernel_param_ops param_ops_byte;
 extern int param_set_byte(const char *val, const struct kernel_param *kp);
 extern int param_get_byte(char *buffer, const struct kernel_param *kp);
+/* 定义参数检查函数 */
 #define param_check_byte(name, p) __param_check(name, p, unsigned char)
 
 extern const struct kernel_param_ops param_ops_short;
@@ -495,6 +551,17 @@ extern int param_set_bint(const char *val, const struct kernel_param *kp);
  * ARRAY_SIZE(@name) is used to determine the number of elements in the
  * array, so the definition must be visible.
  */
+/**
+ * module_param_array - 一个参数，它是某种类型的数组
+ * @name: 数组变量的名称
+ * @type: 类型，按照 module_param() 的定义
+ * @nump: 可选指针，用于填充所写入的数量
+ * @perm: 在 sysfs 中的可见性
+ *
+ * 输入和输出使用逗号分隔的值。值中的逗号无法正常工作（例如，一个 charp 数组）。
+ *
+ * 使用 ARRAY_SIZE(@name) 来确定数组中的元素数量，因此定义必须是可见的。
+ */
 #define module_param_array(name, type, nump, perm)		\
 	module_param_array_named(name, name, type, nump, perm)
 
@@ -509,6 +576,15 @@ extern int param_set_bint(const char *val, const struct kernel_param *kp);
  * This exposes a different name than the actual variable name.  See
  * module_param_named() for why this might be necessary.
  */
+/**
+ * module_param_array_named - 重命名的参数，它是某种类型的数组
+ * @name: 一个有效的 C 标识符，作为参数名称
+ * @array: 数组变量的名称
+ * @type: 类型，按照 module_param() 的规则
+ * @nump: 可选的指针，用于填写写入的数量
+ * @perm: 在 sysfs 中的可见性
+ * 这暴露了与实际变量名称不同的名称。请参阅 module_param_named()，了解为何这可能是必要的。
+*/
 #define module_param_array_named(name, array, type, nump, perm)		\
 	param_check_##type(name, &(array)[0]);				\
 	static const struct kparam_array __param_arr_##name		\
@@ -543,6 +619,16 @@ enum hwparam_type {
  * same, but that's harder if the variable must be non-static or is inside a
  * structure.  This allows exposure under a different name.
  */
+/**
+ * module_param_hw_named - 代表硬件参数的参数
+ * @name: 一个有效的 C 标识符，作为参数名称。
+ * @value: 要修改的实际左值。
+ * @type: 参数的类型
+ * @hwtype: 值所表示的内容（枚举 hwparam_type）
+ * @perm: 在 sysfs 中的可见性。
+ * 通常，变量名称和用户暴露的名称保持一致是个好主意，但如果变量必须是非静态的或位于结构内，
+ * 这就会变得困难。此功能允许使用不同的名称进行暴露。
+*/
 #define module_param_hw_named(name, value, type, hwtype, perm)		\
 	param_check_##type(name, &(value));				\
 	__module_param_call(MODULE_PARAM_PREFIX, name,			\
@@ -568,6 +654,16 @@ enum hwparam_type {
  * ARRAY_SIZE(@name) is used to determine the number of elements in the
  * array, so the definition must be visible.
  */
+/**
+ * module_param_hw_array - 代表硬件参数数组的参数
+ * @name: 数组变量的名称
+ * @type: 类型，按照 module_param() 的规则
+ * @hwtype: 值所表示的内容（枚举 hwparam_type）
+ * @nump: 可选的指针，用于填写写入的数量
+ * @perm: 在 sysfs 中的可见性
+ * 输入和输出采用逗号分隔的值。值内部的逗号无法正常工作（例如，charp 数组）。
+ * 使用 ARRAY_SIZE(@name) 来确定数组中的元素数量，因此定义必须是可见的。
+*/
 #define module_param_hw_array(name, type, hwtype, nump, perm)		\
 	param_check_##type(name, &(name)[0]);				\
 	static const struct kparam_array __param_arr_##name		\

@@ -5,6 +5,8 @@
  * Written by Martin Mares <mj@atrey.karlin.mff.cuni.cz>
  */
 
+/* arm64 内核链接文件 */
+
 #define RO_EXCEPTION_TABLE_ALIGN	8
 #define RUNTIME_DISCARD_EXIT
 
@@ -117,11 +119,13 @@ SECTIONS
 
 	. = KIMAGE_VADDR;
 
+	/* 头部的代码段 */
 	.head.text : {
 		_text = .;
 		HEAD_TEXT
 	}
 	.text : {			/* Real text segment		*/
+		/* 真实的代码段 */
 		_stext = .;		/* Text and read-only data	*/
 			IRQENTRY_TEXT
 			SOFTIRQENTRY_TEXT

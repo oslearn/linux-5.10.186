@@ -52,6 +52,7 @@ struct device_node {
 	const char *name;
 	phandle phandle;
 	const char *full_name;
+	/* 固件相关的设备节点 */
 	struct fwnode_handle fwnode;
 
 	struct	property *properties;
@@ -72,7 +73,9 @@ struct device_node {
 
 #define MAX_PHANDLE_ARGS 16
 struct of_phandle_args {
+	/* 节点指针 */
 	struct device_node *np;
+	/* 参数个数 */
 	int args_count;
 	uint32_t args[MAX_PHANDLE_ARGS];
 };

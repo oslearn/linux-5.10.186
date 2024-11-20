@@ -117,6 +117,17 @@ void irq_domain_free_fwnode(struct fwnode_handle *fwnode)
 }
 EXPORT_SYMBOL_GPL(irq_domain_free_fwnode);
 
+/**
+ * @brief 
+ * 
+ * @param[] fwnode 
+ * @param[] size 该domain需要支持的line数（irq+1）
+ * @param[] hwirq_max 该domain需要支持的line数（irq+1）
+ * @param[] direct_max 0
+ * @param[] ops domain操作函数
+ * @param[] host_data 私有结构体
+ * @return struct irq_domain* 
+ */
 static struct irq_domain *__irq_domain_create(struct fwnode_handle *fwnode,
 					      unsigned int size,
 					      irq_hw_number_t hwirq_max,
@@ -129,11 +140,13 @@ static struct irq_domain *__irq_domain_create(struct fwnode_handle *fwnode,
 
 	static atomic_t unknown_domains;
 
+	/* 分配空间 */
 	domain = kzalloc_node(sizeof(*domain) + (sizeof(unsigned int) * size),
 			      GFP_KERNEL, of_node_to_nid(to_of_node(fwnode)));
 	if (!domain)
 		return NULL;
 
+	/* 对domain进行初始化信息 */
 	if (is_fwnode_irqchip(fwnode)) {
 		fwid = container_of(fwnode, struct irqchip_fwid, fwnode);
 
@@ -187,6 +200,7 @@ static struct irq_domain *__irq_domain_create(struct fwnode_handle *fwnode,
 		domain->flags |= IRQ_DOMAIN_NAME_ALLOCATED;
 	}
 
+	/* 获取引用计数 */
 	fwnode_handle_get(fwnode);
 
 	/* Fill structure */
@@ -205,7 +219,9 @@ static struct irq_domain *__irq_domain_create(struct fwnode_handle *fwnode,
 static void __irq_domain_publish(struct irq_domain *domain)
 {
 	mutex_lock(&irq_domain_mutex);
+	/* 在debugfs中添加文件目录 */
 	debugfs_add_domain_dir(domain);
+	/* 添加到domain链表中 */
 	list_add(&domain->link, &irq_domain_list);
 	mutex_unlock(&irq_domain_mutex);
 
@@ -224,6 +240,18 @@ static void __irq_domain_publish(struct irq_domain *domain)
  *
  * Allocates and initializes an irq_domain structure.
  * Returns pointer to IRQ domain, or NULL on failure.
+ */
+
+/**
+ * @brief 分配新的domain结构体
+ * 
+ * @param[] fwnode 该中断控制器对应的固件节点
+ * @param[] size 中断控制器的中断line个数，实际个数+1
+ * @param[] hwirq_max 中断控制器的中断line个数
+ * @param[] direct_max 
+ * @param[] ops domain回调函数
+ * @param[] host_data 私有结构体
+ * @return struct irq_domain* 
  */
 struct irq_domain *__irq_domain_add(struct fwnode_handle *fwnode, unsigned int size,
 				    irq_hw_number_t hwirq_max, int direct_max,
@@ -496,6 +524,7 @@ static void irq_domain_clear_mapping(struct irq_domain *domain,
 	}
 }
 
+/* virq与hwirq线性映射 */
 static void irq_domain_set_mapping(struct irq_domain *domain,
 				   irq_hw_number_t hwirq,
 				   struct irq_data *irq_data)
@@ -766,6 +795,15 @@ int irq_create_strict_mappings(struct irq_domain *domain, unsigned int irq_base,
 }
 EXPORT_SYMBOL_GPL(irq_create_strict_mappings);
 
+/**
+ * @brief 
+ * 
+ * @param[] d domain
+ * @param[] fwspec 该设备对应的中断控制器以及中断参数（irq等）
+ * @param[] hwirq 硬件中断号
+ * @param[] type 中断类型
+ * @return int 
+ */
 static int irq_domain_translate(struct irq_domain *d,
 				struct irq_fwspec *fwspec,
 				irq_hw_number_t *hwirq, unsigned int *type)
@@ -784,6 +822,15 @@ static int irq_domain_translate(struct irq_domain *d,
 	return 0;
 }
 
+
+/**
+ * @brief 
+ * 
+ * @param[] np 节点
+ * @param[] args 该节点下的参数list
+ * @param[] count 参数个数
+ * @param[] fwspec 结构体指针，该函数负责填充
+ */
 static void of_phandle_args_to_fwspec(struct device_node *np, const u32 *args,
 				      unsigned int count,
 				      struct irq_fwspec *fwspec)
@@ -801,11 +848,14 @@ unsigned int irq_create_fwspec_mapping(struct irq_fwspec *fwspec)
 {
 	struct irq_domain *domain;
 	struct irq_data *irq_data;
+	/* 硬件中断号 */
 	irq_hw_number_t hwirq;
+	/* 中断触发类型 */
 	unsigned int type = IRQ_TYPE_NONE;
 	int virq;
 
 	if (fwspec->fwnode) {
+		/* 查找设备树中配置的中断对应的domain */
 		domain = irq_find_matching_fwspec(fwspec, DOMAIN_BUS_WIRED);
 		if (!domain)
 			domain = irq_find_matching_fwspec(fwspec, DOMAIN_BUS_ANY);
@@ -819,6 +869,7 @@ unsigned int irq_create_fwspec_mapping(struct irq_fwspec *fwspec)
 		return 0;
 	}
 
+	/* 通过domain对中断信息进行解析 */
 	if (irq_domain_translate(domain, fwspec, &hwirq, &type))
 		return 0;
 
@@ -826,6 +877,7 @@ unsigned int irq_create_fwspec_mapping(struct irq_fwspec *fwspec)
 	 * WARN if the irqchip returns a type with bits
 	 * outside the sense mask set and clear these bits.
 	 */
+	/* 如果 irqchip 返回的类型在检测掩码集之外的位，则发出警告，并清除这些位。 */
 	if (WARN_ON(type & ~IRQ_TYPE_SENSE_MASK))
 		type &= IRQ_TYPE_SENSE_MASK;
 
@@ -835,6 +887,7 @@ unsigned int irq_create_fwspec_mapping(struct irq_fwspec *fwspec)
 	 * If we've already configured this interrupt,
 	 * don't do it again, or hell will break loose.
 	 */
+	/* 查找该中断，是否已经建立映射，如果已经建立，则返回virq */
 	virq = irq_find_mapping(domain, hwirq);
 	if (virq) {
 		/*
@@ -842,6 +895,7 @@ unsigned int irq_create_fwspec_mapping(struct irq_fwspec *fwspec)
 		 * current trigger type then we are done so return the
 		 * interrupt number.
 		 */
+		/* 检查中断触发类型是否需要设置 */
 		if (type == IRQ_TYPE_NONE || type == irq_get_trigger_type(virq))
 			goto out;
 
@@ -849,6 +903,7 @@ unsigned int irq_create_fwspec_mapping(struct irq_fwspec *fwspec)
 		 * If the trigger type has not been set yet, then set
 		 * it now and return the interrupt number.
 		 */
+		/* 获取中断触发类型 */
 		if (irq_get_trigger_type(virq) == IRQ_TYPE_NONE) {
 			irq_data = irq_get_irq_data(virq);
 			if (!irq_data) {
@@ -856,6 +911,7 @@ unsigned int irq_create_fwspec_mapping(struct irq_fwspec *fwspec)
 				goto out;
 			}
 
+			/* 设置中断触发类型 */
 			irqd_set_trigger_type(irq_data, type);
 			goto out;
 		}
@@ -866,7 +922,9 @@ unsigned int irq_create_fwspec_mapping(struct irq_fwspec *fwspec)
 		goto out;
 	}
 
+	/* 下面调用domain的alloc接口创建映射关系 */
 	if (irq_domain_is_hierarchy(domain)) {
+	/* 级联 */
 		virq = irq_domain_alloc_irqs_locked(domain, -1, 1, NUMA_NO_NODE,
 						    fwspec, false, NULL);
 		if (virq <= 0) {
@@ -875,6 +933,7 @@ unsigned int irq_create_fwspec_mapping(struct irq_fwspec *fwspec)
 		}
 	} else {
 		/* Create mapping */
+		/* 建立映射 */
 		virq = irq_create_mapping_affinity_locked(domain, hwirq, NULL);
 		if (!virq)
 			goto out;
@@ -947,6 +1006,7 @@ unsigned int irq_find_mapping(struct irq_domain *domain,
 	if (domain == NULL)
 		return 0;
 
+	/* 有效范围之内，如果为直接映射，则直接返回对应的硬件中断号 */
 	if (hwirq < domain->revmap_direct_max_irq) {
 		data = irq_domain_get_irq_data(domain, hwirq);
 		if (data && data->hwirq == hwirq)
@@ -958,6 +1018,7 @@ unsigned int irq_find_mapping(struct irq_domain *domain,
 		return domain->linear_revmap[hwirq];
 
 	rcu_read_lock();
+	/* 树形映射 */
 	data = radix_tree_lookup(&domain->revmap_tree, hwirq);
 	rcu_read_unlock();
 	return data ? data->irq : 0;
@@ -1070,12 +1131,23 @@ int irq_domain_translate_twocell(struct irq_domain *d,
 }
 EXPORT_SYMBOL_GPL(irq_domain_translate_twocell);
 
+/**
+ * @brief 
+ * 
+ * @param[] virq 起始irq值
+ * @param[] cnt 
+ * @param[] hwirq 
+ * @param[] node 
+ * @param[] affinity 
+ * @return int 
+ */
 int irq_domain_alloc_descs(int virq, unsigned int cnt, irq_hw_number_t hwirq,
 			   int node, const struct irq_affinity_desc *affinity)
 {
 	unsigned int hint;
 
 	if (virq >= 0) {
+		/* 分配和初始化中断描述符 */
 		virq = __irq_alloc_descs(virq, virq, cnt, node, THIS_MODULE,
 					 affinity);
 	} else {
@@ -1106,6 +1178,7 @@ void irq_domain_reset_irq_data(struct irq_data *irq_data)
 EXPORT_SYMBOL_GPL(irq_domain_reset_irq_data);
 
 #ifdef	CONFIG_IRQ_DOMAIN_HIERARCHY
+/* 是否支持级联 */
 /**
  * irq_domain_create_hierarchy - Add a irqdomain into the hierarchy
  * @parent:	Parent irq domain to associate with the new domain
@@ -1182,6 +1255,13 @@ static void irq_domain_remove_irq(int virq)
 	}
 }
 
+/**
+ * @brief 
+ * 
+ * @param[] domain 传入domain对应的父节点
+ * @param[] child 传入domain对应的一个irq的desc.irq_data
+ * @return struct irq_data* 
+ */
 static struct irq_data *irq_domain_insert_irq_data(struct irq_domain *domain,
 						   struct irq_data *child)
 {
@@ -1312,6 +1392,7 @@ static int irq_domain_alloc_irq_data(struct irq_domain *domain,
 		irq_data = irq_get_irq_data(virq + i);
 		irq_data->domain = domain;
 
+		/* ？？？？ */
 		for (parent = domain->parent; parent; parent = parent->parent) {
 			irq_data = irq_domain_insert_irq_data(parent, irq_data);
 			if (!irq_data) {
@@ -1328,6 +1409,9 @@ static int irq_domain_alloc_irq_data(struct irq_domain *domain,
  * irq_domain_get_irq_data - Get irq_data associated with @virq and @domain
  * @domain:	domain to match
  * @virq:	IRQ number to get irq_data
+ */
+/* 级联场景：
+获取到指定domain对应的irq_data结构体
  */
 struct irq_data *irq_domain_get_irq_data(struct irq_domain *domain,
 					 unsigned int virq)
@@ -1379,12 +1463,15 @@ EXPORT_SYMBOL_GPL(irq_domain_set_hwirq_and_chip);
  * @handler_data:	The interrupt flow handler data
  * @handler_name:	The interrupt handler name
  */
+/* 支持级联 */
 void irq_domain_set_info(struct irq_domain *domain, unsigned int virq,
 			 irq_hw_number_t hwirq, struct irq_chip *chip,
 			 void *chip_data, irq_flow_handler_t handler,
 			 void *handler_data, const char *handler_name)
 {
+	/* 在chip_data结构体中建立virq与hwirq之间的联系 */
 	irq_domain_set_hwirq_and_chip(domain, virq, hwirq, chip, chip_data);
+	/* 设置处理函数 */
 	__irq_set_handler(virq, handler, 0, handler_name);
 	irq_set_handler_data(virq, handler_data);
 }
@@ -1456,6 +1543,18 @@ int irq_domain_alloc_irqs_hierarchy(struct irq_domain *domain,
 	return domain->ops->alloc(domain, irq_base, nr_irqs, arg);
 }
 
+/**
+ * @brief 级联场景下，进行virq分配
+ * 
+ * @param[] domain 控制器domain
+ * @param[] irq_base 
+ * @param[] nr_irqs 待分配的virq个数
+ * @param[] node 
+ * @param[] arg 参数结构体
+ * @param[] realloc 
+ * @param[] affinity 
+ * @return int 
+ */
 static int irq_domain_alloc_irqs_locked(struct irq_domain *domain, int irq_base,
 					unsigned int nr_irqs, int node, void *arg,
 					bool realloc, const struct irq_affinity_desc *affinity)
@@ -1465,6 +1564,7 @@ static int irq_domain_alloc_irqs_locked(struct irq_domain *domain, int irq_base,
 	if (realloc && irq_base >= 0) {
 		virq = irq_base;
 	} else {
+		/* 分配virq */
 		virq = irq_domain_alloc_descs(irq_base, nr_irqs, 0, node,
 					      affinity);
 		if (virq < 0) {
@@ -1480,10 +1580,12 @@ static int irq_domain_alloc_irqs_locked(struct irq_domain *domain, int irq_base,
 		goto out_free_desc;
 	}
 
+	/* ？？？？ */
 	ret = irq_domain_alloc_irqs_hierarchy(domain, virq, nr_irqs, arg);
 	if (ret < 0)
 		goto out_free_irq_data;
 
+	/* ？？？ */
 	for (i = 0; i < nr_irqs; i++) {
 		ret = irq_domain_trim_hierarchy(virq + i);
 		if (ret)
@@ -1866,6 +1968,7 @@ bool irq_domain_hierarchical_is_msi_remap(struct irq_domain *domain)
 	return false;
 }
 #else	/* CONFIG_IRQ_DOMAIN_HIERARCHY */
+/* 不支持级联 */
 /**
  * irq_domain_get_irq_data - Get irq_data associated with @virq and @domain
  * @domain:	domain to match

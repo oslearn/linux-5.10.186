@@ -116,6 +116,7 @@ static void noinstr el1_abort(struct pt_regs *regs, unsigned long esr)
 	enter_from_kernel_mode(regs);
 	local_daif_inherit(regs);
 	far = untagged_addr(far);
+	/*  */
 	do_mem_abort(far, esr, regs);
 	local_daif_mask();
 	exit_to_kernel_mode(regs);
@@ -192,6 +193,7 @@ static void noinstr el1_fpac(struct pt_regs *regs, unsigned long esr)
 	exit_to_kernel_mode(regs);
 }
 
+/* 通过esr寄存器对异常类型进行区分，然后执行对应的分支 */
 asmlinkage void noinstr el1_sync_handler(struct pt_regs *regs)
 {
 	unsigned long esr = read_sysreg(esr_el1);

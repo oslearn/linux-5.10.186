@@ -77,10 +77,18 @@ struct plic_handler {
 	void __iomem		*enable_base;
 	struct plic_priv	*priv;
 };
+/* 该控制器对应的父节点irq号，不为0，则说明当前控制器在父控制器中已经注册 */
 static int plic_parent_irq;
 static bool plic_cpuhp_setup_done;
 static DEFINE_PER_CPU(struct plic_handler, plic_handlers);
 
+/**
+ * @brief 使能、失能指定中断
+ * 
+ * @param[] handler 处理结构体
+ * @param[] hwirq irq号
+ * @param[] enable 是否使能
+ */
 static inline void plic_toggle(struct plic_handler *handler,
 				int hwirq, int enable)
 {
@@ -182,6 +190,14 @@ static struct irq_chip plic_chip = {
 #endif
 };
 
+/**
+ * @brief 对irq与hwirq建立映射关系，实际上是绑定到一个数据结构中
+ * 
+ * @param[] d 
+ * @param[] irq 
+ * @param[] hwirq 
+ * @return int 
+ */
 static int plic_irqdomain_map(struct irq_domain *d, unsigned int irq,
 			      irq_hw_number_t hwirq)
 {
@@ -190,6 +206,7 @@ static int plic_irqdomain_map(struct irq_domain *d, unsigned int irq,
 	irq_domain_set_info(d, irq, hwirq, &plic_chip, d->host_data,
 			    handle_fasteoi_irq, NULL, NULL);
 	irq_set_noprobe(irq);
+	/* 中断亲和性 */
 	irq_set_affinity(irq, &priv->lmask);
 	return 0;
 }
@@ -202,10 +219,12 @@ static int plic_irq_domain_alloc(struct irq_domain *domain, unsigned int virq,
 	unsigned int type;
 	struct irq_fwspec *fwspec = arg;
 
+	/* 获取硬件中断号，以及中断触发类型 */
 	ret = irq_domain_translate_onecell(domain, fwspec, &hwirq, &type);
 	if (ret)
 		return ret;
 
+	/* 这里nr_irqs应该是该控制器下的中断个数 */
 	for (i = 0; i < nr_irqs; i++) {
 		ret = plic_irqdomain_map(domain, virq + i, hwirq + i);
 		if (ret)
@@ -239,6 +258,7 @@ static void plic_handle_irq(struct irq_desc *desc)
 	chained_irq_enter(chip, desc);
 
 	while ((hwirq = readl(claim))) {
+		/* 根据硬件中断号查找对应的virq */
 		int irq = irq_find_mapping(handler->priv->irqdomain, hwirq);
 
 		if (unlikely(irq <= 0))
@@ -257,6 +277,12 @@ static void plic_set_threshold(struct plic_handler *handler, u32 threshold)
 	writel(threshold, handler->hart_base + CONTEXT_THRESHOLD);
 }
 
+/**
+ * @brief 注销指定cpu下控制器对应的父中断
+ * 
+ * @param[] cpu 
+ * @return int 
+ */
 static int plic_dying_cpu(unsigned int cpu)
 {
 	if (plic_parent_irq)
@@ -265,8 +291,10 @@ static int plic_dying_cpu(unsigned int cpu)
 	return 0;
 }
 
+/* 使能指定cpu下控制器对应的父节点中断 */
 static int plic_starting_cpu(unsigned int cpu)
 {
+	/* 获取当前cpu的handler */
 	struct plic_handler *handler = this_cpu_ptr(&plic_handlers);
 
 	if (plic_parent_irq)
@@ -279,6 +307,13 @@ static int plic_starting_cpu(unsigned int cpu)
 	return 0;
 }
 
+/**
+ * @brief 控制器初始化
+ * 
+ * @param[] node 设备节点
+ * @param[] parent 父节点
+ * @return int 
+ */
 static int __init plic_init(struct device_node *node,
 		struct device_node *parent)
 {
@@ -287,10 +322,12 @@ static int __init plic_init(struct device_node *node,
 	struct plic_priv *priv;
 	struct plic_handler *handler;
 
+	/* 分配私有结构体 */
 	priv = kzalloc(sizeof(*priv), GFP_KERNEL);
 	if (!priv)
 		return -ENOMEM;
 
+	/* 获取该节点的基地址 */
 	priv->regs = of_iomap(node, 0);
 	if (WARN_ON(!priv->regs)) {
 		error = -EIO;
@@ -298,25 +335,31 @@ static int __init plic_init(struct device_node *node,
 	}
 
 	error = -EINVAL;
+	/* 获取节点个数 */
 	of_property_read_u32(node, "riscv,ndev", &nr_irqs);
 	if (WARN_ON(!nr_irqs))
 		goto out_iounmap;
 
+	/* 这里计算当前控制器使用的父控制器的irq节点个数 */
 	nr_contexts = of_irq_count(node);
 	if (WARN_ON(!nr_contexts))
 		goto out_iounmap;
 
 	error = -ENOMEM;
+	/*  */
 	priv->irqdomain = irq_domain_add_linear(node, nr_irqs + 1,
 			&plic_irqdomain_ops, priv);
 	if (WARN_ON(!priv->irqdomain))
 		goto out_iounmap;
 
+	/* 对当前控制器关联的每个父控制器中断节点进行配置 */
 	for (i = 0; i < nr_contexts; i++) {
 		struct of_phandle_args parent;
 		irq_hw_number_t hwirq;
 		int cpu, hartid;
 
+		/* 对父节点对应的irq进行解析 */
+		/* 获取index对应到的父节点 */
 		if (of_irq_parse_one(node, i, &parent)) {
 			pr_err("failed to parse parent for context %d.\n", i);
 			continue;
@@ -326,6 +369,8 @@ static int __init plic_init(struct device_node *node,
 		 * Skip contexts other than external interrupts for our
 		 * privilege level.
 		 */
+		/* 这里会跳过与当前特权级不匹配的中断节点，也即在s模式下仅支持9号外部中断，m模式下
+		仅支持11号外部中断 */
 		if (parent.args[0] != RV_IRQ_EXT)
 			continue;
 
@@ -335,6 +380,7 @@ static int __init plic_init(struct device_node *node,
 			continue;
 		}
 
+		/* 获取具体的cpu */
 		cpu = riscv_hartid_to_cpuid(hartid);
 		if (cpu < 0) {
 			pr_warn("Invalid cpuid for context %d\n", i);
@@ -342,9 +388,13 @@ static int __init plic_init(struct device_node *node,
 		}
 
 		/* Find parent domain and register chained handler */
+		/* 查找父节点的domain，并且注册链式处理， 注意这里只会进来一次，也即从设备树中获取一个父节点
+		也只注册一次 */
 		if (!plic_parent_irq && irq_find_host(parent.np)) {
+			/* 获取当前节点在父节点中对应的irq */
 			plic_parent_irq = irq_of_parse_and_map(node, i);
 			if (plic_parent_irq)
+				/* 在父节点的irq中注册处理函数 */
 				irq_set_chained_handler(plic_parent_irq,
 							plic_handle_irq);
 		}
@@ -361,15 +411,19 @@ static int __init plic_init(struct device_node *node,
 			goto done;
 		}
 
+		/* 设置该中断关联的cpu */
 		cpumask_set_cpu(cpu, &priv->lmask);
 		handler->present = true;
+		/* 当前cpu对应的中断控制基地址 */
 		handler->hart_base =
 			priv->regs + CONTEXT_BASE + i * CONTEXT_PER_HART;
 		raw_spin_lock_init(&handler->enable_lock);
+		/* 使能寄存器基地址 */
 		handler->enable_base =
 			priv->regs + ENABLE_BASE + i * ENABLE_PER_HART;
 		handler->priv = priv;
 done:
+		/* 失能该核下的所有中断 */
 		for (hwirq = 1; hwirq <= nr_irqs; hwirq++)
 			plic_toggle(handler, hwirq, 0);
 		nr_handlers++;

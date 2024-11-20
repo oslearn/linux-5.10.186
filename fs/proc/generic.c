@@ -394,6 +394,15 @@ out_free_entry:
 	return NULL;
 }
 
+/**
+ * @brief 在proc中创建文件目录
+ * 
+ * @param[] parent 
+ * @param[] name 
+ * @param[] mode 
+ * @param[] nlink 
+ * @return struct proc_dir_entry* 
+ */
 static struct proc_dir_entry *__proc_create(struct proc_dir_entry **parent,
 					  const char *name,
 					  umode_t mode,
@@ -543,6 +552,15 @@ struct proc_dir_entry *proc_create_mount_point(const char *name)
 }
 EXPORT_SYMBOL(proc_create_mount_point);
 
+/**
+ * @brief 该函数用于在proc中创建目录
+ * 
+ * @param[] name 
+ * @param[] mode 
+ * @param[] parent 父文件目录
+ * @param[] data 
+ * @return struct proc_dir_entry* 
+ */
 struct proc_dir_entry *proc_create_reg(const char *name, umode_t mode,
 		struct proc_dir_entry **parent, void *data)
 {
@@ -649,6 +667,16 @@ static const struct proc_ops proc_single_ops = {
 	.proc_release	= single_release,
 };
 
+/**
+ * @brief 
+ * 
+ * @param[] name 要注册的文件名字
+ * @param[] mode 
+ * @param[] parent 父目录
+ * @param[] show show函数
+ * @param[] data 数据，在为tty驱动创建目录的时候，这里传入的值就是驱动tty_driver指针
+ * @return struct proc_dir_entry* 
+ */
 struct proc_dir_entry *proc_create_single_data(const char *name, umode_t mode,
 		struct proc_dir_entry *parent,
 		int (*show)(struct seq_file *, void *), void *data)

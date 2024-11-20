@@ -17,7 +17,9 @@
 
 struct boot_params boot_params __attribute__((aligned(16)));
 
+/* 也即这里设置堆的地址地址为bss段结束的地址 */
 char *HEAP = _end;
+/* 堆空间的结束地址 */
 char *heap_end = _end;		/* Default end of heap = no heap */
 
 /*
@@ -61,16 +63,19 @@ static void copy_boot_params(void)
  * set the keyboard repeat rate to maximum.  Unclear why the latter
  * is done here; this might be possible to kill off as stale code.
  */
+/* 查询 BIOS 给出的键盘锁定状态，并将键盘重复率设置为最大。 不清楚为什么在这里做后者;这有可能作为过时的代码被扼杀。 */
 static void keyboard_init(void)
 {
 	struct biosregs ireg, oreg;
 	initregs(&ireg);
 
 	ireg.ah = 0x02;		/* Get keyboard status */
+	/* 调用0x16中断来获取键盘状态 */
 	intcall(0x16, &ireg, &oreg);
 	boot_params.kbd_status = oreg.al;
 
 	ireg.ax = 0x0305;	/* Set keyboard repeat rate */
+	/* 设置键盘的按键检测频率 */
 	intcall(0x16, &ireg, NULL);
 }
 
@@ -112,6 +117,10 @@ static void set_bios_mode(void)
 #endif
 }
 
+/**
+ * @brief 这里设置堆空间的结束地址
+ * 
+ */
 static void init_heap(void)
 {
 	char *stack_end;
@@ -119,6 +128,7 @@ static void init_heap(void)
 	if (boot_params.hdr.loadflags & CAN_USE_HEAP) {
 		asm("leal %P1(%%esp),%0"
 		    : "=r" (stack_end) : "i" (-STACK_SIZE));
+		/* stack_end = esp - STACK_SIZE */
 
 		heap_end = (char *)
 			((size_t)boot_params.hdr.heap_end_ptr + 0x200);
@@ -134,11 +144,17 @@ static void init_heap(void)
 void main(void)
 {
 	/* First, copy the boot header into the "zeropage" */
+	/* 
+	将header.S中定义的 hdr 结构中的内容拷贝到 boot_params 结构的字段 struct setup_header hdr 中。
+	如果内核是通过老的命令行协议运行起来的，那么就更新内核的命令行指针。
+	 */
 	copy_boot_params();
 
 	/* Initialize the early-boot console */
 	console_init();
+	/* 如果命令行参数定义了debug，则这里会输出提示 */
 	if (cmdline_find_option_bool("debug"))
+	/* 函数定义在arch/x86/boot/tty.c中 */
 		puts("early console in setup code\n");
 
 	/* End of heap check */
@@ -152,14 +168,17 @@ void main(void)
 	}
 
 	/* Tell the BIOS what CPU mode we intend to run in. */
+	/* 同样是通过系统调用的方式告诉BIOS */
 	set_bios_mode();
 
 	/* Detect memory layout */
+	/* 内存分布侦测 */
 	detect_memory();
 
 	/* Set keyboard repeat rate (why?) and query the lock flags */
 	keyboard_init();
 
+/* 后续代码是进行查询相关信息 */
 	/* Query Intel SpeedStep (IST) information */
 	query_ist();
 
@@ -174,8 +193,10 @@ void main(void)
 #endif
 
 	/* Set the video mode */
+	/* 这里显卡的显示模式，并会写到boot_params.hdr.vid_mode中 */
 	set_video();
 
 	/* Do the last things and invoke protected mode */
+	/*  arch/x86/boot/pm.c */
 	go_to_protected_mode();
 }

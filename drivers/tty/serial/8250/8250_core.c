@@ -401,6 +401,7 @@ static const struct uart_8250_ops univ8250_driver_ops = {
 	.setup_timer	= univ8250_setup_timer,
 };
 
+/* 这里定义了该8250驱动支持的所有串口的结构体 */
 static struct uart_8250_port serial8250_ports[UART_NR];
 
 /**
@@ -499,6 +500,17 @@ static inline void serial8250_apply_quirks(struct uart_8250_port *up)
 	up->port.quirks |= skip_txen_test ? UPQ_NO_TXEN_TEST : 0;
 }
 
+/* 
+
+serial8250_isa_init_ports() 函数是 Linux 内核中的一个静态函数，它用于初始化基于 ISA 总线的 8250 系列串口控制器。
+该函数主要执行以下任务：
+- 检测和识别系统上存在的 8250 系列串口控制器。它会扫描系统上的 ISA 总线，并尝试识别和注册与 8250 系列控制器兼容的设备。
+- 针对每个识别出的串口控制器，进行相应的配置和初始化。这包括设置波特率、数据位、停止位、校验位等串口参数，以及使能串口中断和 FIFO 缓冲区。
+- 注册每个已初始化的串口设备，使其可以在后续的操作中被使用。通过调用 uart_register_driver() 函数，将初始化后的串口设备注册到 Linux 的字符设备框架中，
+	以便其他模块或用户空间程序可以访问和使用这些串口。
+总体而言，serial8250_isa_init_ports() 函数的作用是在 Linux 内核启动期间，初始化系统上的基于 ISA 总线的 8250 系列串口控制器，
+	并注册相应的串口设备，以便后续的输入输出操作可以通过这些串口进行。
+ */
 static void __init serial8250_isa_init_ports(void)
 {
 	struct uart_8250_port *up;
@@ -513,17 +525,22 @@ static void __init serial8250_isa_init_ports(void)
 		nr_uarts = UART_NR;
 
 	for (i = 0; i < nr_uarts; i++) {
+		/* 获取对应的port */
 		struct uart_8250_port *up = &serial8250_ports[i];
 		struct uart_port *port = &up->port;
 
 		port->line = i;
+		/* 设置该port的操作函数 */
 		serial8250_init_port(up);
 		if (!base_ops)
+			/* 如果base_ops为NULL，则这里设置为port的ops */
 			base_ops = port->ops;
 		port->ops = &univ8250_port_ops;
 
+		/* 初始化用于轮询模式的定时器 */
 		timer_setup(&up->timer, serial8250_timeout, 0);
 
+		/* 这里将uart_8250_port的ops设置为univ8250_driver_ops */
 		up->ops = &univ8250_driver_ops;
 
 		/*
@@ -535,12 +552,16 @@ static void __init serial8250_isa_init_ports(void)
 	}
 
 	/* chain base port ops to support Remote Supervisor Adapter */
+	/* 这里相当与进行了拷贝 */
 	univ8250_port_ops = *base_ops;
+	/* 这里主要看是否支持rsa模式 */
 	univ8250_rsa_support(&univ8250_port_ops);
 
+	/* 这里主要是看是否为共享中断 */
 	if (share_irqs)
 		irqflag = IRQF_SHARED;
 
+	/* 这里进行默认串口配置 */
 	for (i = 0, up = serial8250_ports;
 	     i < ARRAY_SIZE(old_serial_port) && i < nr_uarts;
 	     i++, up++) {
@@ -562,26 +583,36 @@ static void __init serial8250_isa_init_ports(void)
 	}
 }
 
+/**
+ * @brief 该函数负责对该驱动支持的每一个port创建驱动和设备？？？？
+ * 
+ * @param[] drv 串口驱动
+ * @param[] dev 平台总线设备
+ */
 static void __init
 serial8250_register_ports(struct uart_driver *drv, struct device *dev)
 {
 	int i;
 
 	for (i = 0; i < nr_uarts; i++) {
+		/* 获取每一个port */
 		struct uart_8250_port *up = &serial8250_ports[i];
 
 		if (up->port.type == PORT_8250_CIR)
 			continue;
 
+		/* 如果port的设备不为空，继续 */
 		if (up->port.dev)
 			continue;
 
+		/* 将uart_port中的dev指向平台设备，这里的指针指向的是父设备 */
 		up->port.dev = dev;
 
 		if (uart_console_enabled(&up->port))
 			pm_runtime_get_sync(up->port.dev);
 
 		serial8250_apply_quirks(up);
+		/* 为 */
 		uart_add_one_port(drv, &up->port);
 	}
 }
@@ -722,6 +753,16 @@ static struct uart_driver serial8250_reg = {
  * Setup an 8250 port structure prior to console initialisation.  Use
  * after console initialisation will cause undefined behaviour.
  */
+
+
+
+
+/**
+ * @brief 早期串口初始化函数
+ * 
+ * @param[] port 
+ * @return int 
+ */
 int __init early_serial_setup(struct uart_port *port)
 {
 	struct uart_port *p;
@@ -729,6 +770,7 @@ int __init early_serial_setup(struct uart_port *port)
 	if (port->line >= ARRAY_SIZE(serial8250_ports) || nr_uarts == 0)
 		return -ENODEV;
 
+	/*  */
 	serial8250_isa_init_ports();
 	p = &serial8250_ports[port->line].port;
 	p->iobase       = port->iobase;
@@ -812,6 +854,7 @@ EXPORT_SYMBOL(serial8250_resume_port);
  * Register a set of serial devices attached to a platform device.  The
  * list is terminated with a zero flags entry, which means we expect
  * all entries to have at least UPF_BOOT_AUTOCONF set.
+ * 注册一组连接到平台设备的串行设备。该列表以零标志条目终止，这意味着我们希望所有条目至少都设置了UPF_BOOT_AUTOCONF。
  */
 static int serial8250_probe(struct platform_device *dev)
 {
@@ -824,6 +867,7 @@ static int serial8250_probe(struct platform_device *dev)
 	if (share_irqs)
 		irqflag = IRQF_SHARED;
 
+	/* 这里负责将平台设备串口的内容保存到uart_port结构体中 */
 	for (i = 0; p && p->flags != 0; p++, i++) {
 		uart.port.iobase	= p->iobase;
 		uart.port.membase	= p->membase;
@@ -848,6 +892,7 @@ static int serial8250_probe(struct platform_device *dev)
 		uart.port.pm		= p->pm;
 		uart.port.dev		= &dev->dev;
 		uart.port.irqflags	|= irqflag;
+		/* 对该串口设备进行注册 */
 		ret = serial8250_register_8250_port(&uart);
 		if (ret < 0) {
 			dev_err(&dev->dev, "unable to register port at index %d "
@@ -926,6 +971,12 @@ static struct platform_device *serial8250_isa_devs;
  */
 static DEFINE_MUTEX(serial_mutex);
 
+/**
+ * @brief 
+ * 
+ * @param[] port 要寻找的uart_port
+ * @return struct uart_8250_port* 返回查找到的该驱动下的未使用的port
+ */
 static struct uart_8250_port *serial8250_find_match_or_unused(struct uart_port *port)
 {
 	int i;
@@ -933,12 +984,14 @@ static struct uart_8250_port *serial8250_find_match_or_unused(struct uart_port *
 	/*
 	 * First, find a port entry which matches.
 	 */
+	/* 首先通过两个port的iotype进行匹配 */
 	for (i = 0; i < nr_uarts; i++)
 		if (uart_match_port(&serial8250_ports[i].port, port))
 			return &serial8250_ports[i];
 
 	/* try line number first if still available */
 	i = port->line;
+	/* 获得待查询port的line */
 	if (i < nr_uarts && serial8250_ports[i].port.type == PORT_UNKNOWN &&
 			serial8250_ports[i].port.iobase == 0)
 		return &serial8250_ports[i];
@@ -946,7 +999,9 @@ static struct uart_8250_port *serial8250_find_match_or_unused(struct uart_port *
 	 * We didn't find a matching entry, so look for the first
 	 * free entry.  We look for one which hasn't been previously
 	 * used (indicated by zero iobase).
+	 * 我们没有找到匹配的条目，所以请查找第一个空闲条目。我们寻找一个以前没有使用过的（由零iobase表示）。
 	 */
+	/*  */
 	for (i = 0; i < nr_uarts; i++)
 		if (serial8250_ports[i].port.type == PORT_UNKNOWN &&
 		    serial8250_ports[i].port.iobase == 0)
@@ -955,6 +1010,7 @@ static struct uart_8250_port *serial8250_find_match_or_unused(struct uart_port *
 	/*
 	 * That also failed.  Last resort is to find any entry which
 	 * doesn't have a real port associated with it.
+	 * 这也失败了。最后的办法是找到任何没有真正端口关联的条目。
 	 */
 	for (i = 0; i < nr_uarts; i++)
 		if (serial8250_ports[i].port.type == PORT_UNKNOWN)
@@ -991,6 +1047,13 @@ static void serial_8250_overrun_backoff_work(struct work_struct *work)
  *
  *	On success the port is ready to use and the line number is returned.
  */
+
+/**
+ * @brief 首先会从该驱动默认的port中去查找，然后对port进行初始化，如果之前已经注册了则会进行移除然后重新初始化
+ * 
+ * @param[] up 
+ * @return int 
+ */
 int serial8250_register_8250_port(struct uart_8250_port *up)
 {
 	struct uart_8250_port *uart;
@@ -1001,11 +1064,14 @@ int serial8250_register_8250_port(struct uart_8250_port *up)
 
 	mutex_lock(&serial_mutex);
 
+	/* 从驱动对应的port中查找匹配的port */
 	uart = serial8250_find_match_or_unused(&up->port);
 	if (uart && uart->port.type != PORT_8250_CIR) {
+		/* 在8250的默认情况下，这里为= PORT_8250; */
 		struct mctrl_gpios *gpios;
 
 		if (uart->port.dev)
+		/* 如果不为空，这里会首先进行移除之前的设备，然后后续重新创建 */
 			uart_remove_one_port(&serial8250_reg, &uart->port);
 
 		uart->port.iobase       = up->port.iobase;
@@ -1059,9 +1125,11 @@ int serial8250_register_8250_port(struct uart_8250_port *up)
 			}
 		}
 
+		/*  */
 		serial8250_set_defaults(uart);
 
 		/* Possibly override default I/O functions.  */
+		/* 这里可能会覆盖默认的函数 */
 		if (up->port.serial_in)
 			uart->port.serial_in = up->port.serial_in;
 		if (up->port.serial_out)
@@ -1100,6 +1168,7 @@ int serial8250_register_8250_port(struct uart_8250_port *up)
 						&uart->capabilities);
 
 			serial8250_apply_quirks(uart);
+			/* 感觉这里是重新进行了port的添加 */
 			ret = uart_add_one_port(&serial8250_reg,
 						&uart->port);
 			if (ret)
@@ -1179,9 +1248,11 @@ static int __init serial8250_init(void)
 {
 	int ret;
 
+	/* 这里nr_uarts的值为CONFIG_SERIAL_8250_RUNTIME_UARTS */
 	if (nr_uarts == 0)
 		return -ENODEV;
 
+	/* isa 总线8250串口控制器驱动函数，初始化该驱动支持的所有串口，然后进行默认串口配置 */
 	serial8250_isa_init_ports();
 
 	pr_info("Serial: 8250/16550 driver, %d ports, IRQ sharing %sabled\n",
@@ -1191,8 +1262,10 @@ static int __init serial8250_init(void)
 	ret = sunserial_register_minors(&serial8250_reg, UART_NR);
 #else
 	serial8250_reg.nr = UART_NR;
+	/* 注册8250驱动 */
 	ret = uart_register_driver(&serial8250_reg);
 #endif
+	/* 正常情况下这里应该是返回0 */
 	if (ret)
 		goto out;
 
@@ -1200,6 +1273,7 @@ static int __init serial8250_init(void)
 	if (ret)
 		goto unreg_uart_drv;
 
+	/* 这里创建了平台设备的结构体，并命名为serial8250，并初始化了结构体中相关设备 */
 	serial8250_isa_devs = platform_device_alloc("serial8250",
 						    PLAT8250_DEV_LEGACY);
 	if (!serial8250_isa_devs) {
@@ -1207,10 +1281,12 @@ static int __init serial8250_init(void)
 		goto unreg_pnp;
 	}
 
+	/* 添加平台设备 */
 	ret = platform_device_add(serial8250_isa_devs);
 	if (ret)
 		goto put_dev;
 
+	/* 为该驱动支持的所有串口进行注册设备，并建立设备与驱动之间的联系 */
 	serial8250_register_ports(&serial8250_reg, &serial8250_isa_devs->dev);
 
 	ret = platform_driver_register(&serial8250_isa_driver);

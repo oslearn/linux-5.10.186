@@ -76,6 +76,12 @@ EXPORT_SYMBOL_GPL(llist_del_first);
  * Reverse the order of a chain of llist entries and return the
  * new first entry.
  */
+/* 
+反转llist链的顺序
+* @head: 要反转的列表的第一个项目
+*
+ * 反转llist条目链的顺序，并返回新的第一个条目。
+ */
 struct llist_node *llist_reverse_order(struct llist_node *head)
 {
 	struct llist_node *new_head = NULL;

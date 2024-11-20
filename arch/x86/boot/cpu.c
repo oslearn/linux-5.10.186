@@ -70,13 +70,27 @@ static void show_cap_strs(u32 *err_flags)
 #endif
 }
 
+
+/**
+ * @brief 检查cpu级别以确定系统是否能够在当前的CPU上运行
+ * 
+ * @return int 
+ */
 int validate_cpu(void)
 {
 	u32 *err_flags;
 	int cpu_level, req_level;
 
+/* 
+1、得到当前系统的CPU级别，并且和系统预设的最低CPU级别进行比较。如果不满足条件，则不允许系统运行。
+2、还做了大量的其他检测和设置工作，下面就简单介绍一些：
+	1）检查cpu标志，如果cpu是64位cpu，那么就设置long mode, 
+	2) 检查CPU的制造商，根据制造商的不同，设置不同的CPU选项。比如对于AMD出厂的cpu，如果不支持 SSE+SSE2，那么就禁止这些选项。
+ */
 	check_cpu(&cpu_level, &req_level, &err_flags);
 
+	/* validate_cpu 调用了check_cpu方法得到当前系统的CPU级别，并且和系统预设的最低CPU级别进行比较。
+	如果不满足条件，则不允许系统运行。 */
 	if (cpu_level < req_level) {
 		printf("This kernel requires an %s CPU, ",
 		       cpu_name(req_level));

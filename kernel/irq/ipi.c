@@ -283,6 +283,7 @@ int __ipi_send_mask(struct irq_desc *desc, const struct cpumask *dest)
 	if (irq_domain_is_ipi_per_cpu(data->domain)) {
 		unsigned int base = data->irq;
 
+		/* 往每个cpu发送指定的中断 */
 		for_each_cpu(cpu, dest) {
 			unsigned irq = base + cpu - data->common->ipi_offset;
 

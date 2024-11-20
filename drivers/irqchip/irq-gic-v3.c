@@ -39,6 +39,7 @@
 
 #define GIC_IRQ_TYPE_PARTITION	(GIC_IRQ_TYPE_LPI + 1)
 
+/* redistribute结构体 */
 struct redist_region {
 	void __iomem		*redist_base;
 	phys_addr_t		phys_base;
@@ -1240,6 +1241,7 @@ static void __init gic_smp_init(void)
 	if (WARN_ON(base_sgi <= 0))
 		return;
 
+	/* 为每个cpu注册ipi中断，共注册8个 */
 	set_smp_ipi_range(base_sgi, 8);
 }
 
@@ -1734,6 +1736,17 @@ static void gic_enable_nmi_support(void)
 		gic_chip.flags |= IRQCHIP_SUPPORTS_NMI;
 }
 
+
+/**
+ * @brief 
+ * 
+ * @param[] dist_base 基地址
+ * @param[] rdist_regs redist结构体数组基地址
+ * @param[] nr_redist_regions redist个数
+ * @param[] redist_stride redist寄存器步长
+ * @param[] handle 固件节点，或者设备句柄
+ * @return int 
+ */
 static int __init gic_init_bases(void __iomem *dist_base,
 				 struct redist_region *rdist_regs,
 				 u32 nr_redist_regions,
@@ -1749,6 +1762,7 @@ static int __init gic_init_bases(void __iomem *dist_base,
 	if (static_branch_likely(&supports_deactivate_key))
 		pr_info("GIC: Using split EOI/Deactivate mode\n");
 
+	/* 对gic结构体进行初始化 */
 	gic_data.fwnode = handle;
 	gic_data.dist_base = dist_base;
 	gic_data.redist_regions = rdist_regs;
@@ -1758,6 +1772,7 @@ static int __init gic_init_bases(void __iomem *dist_base,
 	/*
 	 * Find out how many interrupts are supported.
 	 */
+	/* 获取类型 */
 	typer = readl_relaxed(gic_data.dist_base + GICD_TYPER);
 	gic_data.rdists.gicd_typer = typer;
 
@@ -1774,6 +1789,7 @@ static int __init gic_init_bases(void __iomem *dist_base,
 	if (!(gic_data.flags & FLAGS_WORKAROUND_CAVIUM_ERRATUM_38539))
 		gic_data.rdists.gicd_typer2 = readl_relaxed(gic_data.dist_base + GICD_TYPER2);
 
+	/* 这里指定irq控制器的domain */
 	gic_data.domain = irq_domain_create_tree(handle, &gic_irq_domain_ops,
 						 &gic_data);
 	gic_data.rdists.rdist = alloc_percpu(typeof(*gic_data.rdists.rdist));
@@ -1801,14 +1817,18 @@ static int __init gic_init_bases(void __iomem *dist_base,
 
 	set_handle_irq(gic_handle_irq);
 
+	/*  */
 	gic_update_rdist_properties();
 
 	gic_dist_init();
 	gic_cpu_init();
+	/* smp初始化，这里主要的也就是注册ipi中断 */
 	gic_smp_init();
 	gic_cpu_pm_init();
 
+	/* 如果支持lpi */
 	if (gic_dist_supports_lpis()) {
+		/* its  中断转换服务 初始化 */
 		its_init(handle, &gic_data.rdists, gic_data.domain);
 		its_cpu_init();
 	} else {
@@ -1969,21 +1989,25 @@ static int __init gic_of_init(struct device_node *node, struct device_node *pare
 	u32 nr_redist_regions;
 	int err, i;
 
+	/* 获取基地址 */
 	dist_base = of_iomap(node, 0);
 	if (!dist_base) {
 		pr_err("%pOF: unable to map gic dist registers\n", node);
 		return -ENXIO;
 	}
 
+	/* 判断中断类型 */
 	err = gic_validate_dist_version(dist_base);
 	if (err) {
 		pr_err("%pOF: no distributor detected, giving up\n", node);
 		goto out_unmap_dist;
 	}
 
+	/* redistributor的个数 */
 	if (of_property_read_u32(node, "#redistributor-regions", &nr_redist_regions))
 		nr_redist_regions = 1;
 
+	/* 分配rdistribute */
 	rdist_regs = kcalloc(nr_redist_regions, sizeof(*rdist_regs),
 			     GFP_KERNEL);
 	if (!rdist_regs) {
@@ -2005,6 +2029,7 @@ static int __init gic_of_init(struct device_node *node, struct device_node *pare
 		rdist_regs[i].phys_base = res.start;
 	}
 
+	/* 指定redistributor的步长，必须是64KB的倍数 */
 	if (of_property_read_u64(node, "redistributor-stride", &redist_stride))
 		redist_stride = 0;
 

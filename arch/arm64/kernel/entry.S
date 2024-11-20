@@ -60,6 +60,7 @@
 #define BAD_FIQ		2
 #define BAD_ERROR	3
 
+/* 宏定义：先检查栈空间是否溢出 然后跳转到指定的异常处理标签label */
 	.macro kernel_ventry, el, label, regsize = 64
 	.align 7
 .Lventry_start\@:
@@ -90,6 +91,7 @@
 	tbnz	x0, #THREAD_SHIFT, 0f
 	sub	x0, sp, x0			// x0'' = sp' - x0' = (sp + x0) - sp = x0
 	sub	sp, sp, x0			// sp'' = sp' - x0 = (sp + x0) - x0 = sp
+	/* 跳转到指定的异常处理标签 */
 	b	el\()\el\()_\label
 
 0:
@@ -547,13 +549,17 @@ alternative_else_nop_endif
 /*
  * Exception vectors.
  */
+/* 异常向量表 */
+
 	.pushsection ".entry.text", "ax"
 
 	.align	11
 SYM_CODE_START(vectors)
+/* 异常等级 标号  也即这里跳转到el1_sync_invalid执行 */
 	kernel_ventry	1, sync_invalid			// Synchronous EL1t
 	kernel_ventry	1, irq_invalid			// IRQ EL1t
 	kernel_ventry	1, fiq_invalid			// FIQ EL1t
+	/* 发生了错误 执行 el1_error_invalid */
 	kernel_ventry	1, error_invalid		// Error EL1t
 
 	kernel_ventry	1, sync				// Synchronous EL1h
@@ -660,14 +666,17 @@ SYM_CODE_END(el1_error_invalid)
 /*
  * EL1 mode handlers.
  */
+/* 同步异常处理入口 */
 	.align	6
 SYM_CODE_START_LOCAL_NOALIGN(el1_sync)
 	kernel_entry 1
 	mov	x0, sp
+	/* 跳转到同步异常处理 */
 	bl	el1_sync_handler
 	kernel_exit 1
 SYM_CODE_END(el1_sync)
 
+/* el1下的中断 */
 	.align	6
 SYM_CODE_START_LOCAL_NOALIGN(el1_irq)
 	kernel_entry 1

@@ -69,6 +69,7 @@ static inline u32 inl(u16 port)
 	return v;
 }
 
+/* 对 I/O 端口 0x80 写入任何的字节都将得到 1 ms 的延时 */
 static inline void io_delay(void)
 {
 	const u16 DELAY_PORT = 0x80;
@@ -205,6 +206,7 @@ extern char _end[];
 extern char *HEAP;
 extern char *heap_end;
 #define RESET_HEAP() ((void *)( HEAP = _end ))
+/* 也即这里是简单的增加HEAP的指针，因此这里应该不存在堆的释放 */
 static inline char *__get_heap(size_t s, size_t a, size_t n)
 {
 	char *tmp;
@@ -214,9 +216,14 @@ static inline char *__get_heap(size_t s, size_t a, size_t n)
 	HEAP += s*n;
 	return tmp;
 }
+/* 调用了 __get_heap 函数来进行内存的分配。__get_heap 需要下面3个参数来进行内存分配操作：
+- 某个数据类型所占用的字节数
+- __alignof__(type) 返回对于请求的数据类型需要怎样的对齐方式 ( 根据我的了解这个是 gcc 提供的一个功能 ）
+- n 需要分配多少个对应数据类型的对象 */
 #define GET_HEAP(type, n) \
 	((type *)__get_heap(sizeof(type),__alignof__(type),(n)))
 
+/* 也即查询heap是否有指定大小的空间可以使用 */
 static inline bool heap_free(size_t n)
 {
 	return (int)(heap_end-HEAP) >= (int)n;

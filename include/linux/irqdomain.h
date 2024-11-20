@@ -60,9 +60,19 @@ struct irq_affinity_desc;
  * This structure, directly modeled after of_phandle_args, is used to
  * pass a device-specific description of an interrupt.
  */
+/**
+struct irq_fwspec - 通用的中断规范结构体
+@fwnode:		指向固件特定描述符的指针
+@param_count:	设备特定参数的数量
+@param:		设备特定参数
+此结构体直接基于of_phandle_args进行建模，用于传递关于中断的设备特定描述。
+ */
 struct irq_fwspec {
+	/*  */
 	struct fwnode_handle *fwnode;
+	/* 参数个数 */
 	int param_count;
+	/* 参数list */
 	u32 param[IRQ_DOMAIN_IRQ_SPEC_PARAMS];
 };
 
@@ -159,11 +169,14 @@ struct irq_domain_chip_generic;
  * @revmap_tree: Radix map tree for hwirqs that don't fit in the linear map
  * @linear_revmap: Linear table of hwirq->virq reverse mappings
  */
+/* 硬件中断编号转换对象 */
 struct irq_domain {
 	struct list_head link;
 	const char *name;
 	const struct irq_domain_ops *ops;
+	/* 指向创建时传入的私有结构体 */
 	void *host_data;
+	/* 标识，包括是否支持级联，如果支持级联，且ops->alloc不为NULL，则设置标识IRQ_DOMAIN_FLAG_HIERARCHY */
 	unsigned int flags;
 	unsigned int mapcount;
 
@@ -179,8 +192,13 @@ struct irq_domain {
 #endif
 
 	/* reverse map data. The linear map gets appended to the irq_domain */
+	/* 该domain支持的硬件中断个数 */
 	irq_hw_number_t hwirq_max;
+
+	/* 直接映射中断个数 */
 	unsigned int revmap_direct_max_irq;
+
+	/* 线性映射 */
 	unsigned int revmap_size;
 	struct radix_tree_root revmap_tree;
 	struct mutex revmap_tree_mutex;
@@ -316,6 +334,7 @@ static inline struct irq_domain *irq_find_host(struct device_node *node)
 {
 	struct irq_domain *d;
 
+	/* 根据父节点，查找该节点对应的domain */
 	d = irq_find_matching_host(node, DOMAIN_BUS_WIRED);
 	if (!d)
 		d = irq_find_matching_host(node, DOMAIN_BUS_ANY);
@@ -329,6 +348,16 @@ static inline struct irq_domain *irq_find_host(struct device_node *node)
  * @size: Number of interrupts in the domain.
  * @ops: map/unmap domain callbacks
  * @host_data: Controller private data pointer
+ */
+
+/**
+ * @brief 
+ * 
+ * @param[] of_node 当前控制器对应的设备树节点
+ * @param[] size 中断数
+ * @param[] ops domain操作函数
+ * @param[] host_data 控制器的私有结构体
+ * @return struct irq_domain* 
  */
 static inline struct irq_domain *irq_domain_add_linear(struct device_node *of_node,
 					 unsigned int size,

@@ -279,6 +279,7 @@ section_table:
 	.globl	sentinel
 sentinel:	.byte 0xff, 0xff        /* Used to detect broken loaders */
 
+/* 该结构体中的内容在系统引导阶段会进行填充 */
 	.globl	hdr
 hdr:
 setup_sects:	.byte 0			/* Filled in by build.c */
@@ -289,6 +290,7 @@ vid_mode:	.word SVGA_MODE
 root_dev:	.word 0			/* Filled in by build.c */
 boot_flag:	.word 0xAA55
 
+/* 也即偏移0x200位置处，其他bootloader（非前面的linux自带的bootloader）会直接跳转到该位置进行执行 */
 	# offset 512, entry point
 
 	.globl	_start
@@ -580,9 +582,18 @@ kernel_info_offset:	.long 0			# Filled in by build.c
 
 # End of setup header #####################################################
 
+
+/* 这里也即linux的入口，需要完成下面这些事情：
+  将所有段寄存器的值设置成一样的内容
+  设置堆栈
+  设置 bss （静态变量区）
+  跳转到 main.c 开始执行代码
+*/
 	.section ".entrytext", "ax"
 start_of_setup:
+
 # Force %es = %ds
+/* 将所有的段寄存器的值设置为相同的内容 */
 	movw	%ds, %ax
 	movw	%ax, %es
 	cld
@@ -591,41 +602,97 @@ start_of_setup:
 # which happened to work by accident for the old code.  Recalculate the stack
 # pointer if %ss is invalid.  Otherwise leave it alone, LOADLIN sets up the
 # stack behind its own code, so we can't blindly put it directly past the heap.
+/* 显然，一些旧版本的 LILO 使用 %ss ！= %ds 调用了内核，这恰好是偶然的，适用于旧代码。 
+如果 %ss 无效，则重新计算堆栈指针。 否则就别管它了，LOADLIN 在它自己的代码后面设置了堆栈，
+所以我们不能盲目地把它放在堆后面。 */
 
+
+/* 检查 ss 寄存器的内容，如果寄存器的内容不对，那么将进行更正
+当进入这段代码的时候， ss 寄存器的值可能是以下三种情况之一：
+- ss 寄存器的值是 0x10000 ( 和其他除了 cs 寄存器之外的所有寄存器的一样）
+- ss 寄存器的值不是 0x10000，但是 CAN_USE_HEAP 标志被设置了
+- ss 寄存器的值不是 0x10000，同时 CAN_USE_HEAP 标志没有被设置
+LNOTE：也即这里会判断是否使用了heap，如果没有使用的话，则栈空间的地址为dx直接加上栈的大小，然后设置为sp的值
+下面我们就来分析在这三中情况下，代码都是如何工作的：
+ */
 	movw	%ss, %dx
 	cmpw	%ax, %dx	# %ds == %ss?
+	/* 注意：这里dx的值为sp的值了 */
 	movw	%sp, %dx
+	/* - ss 寄存器的值是 0x10000，在这种情况下，代码将直接跳转到标号为 2 的代码处执行: */
 	je	2f		# -> assume %sp is reasonably set
 
+/* 
+下面让我们来看 ss != ds的情况，首先将 setup code 的结束地址 _end 写入 dx 寄存器。
+然后检查 loadflags 中是否设置了 CAN_USE_HEAP 标志。 根据 kernel boot protocol 的定义，
+loadflags 是一个标志字段。这个字段的 Bit 7 就是 CAN_USE_HEAP 标志：
+CAN_USE_HEAP：将此位设置为 1 以指示在heap_end_ptr中输入的值有效。 如果此字段已清除，则某些设置代码功能将被禁用。
+ */
 	# Invalid %ss, make up a new stack
 	movw	$_end, %dx
 	testb	$CAN_USE_HEAP, loadflags
+/* 
+如果 CAN_USE_HEAP 被置位，那么将 heap_end_ptr 放入 dx 寄存器，然后加上 STACK_SIZE 
+（最小堆栈大小是 512 bytes）。在加法完成之后，如果结果没有溢出（CF flag 没有置位，如果置位那么程序就出错了），
+那么就跳转到标号为 2 的代码处继续执行（这段代码的逻辑在1中已经详细介绍了）
+ */
 	jz	1f
 	movw	heap_end_ptr, %dx
+/* 
+最后一种情况就是 CAN_USE_HEAP 没有置位， 那么我们就将 dx 寄存器的值加上 STACK_SIZE，然后跳转到标号为 2 的代码处继续执行
+ */
 1:	addw	$STACK_SIZE, %dx
 	jnc	2f
 	xorw	%dx, %dx	# Prevent wraparound
 
+/*
+这段代码首先将 dx 寄存器的值（就是当前sp 寄存器的值）4字节对齐，然后检查是否为0（如果是0，堆栈就不对了，
+因为堆栈是从大地址向小地址发展的），如果是0，那么就将 dx 寄存器的值设置成 0xfffc （64KB地址段的最后一个4字节地址）。
+如果不是0，那么就保持当前值不变。接下来，就将 ax 寄存器的值（ 0x10000 ）设置到 ss 寄存器，
+并根据 dx 寄存器的值设置正确的 sp。这样我们就得到了正确的堆栈设置
+*/
 2:	# Now %dx should point to the end of our stack space
 	andw	$~3, %dx	# dword align (might as well...)
 	jnz	3f
 	movw	$0xfffc, %dx	# Make sure we're not zero
 3:	movw	%ax, %ss
 	movzwl	%dx, %esp	# Clear upper half of %esp
+	/* 允许中断发生 */
 	sti			# Now we should have a working stack
 
 # We will have entered with %cs = %ds+0x20, normalize %cs so
 # it is on par with the other segments.
+/* 这里负责将cs段地址的值（原来的值为0x1020）也设置为同其他段寄存器的值保持一致
+这里使用了一个小小的技巧来重置 cs 寄存器的内容，下面我们就来仔细分析。 
+这段代码首先将 ds寄存器的值入栈，然后将标号为 6 的代码段地址入栈 ，
+接着执行 lretw 指令，这条指令，将把标号为 6 的内存地址放入 ip 寄存器 
+（instruction pointer），将 ds 寄存器的值放入 cs 寄存器。 
+这样一来 ds 和 cs 段寄存器就拥有了相同的值。
+
+ret 是从过程返回的指令。所以基本上它将返回地址从堆栈弹出到 EIP 寄存器。
+l 前缀在这里表明它是一个 far 过程返回。在这种情况下，指令首先将堆栈中的一个值弹出到 EIP 寄存器，然后将第二个值弹出到 CS 寄存器。
+w 后缀在这里是因为在这一步我们在实模式下运行，并且操作数是 16 位宽。
+ */
 	pushw	%ds
 	pushw	$6f
 	lretw
 6:
 
+/* 在我们正式执行 C 代码之前，我们还有2件事情需要完成。
+1）设置正确的 BSS段 ；
+2）检查 magic 签名。接下来的代码，首先检查 magic 签名 setup_sig，如果签名不对，直接跳转到 setup_bad 部分执行代码 */
 # Check signature at end of setup
 	cmpl	$0x5a5aaa55, setup_sig
 	jne	setup_bad
 
+/* 如果 magic 签名是对的， 那么我们只要设置好 BSS 段，就可以开始执行 C 代码了。 */
 # Zero the bss
+/* BSS 段用来存储那些没有被初始化的静态变量。对于这个段使用的内存， Linux 首先使用下面的代码将其全部清零 */
+/* 
+在这段代码中，首先将 __bss_start 地址放入 di 寄存器，然后将 _end + 3 （4字节对齐） 地址放入 cx，
+接着使用 xor 指令将 ax 寄存器清零，接着计算 BSS 段的大小 （ cx - di ），然后将大小放入 cx 寄存器。
+接下来将 cx 寄存器除4，最后使用 rep; stosl 指令将 ax 寄存器的值（0）写入 寄存器整个 BSS 段。
+ */
 	movw	$__bss_start, %di
 	movw	$_end+3, %cx
 	xorl	%eax, %eax

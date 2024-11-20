@@ -4616,6 +4616,7 @@ static void sched_update_worker(struct task_struct *tsk)
 	}
 }
 
+/* 用户态中断进行退出的时候，如果线程设置了_TIF_NEED_RESCHED标志，则会调用该函数进行调度 */
 asmlinkage __visible void __sched schedule(void)
 {
 	struct task_struct *tsk = current;

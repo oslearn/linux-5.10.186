@@ -691,6 +691,12 @@ static const struct attribute_group pm_qos_flags_attr_group = {
 	.attrs	= pm_qos_flags_attrs,
 };
 
+/**
+ * @brief 创建PM文件
+ * 
+ * @param[] dev 
+ * @return int 
+ */
 int dpm_sysfs_add(struct device *dev)
 {
 	int rc;

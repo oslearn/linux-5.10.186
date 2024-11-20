@@ -602,6 +602,13 @@ static void __init populate_initrd_image(char *err)
 }
 #endif /* CONFIG_BLK_DEV_RAM */
 
+/**
+ * @brief 负责对过渡根文件系统进行解析，如果过渡根文件系统是cpio格式的initramfs和initrd，
+ * 则直接解压并释放到“/”目录中，以initramfs或initrd中的内容对“/”进行初始化，
+ * 而如果是image格式的initrd则需要通过创建虚拟的ramdisk对过渡根文件系统进行挂载才能访问
+ * 
+ * @return int 
+ */
 static int __init populate_rootfs(void)
 {
 	/* Load the built in initramfs */

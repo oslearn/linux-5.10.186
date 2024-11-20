@@ -20,6 +20,14 @@ static int		sched_cmdline_ref;
 static int		sched_tgid_ref;
 static DEFINE_MUTEX(sched_register_mutex);
 
+/**
+ * @brief 
+ * 
+ * @param[] ignore 
+ * @param[] preempt 
+ * @param[] prev 
+ * @param[] next 
+ */
 static void
 probe_sched_switch(void *ignore, bool preempt,
 		   struct task_struct *prev, struct task_struct *next)
@@ -47,6 +55,11 @@ probe_sched_wakeup(void *ignore, struct task_struct *wakee)
 	tracing_record_taskinfo(current, flags);
 }
 
+/**
+ * @brief 调度trace函数注册
+ * 
+ * @return int 
+ */
 static int tracing_sched_register(void)
 {
 	int ret;
@@ -65,6 +78,7 @@ static int tracing_sched_register(void)
 		goto fail_deprobe;
 	}
 
+	/* 调度切换trace函数 */
 	ret = register_trace_sched_switch(probe_sched_switch, NULL);
 	if (ret) {
 		pr_info("sched trace: Couldn't activate tracepoint"
