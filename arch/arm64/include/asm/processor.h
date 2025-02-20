@@ -47,6 +47,7 @@
  */
 
 #define DEFAULT_MAP_WINDOW_64	(UL(1) << VA_BITS_MIN)
+/* vabits_actual为有效的虚拟地址位宽，也即这里表示虚拟地址空间的大小 */
 #define TASK_SIZE_64		(UL(1) << vabits_actual)
 
 #ifdef CONFIG_COMPAT

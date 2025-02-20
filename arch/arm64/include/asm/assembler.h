@@ -361,6 +361,7 @@ alternative_endif
 /*
  * tcr_set_t0sz - update TCR.T0SZ so that we can load the ID map
  */
+/* 设置t0sz 将t0sz中的固定几位赋值到valreg中 */
 	.macro	tcr_set_t0sz, valreg, t0sz
 	bfi	\valreg, \t0sz, #TCR_T0SZ_OFFSET, #TCR_TxSZ_WIDTH
 	.endm
@@ -461,6 +462,7 @@ USER(\label, ic	ivau, \tmp2)			// invalidate I line PoU
 /*
  * reset_pmuserenr_el0 - reset PMUSERENR_EL0 if PMUv3 present
  */
+/*  性能监控用户使能寄存器：Performance Monitors User Enable Register */
 	.macro	reset_pmuserenr_el0, tmpreg
 	mrs	\tmpreg, id_aa64dfr0_el1
 	sbfx	\tmpreg, \tmpreg, #ID_AA64DFR0_PMUVER_SHIFT, #4
@@ -532,6 +534,8 @@ USER(\label, ic	ivau, \tmp2)			// invalidate I line PoU
 	 *         between 2 and 4 movz/movk instructions (depending on the
 	 *         magnitude and sign of the operand)
 	 */
+/* 将一个立即数常量移动到一个 64 位寄存器中，
+使用 2 到 4 条 movz / movk 指令（具体取决于操作数的大小和符号）。 */
 	.macro	mov_q, reg, val
 	.if (((\val) >> 31) == 0 || ((\val) >> 31) == 0x1ffffffff)
 	movz	\reg, :abs_g1_s:\val
@@ -560,6 +564,12 @@ USER(\label, ic	ivau, \tmp2)			// invalidate I line PoU
  * orr is used as it can cover the immediate value (and is idempotent).
  * In future this may be nop'ed out when dealing with 52-bit kernel VAs.
  * 	ttbr: Value of ttbr to set, modified.
+ */
+/* 
+偏移 ttbr1 以允许设置 48 位内核虚拟地址（VA），同时使用 52 位 PTRS_PER_PGD。
+使用 orr 指令，因为它可以覆盖立即数值（并且是幂等的）。
+在未来，当处理 52 位内核虚拟地址时，这可能会被替换为 nop 指令。
+ttbr：要设置的 `ttbr` 值，已被修改。
  */
 	.macro	offset_ttbr1, ttbr, tmp
 #ifdef CONFIG_ARM64_VA_BITS_52

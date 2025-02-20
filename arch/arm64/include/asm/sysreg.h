@@ -630,12 +630,20 @@
 			 ENDIAN_SET_EL1 | SCTLR_EL1_UCI  | SCTLR_EL1_RES1)
 
 /* MAIR_ELx memory attributes (used by Linux) */
+/* 在MAIR中设置对应的内存属性，每个字段8bit，共支持8个属性值
+不同core下这个值应该是固定的 */
 #define MAIR_ATTR_DEVICE_nGnRnE		UL(0x00)
 #define MAIR_ATTR_DEVICE_nGnRE		UL(0x04)
 #define MAIR_ATTR_DEVICE_GRE		UL(0x0c)
 #define MAIR_ATTR_NORMAL_NC		UL(0x44)
 #define MAIR_ATTR_NORMAL_WT		UL(0xbb)
 #define MAIR_ATTR_NORMAL_TAGGED		UL(0xf0)
+/* 
+5.4下
+MAIR(0xf7, MT_NORMAL_TR)
+MAIR(0xc7, MT_NORMAL_OAI_L2)
+MAIR(0xfc, MT_NORMAL_OAI_L3)
+ */
 #define MAIR_ATTR_NORMAL		UL(0xff)
 #define MAIR_ATTR_MASK			UL(0xff)
 

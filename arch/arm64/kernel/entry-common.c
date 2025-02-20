@@ -262,6 +262,7 @@ static void noinstr el0_da(struct pt_regs *regs, unsigned long esr)
 	enter_from_user_mode();
 	local_daif_restore(DAIF_PROCCTX);
 	far = untagged_addr(far);
+	/* 进入与el0同样的处理流程 */
 	do_mem_abort(far, esr, regs);
 }
 
@@ -279,6 +280,7 @@ static void noinstr el0_ia(struct pt_regs *regs, unsigned long esr)
 
 	enter_from_user_mode();
 	local_daif_restore(DAIF_PROCCTX);
+	/* 进入与el0同样的处理流程 */
 	do_mem_abort(far, esr, regs);
 }
 
@@ -381,6 +383,7 @@ asmlinkage void noinstr el0_sync_handler(struct pt_regs *regs)
 	case ESR_ELx_EC_SVC64:
 		el0_svc(regs);
 		break;
+	/* 低级别发生了数据中止异常 */
 	case ESR_ELx_EC_DABT_LOW:
 		el0_da(regs, esr);
 		break;

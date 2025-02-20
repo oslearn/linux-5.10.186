@@ -31,6 +31,7 @@
 #include <linux/cpumask.h>
 #include <linux/thread_info.h>
 
+/* 定义了每个核的cpu值 */
 DECLARE_PER_CPU_READ_MOSTLY(int, cpu_number);
 
 /*
@@ -40,6 +41,10 @@ DECLARE_PER_CPU_READ_MOSTLY(int, cpu_number);
  * And we can't use this_cpu_ptr() either, as that winds up recursing back
  * here under CONFIG_DEBUG_PREEMPT=y.
  */
+/* 我们不使用 this_cpu_read(cpu_number)，因为它会隐式写入 preempt_count，
+并且会带来我们希望避免的相关（编译器）屏障开销。即使我们处于可抢占状态，值在使用时
+也可能是过时的。此外，我们也不能使用 this_cpu_ptr()，因为在 CONFIG_DEBUG_PREEMPT=y 
+的情况下，这最终会导致递归回到这里。 */
 #define raw_smp_processor_id() (*raw_cpu_ptr(&cpu_number))
 
 /*

@@ -279,6 +279,13 @@ static inline bool pagefault_disabled(void)
  * !CONFIG_PREEMPT_COUNT, this is like a NOP. So the handler won't be disabled.
  * in_atomic() will report different values based on !CONFIG_PREEMPT_COUNT.
  */
+/* 
+页面fault处理程序通常通过 pagefault_disable() 禁用，或者当处于中断上下文中时（通过 in_atomic()）。
+该函数仅应由故障处理程序使用。其他用户应坚持使用 pagefault_disabled()。
+请务必不要使用 preempt_disable() 来禁用故障处理程序。在 !CONFIG_PREEMPT_COUNT 的情况下，
+这就像是一个无操作（NOP）。因此，处理程序不会被禁用。
+in_atomic() 的报告值会根据 !CONFIG_PREEMPT_COUNT 而有所不同。
+ */
 #define faulthandler_disabled() (pagefault_disabled() || in_atomic())
 
 #ifndef ARCH_HAS_NOCACHE_UACCESS

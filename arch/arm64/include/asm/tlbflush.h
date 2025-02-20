@@ -227,6 +227,8 @@ static inline unsigned long get_trans_granule(void)
  *	on top of these routines, since that is our interface to the mmu_gather
  *	API as used by munmap() and friends.
  */
+
+/* flush所有cpu的tlb */
 static inline void local_flush_tlb_all(void)
 {
 	dsb(nshst);

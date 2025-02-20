@@ -497,6 +497,9 @@ config CMA
 	  allocated pages are migrated away to serve the contiguous request.
 
 	  If unsure, say "n".
+	  #这启用了连续内存分配器，它允许其他子系统分配大的物理连续内存块。
+      #CMA 保留一块内存区域，仅允许可移动页面从中分配。这样，内核可以使用这些内存用于页面缓存，
+	  #并且当子系统请求连续区域时，分配的页面会被迁移，以满足连续请求。
 
 config CMA_DEBUG
 	bool "CMA debug messages (DEVELOPMENT)"

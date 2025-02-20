@@ -88,6 +88,7 @@ u64 __cacheline_aligned boot_args[4];
 
 void __init smp_setup_processor_id(void)
 {
+	/* 读取亲和性寄存器 */
 	u64 mpidr = read_cpuid_mpidr() & MPIDR_HWID_BITMASK;
 	set_cpu_logical_map(0, mpidr);
 
@@ -96,7 +97,10 @@ void __init smp_setup_processor_id(void)
 	 * using percpu variable early, for example, lockdep will
 	 * access percpu variable inside lock_release
 	 */
+	/* 在引导 CPU 上清除 __my_cpu_offset，以避免因过早使用每 CPU 变量而导致的挂起，
+	例如，lockdep 将在 lock_release 中访问每 CPU 变量。 */
 	set_my_cpu_offset(0);
+	/* 打印cpu id以及芯片标识 */
 	pr_info("Booting Linux on physical CPU 0x%010lx [0x%08x]\n",
 		(unsigned long)mpidr, read_cpuid_id());
 }
@@ -176,7 +180,7 @@ static void __init smp_build_mpidr_hash(void)
 static void __init setup_machine_fdt(phys_addr_t dt_phys)
 {
 	int size;
-	/* 建立PTE entry映射才能访问物理内存  获得fdt的虚拟地址 */
+	/* 建立获得fdt映射后的虚拟地址 */
 	void *dt_virt = fixmap_remap_fdt(dt_phys, &size, PAGE_KERNEL);
 	const char *name;
 
@@ -283,6 +287,7 @@ static int __init reserve_memblock_reserved_regions(void)
 }
 arch_initcall(reserve_memblock_reserved_regions);
 
+/* 逻辑cpu映射关系 */
 u64 __cpu_logical_map[NR_CPUS] = { [0 ... NR_CPUS-1] = INVALID_HWID };
 
 u64 cpu_logical_map(int cpu)

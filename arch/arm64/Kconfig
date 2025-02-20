@@ -1250,6 +1250,8 @@ config ARM64_SW_TTBR0_PAN
 	  user-space memory directly by pointing TTBR0_EL1 to a reserved
 	  zeroed area and reserved ASID. The user access routines
 	  restore the valid TTBR0_EL1 temporarily.
+	  #启用此选项可以防止内核直接访问用户空间内存，通过将 TTBR0_EL1 指向一个保留的
+	  #零填充区域和保留的 ASID。用户访问例程会临时恢复有效的 TTBR0_EL1。  
 
 config ARM64_TAGGED_ADDR_ABI
 	bool "Enable the tagged user addresses syscall ABI"
@@ -1414,6 +1416,7 @@ menu "ARMv8.1 architectural features"
 
 config ARM64_HW_AFDBM
 	bool "Support for hardware updates of the Access and Dirty page flags"
+	#支持对访问和脏页标志的硬件更新
 	default y
 	help
 	  The ARMv8.1 architecture extensions introduce support for
@@ -1428,6 +1431,12 @@ config ARM64_HW_AFDBM
 	  Kernels built with this configuration option enabled continue
 	  to work on pre-ARMv8.1 hardware and the performance impact is
 	  minimal. If unsure, say Y.
+	  #ARMv8.1 架构扩展引入了对页表条目中的访问和脏信息的硬件更新支持。
+	  #当在支持的处理器上在 TCR_EL1 中启用（HA 和 HD 位）时，对 PTE_AF
+	  #清除的页面的访问将设置此位，而不是引发访问标志故障。同样，对设置了 DBM 位
+	  #的只读页面的写入将清除只读位（AP[2]），而不是引发权限故障。
+
+	  #启用此配置选项构建的内核在 ARMv8.1 之前的硬件上仍然能够正常工作，且性能影响较小。如果不确定，请选择“是”。
 
 config ARM64_PAN
 	bool "Enable support for Privileged Access Never (PAN)"
@@ -1869,6 +1878,7 @@ endif
 
 config RELOCATABLE
 	bool "Build a relocatable kernel image" if EXPERT
+	#构建可重定位的内核映像
 	select ARCH_HAS_RELR
 	default y
 	help
@@ -1879,6 +1889,9 @@ config RELOCATABLE
 	  Since AArch64 uses the RELA relocation format, this requires a
 	  relocation pass at runtime even if the kernel is loaded at the
 	  same address it was linked at.
+	  #这将内核构建为一个位置无关可执行文件（PIE），保留了在运行时将内核二进制文件
+	  #重定位到不同虚拟地址所需的所有重定位元数据，即使内核加载的地址与链接时的地址相同，
+	  #由于 AArch64 使用 RELA 重定位格式，这在运行时仍需进行重定位处理。
 
 config RANDOMIZE_BASE
 	bool "Randomize the address of the kernel image"
@@ -1980,6 +1993,9 @@ config EFI
           clock, and platform reset). A UEFI stub is also provided to
 	  allow the kernel to be booted as an EFI application. This
 	  is only useful on systems that have UEFI firmware.
+	  #该选项提供对 UEFI 固件提供的运行时服务的支持（例如，非易失性变量、
+	  #实时时钟和平台复位）。同时还提供了一个 UEFI stub，使内核能够作为 EFI 
+	  #应用程序启动。这仅在具有 UEFI 固件的系统上有用。
 
 config DMI
 	bool "Enable support for SMBIOS (DMI) tables"

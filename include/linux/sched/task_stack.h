@@ -51,11 +51,18 @@ static inline void setup_thread_stack(struct task_struct *p, struct task_struct 
  * When the stack grows up, this is the highest address.
  * Beyond that position, we corrupt data on the next page.
  */
+/* 
+返回栈上最后一个可用长整型的地址。
+当栈向下生长时，这个地址位于线程信息结构的上方。再往下移动会破坏线程信息结构。
+当栈向上生长时，这个地址是最高地址。在该位置之外，我们会损坏下一页上的数据。
+ */
 static inline unsigned long *end_of_stack(struct task_struct *p)
 {
+/* 栈向上生长 */
 #ifdef CONFIG_STACK_GROWSUP
 	return (unsigned long *)((unsigned long)task_thread_info(p) + THREAD_SIZE) - 1;
 #else
+/* 一般都是向下生长的，因此直接在 */
 	return (unsigned long *)(task_thread_info(p) + 1);
 #endif
 }

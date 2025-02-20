@@ -106,7 +106,14 @@ enum fixed_addresses {
 };
 
 /* 页大小 */
+/* 
+__end_of_permanent_fixed_addresses 标识enum fixed_addresses {页数量
+ */
 #define FIXADDR_SIZE	(__end_of_permanent_fixed_addresses << PAGE_SHIFT)
+/* 
+#define FIXADDR_TOP		(PCI_IO_START - SZ_2M)
+FIXADDR_START 该区域的起始虚拟地址
+ */
 #define FIXADDR_START	(FIXADDR_TOP - FIXADDR_SIZE)
 
 #define FIXMAP_PAGE_IO     __pgprot(PROT_DEVICE_nGnRE)

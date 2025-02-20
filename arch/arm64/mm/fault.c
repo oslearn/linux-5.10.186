@@ -40,10 +40,13 @@
 #include <asm/traps.h>
 
 struct fault_info {
+	/* 处理函数 */
 	int	(*fn)(unsigned long addr, unsigned int esr,
 		      struct pt_regs *regs);
+	/* 信号 */
 	int	sig;
 	int	code;
+	/* 异常信息 */
 	const char *name;
 };
 
@@ -247,18 +250,31 @@ static bool is_el1_instruction_abort(unsigned int esr)
 	return ESR_ELx_EC(esr) == ESR_ELx_EC_IABT_CUR;
 }
 
+/* 
+addr:异常地址
+esr：异常状态寄存器
+regs：异常上下文
+
+用于判断是否是由于权限问题导致的错误
+ret：
+	false：
+	true：指令或者数据权限异常
+ */
 static inline bool is_el1_permission_fault(unsigned long addr, unsigned int esr,
 					   struct pt_regs *regs)
 {
 	unsigned int ec       = ESR_ELx_EC(esr);
 	unsigned int fsc_type = esr & ESR_ELx_FSC_TYPE;
 
+	/* 如果不是指令或者数据中止，则直接返回 */
 	if (ec != ESR_ELx_EC_DABT_CUR && ec != ESR_ELx_EC_IABT_CUR)
 		return false;
 
+	/* L0页表访问权限错误 */
 	if (fsc_type == ESR_ELx_FSC_PERM)
 		return true;
 
+	/* 用户态地址 且 */
 	if (is_ttbr0_addr(addr) && system_uses_ttbr0_pan())
 		return fsc_type == ESR_ELx_FSC_FAULT &&
 			(regs->pstate & PSR_PAN_BIT);
@@ -425,10 +441,19 @@ static void do_bad_area(unsigned long addr, unsigned int esr, struct pt_regs *re
 #define VM_FAULT_BADMAP		((__force vm_fault_t)0x010000)
 #define VM_FAULT_BADACCESS	((__force vm_fault_t)0x020000)
 
+/* 执行缺页异常处理
+mm：当前任务的mm
+addr：异常地址
+mm_flags：
+vm_flags：
+regs：异常上下文
+
+ */
 static vm_fault_t __do_page_fault(struct mm_struct *mm, unsigned long addr,
 				  unsigned int mm_flags, unsigned long vm_flags,
 				  struct pt_regs *regs)
 {
+	/* 查找改地址所在的虚拟内存区间 */
 	struct vm_area_struct *vma = find_vma(mm, addr);
 
 	if (unlikely(!vma))
@@ -439,8 +464,10 @@ static vm_fault_t __do_page_fault(struct mm_struct *mm, unsigned long addr,
 	 * it.
 	 */
 	if (unlikely(vma->vm_start > addr)) {
+		/* 如果起始地址大于了改地址，且不是向下生长的内存区间，则返回失败 */
 		if (!(vma->vm_flags & VM_GROWSDOWN))
 			return VM_FAULT_BADMAP;
+		/* 向下生长的栈空间 */
 		if (expand_stack(vma, addr))
 			return VM_FAULT_BADMAP;
 	}
@@ -449,6 +476,7 @@ static vm_fault_t __do_page_fault(struct mm_struct *mm, unsigned long addr,
 	 * Check that the permissions on the VMA allow for the fault which
 	 * occurred.
 	 */
+	/* 检查 VMA 上的权限是否允许发生该缺页异常 */
 	if (!(vma->vm_flags & vm_flags))
 		return VM_FAULT_BADACCESS;
 	return handle_mm_fault(vma, addr & PAGE_MASK, mm_flags, regs);
@@ -472,11 +500,13 @@ static int __kprobes do_page_fault(unsigned long addr, unsigned int esr,
 				   struct pt_regs *regs)
 {
 	const struct fault_info *inf;
+	/* 获取当前任务的mm */
 	struct mm_struct *mm = current->mm;
 	vm_fault_t fault;
 	unsigned long vm_flags = VM_ACCESS_FLAGS;
 	unsigned int mm_flags = FAULT_FLAG_DEFAULT;
 
+	/* 由kprobe处理，则直接返回 */
 	if (kprobe_page_fault(regs, esr))
 		return 0;
 
@@ -487,24 +517,30 @@ static int __kprobes do_page_fault(unsigned long addr, unsigned int esr,
 	if (faulthandler_disabled() || !mm)
 		goto no_context;
 
+	/* 判断是否为用户态模式发生的异常 */
 	if (user_mode(regs))
 		mm_flags |= FAULT_FLAG_USER;
 
+	/* 判断是否el0 指定发生的中止 */
 	if (is_el0_instruction_abort(esr)) {
 		vm_flags = VM_EXEC;
 		mm_flags |= FAULT_FLAG_INSTRUCTION;
 	} else if (is_write_abort(esr)) {
+	/* 判断是否解操作导致的中止 */
 		vm_flags = VM_WRITE;
 		mm_flags |= FAULT_FLAG_WRITE;
 	}
 
+	/* 用户态地址 且是由于权限问题导致的异常  */
 	if (is_ttbr0_addr(addr) && is_el1_permission_fault(addr, esr, regs)) {
 		/* regs->orig_addr_limit may be 0 if we entered from EL0 */
 		if (regs->orig_addr_limit == KERNEL_DS)
 			die_kernel_fault("access to user memory with fs=KERNEL_DS",
 					 addr, esr, regs);
 
+		/* 指令中止 */
 		if (is_el1_instruction_abort(esr))
+			/* 触发die */
 			die_kernel_fault("execution of user memory",
 					 addr, esr, regs);
 
@@ -542,12 +578,14 @@ retry:
 	fault = __do_page_fault(mm, addr, mm_flags, vm_flags, regs);
 
 	/* Quick path to respond to signals */
+	/* 如果有信号pending，则处理信号 */
 	if (fault_signal_pending(fault, regs)) {
 		if (!user_mode(regs))
 			goto no_context;
 		return 0;
 	}
 
+	/* retry处理 */
 	if (fault & VM_FAULT_RETRY) {
 		if (mm_flags & FAULT_FLAG_ALLOW_RETRY) {
 			mm_flags |= FAULT_FLAG_TRIED;
@@ -567,9 +605,11 @@ retry:
 	 * If we are in kernel mode at this point, we have no context to
 	 * handle this fault with.
 	 */
+	/* 内核模式直接退出 */
 	if (!user_mode(regs))
 		goto no_context;
 
+	/* 缺页处理过程中无法分配内存  执行oom killer，返回用户态空间，重新触发page fault */
 	if (fault & VM_FAULT_OOM) {
 		/*
 		 * We ran out of memory, call the OOM killer, and return to
@@ -582,6 +622,7 @@ retry:
 
 	inf = esr_to_fault_info(esr);
 	set_thread_esr(addr, esr);
+	/* 系统中有内存，但是发生了无法处理的错误，发送信号给内核来终止发生异常的进程 */
 	if (fault & VM_FAULT_SIGBUS) {
 		/*
 		 * We had some memory, but were unable to successfully fix up
@@ -644,6 +685,7 @@ static int do_sea(unsigned long addr, unsigned int esr, struct pt_regs *regs)
 	const struct fault_info *inf;
 	void __user *siaddr;
 
+	/* 通过esr寄存器获得fault_info[]数组中对应的错误类型 */
 	inf = esr_to_fault_info(esr);
 
 	if (user_mode(regs) && apei_claim_sea(regs) == 0) {
@@ -654,9 +696,11 @@ static int do_sea(unsigned long addr, unsigned int esr, struct pt_regs *regs)
 		return 0;
 	}
 
+	/* far地址是否有效 */
 	if (esr & ESR_ELx_FnV)
 		siaddr = NULL;
 	else
+		/* far地址有效，使用改地址 */
 		siaddr  = (void __user *)addr;
 	arm64_notify_die(inf->name, regs, inf->sig, inf->code, siaddr, esr);
 
@@ -745,12 +789,16 @@ regs：stack frame地址，即pt_regs结构体的首地址，在kernel_entry已�
  */
 void do_mem_abort(unsigned long addr, unsigned int esr, struct pt_regs *regs)
 {
+	/* 通过对ISS字段进行解析，获得具体的异常原因 */
 	const struct fault_info *inf = esr_to_fault_info(esr);
 
 	/* 调用fault_info的fn函数进行处理，如果返回为0，则直接返回了。正常情况下应该是返回0的 */
 	if (!inf->fn(addr, esr, regs))
 		return;
 
+	/* 处理函数返回值为1，说明该异常无法正常处理 */
+
+	/* el0 且 aarch64模式 ，也即不为用户态模式时，需要打印额外的信息 */
 	if (!user_mode(regs)) {
 		pr_alert("Unhandled fault at 0x%016lx\n", addr);
 		mem_abort_decode(esr);

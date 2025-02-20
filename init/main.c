@@ -859,6 +859,7 @@ static void __init mm_init(void)
 	init_debug_pagealloc();
 	report_meminit();
 	mem_init();
+	/* slab初始化 */
 	kmem_cache_init();
 	kmemleak_init();
 	pgtable_init();
@@ -878,14 +879,13 @@ void __init __weak arch_call_rest_init(void)
 
 /**
  * @brief 内核真正的入口点
- * 
- * @return asmlinkage 
  */
 asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 {
 	char *command_line;
 	char *after_dashes;
 
+	/* 设置init_task任务栈底的魔数字 */
 	set_task_stack_end_magic(&init_task);
 	smp_setup_processor_id();
 	debug_objects_early_init();

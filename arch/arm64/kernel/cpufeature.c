@@ -98,6 +98,7 @@ unsigned int compat_elf_hwcap __read_mostly = COMPAT_ELF_HWCAP_DEFAULT;
 unsigned int compat_elf_hwcap2 __read_mostly;
 #endif
 
+/* 对系统具有能力的bit位标识 */
 DECLARE_BITMAP(cpu_hwcaps, ARM64_NCAPS);
 EXPORT_SYMBOL(cpu_hwcaps);
 static struct arm64_cpu_capabilities const __ro_after_init *cpu_hwcaps_ptrs[ARM64_NCAPS];
@@ -118,6 +119,11 @@ DEFINE_PER_CPU_READ_MOSTLY(const char *, this_cpu_vector) = vectors;
  * supports the system capabilities, without using a hotplug
  * notifier. This is also used to decide if we could use
  * the fast path for checking constant CPU caps.
+ */
+/* 
+标志用于指示我们是否已根据启动时活动的 CPU 计算系统范围的能力。
+这将用于决定新的启动 CPU 是否应该经过验证过程，以确保其支持系统能力，
+而不使用热插拔通知程序。此外，这也用于决定我们是否可以使用快速路径来检查恒定的 CPU 能力。
  */
 DEFINE_STATIC_KEY_FALSE(arm64_const_caps_ready);
 EXPORT_SYMBOL(arm64_const_caps_ready);
@@ -1303,6 +1309,11 @@ has_useable_cnp(const struct arm64_cpu_capabilities *entry, int scope)
  * anyway run on individual CPUs, allowing us to get the consistent
  * state once the SMP CPUs are up and thus make the switch to non-global
  * mappings if required.
+ */
+/* 
+此检查在 CPU 特性初始化之前的早期引导阶段触发。在本地 CPU 上检查状态允许引导 CPU 检测
+出需要非全局映射，从而避免在所有 CPU 引导后进行页表重写。无论如何，这项检查将在各个 CPU 
+上运行，使我们能够在 SMP CPU 启动后获得一致的状态，并在需要时切换到非全局映射。
  */
 bool kaslr_requires_kpti(void)
 {
@@ -2645,6 +2656,7 @@ void check_local_cpu_capabilities(void)
 	 * All secondary CPUs should conform to the early CPU features
 	 * in use by the kernel based on boot CPU.
 	 */
+	/* 所有的辅助 CPU 应该符合内核基于引导 CPU 使用的早期 CPU 特性。 */
 	check_early_cpu_features();
 
 	/*
@@ -2653,6 +2665,8 @@ void check_local_cpu_capabilities(void)
 	 * Otherwise, this CPU should verify that it has all the system
 	 * advertised capabilities.
 	 */
+	/* 如果我们还没有最终确定系统能力，该 CPU 将有机会更新缺陷修复和本地特性。
+	否则，该 CPU 应该验证它是否具备所有系统所宣传的能力。 */
 	if (!system_capabilities_finalized())
 		update_cpu_capabilities(SCOPE_LOCAL_CPU);
 	else

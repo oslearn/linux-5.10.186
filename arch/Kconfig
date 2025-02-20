@@ -292,6 +292,7 @@ config ARCH_HAS_DMA_CLEAR_UNCACHED
 
 # Select if arch init_task must go in the __init_task_data section
 config ARCH_TASK_STRUCT_ON_STACK
+#也即任务结构体是否在栈中，这里按不在进行分析
 	bool
 
 # Select if arch has its private alloc_task_struct() function

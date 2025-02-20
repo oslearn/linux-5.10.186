@@ -26,8 +26,21 @@
  * the anon_vma object itself: we're guaranteed no page can be
  * pointing to this anon_vma once its vma list is empty.
  */
+/* 
+anon_vma 头部维护着一个私有的“相关”虚拟内存区（VMA）列表，用于检查是否需要取消映
+射指向该 anon_vma 的匿名页面：
+列表中的 VMA 通过分叉或分割相互关联。
+
+由于 VMA 会随着分割和合并（特别是在 mprotect 时）而不断变化，因此匿名页面的映射字段
+不能直接指向某个 VMA，而是指向一个 anon_vma，在该列表中，相关的 VMA 可以方便地被链接或解除链接。
+
+在解除列表中最后一个 VMA 的链接后，我们必须进行垃圾回收处理 anon_vma 对象本身：一旦它的 VMA 
+列表为空，我们可以确保没有页面指向这个 anon_vma。
+ */
 struct anon_vma {
+	/* 指向anon_vma数据结构中的根节点 */
 	struct anon_vma *root;		/* Root of this anon_vma tree */
+	/* 保护anon_vma数据结构中链表的读写信号量 */
 	struct rw_semaphore rwsem;	/* W: modification, R: walking the list */
 	/*
 	 * The refcount is taken on an anon_vma when there is no
@@ -36,6 +49,7 @@ struct anon_vma {
 	 * the reference is responsible for clearing up the
 	 * anon_vma if they are the last user on release
 	 */
+	/* 引用计数 */
 	atomic_t refcount;
 
 	/*
@@ -49,6 +63,7 @@ struct anon_vma {
 	/* Count of VMAs whose ->anon_vma pointer points to this object. */
 	unsigned long num_active_vmas;
 
+	/* 指向父anon_vma数据结构 */
 	struct anon_vma *parent;	/* Parent of this anon_vma */
 
 	/*
@@ -61,6 +76,7 @@ struct anon_vma {
 	 */
 
 	/* Interval tree of private "related" vmas */
+	/* 红黑树根节点。anon_vma内部有一棵红黑树 */
 	struct rb_root_cached rb_root;
 };
 

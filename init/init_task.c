@@ -62,11 +62,14 @@ unsigned long init_shadow_call_stack[SCS_SIZE / sizeof(long)]
  * limit=0x1fffff (=2MB)
  */
 struct task_struct init_task
+/* 也即任务结构体是否存放在栈空间中 */
 #ifdef CONFIG_ARCH_TASK_STRUCT_ON_STACK
 	__init_task_data
 #endif
+/* 64字节对齐 */
 	__aligned(L1_CACHE_BYTES)
 = {
+	/* thread_info结构体是否存放在任务中，不放在任务中则共享栈空间 */
 #ifdef CONFIG_THREAD_INFO_IN_TASK
 	.thread_info	= INIT_THREAD_INFO(init_task),
 	.stack_refcount	= REFCOUNT_INIT(1),

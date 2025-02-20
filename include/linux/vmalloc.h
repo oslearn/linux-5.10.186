@@ -50,10 +50,14 @@ struct notifier_block;		/* in notifier.h */
 
 struct vm_struct {
 	struct vm_struct	*next;
+	/* 虚拟地址 */
 	void			*addr;
+	/* 空间大小 */
 	unsigned long		size;
 	unsigned long		flags;
+	/* 依次保存具体分配的page，该数组空间通过kmalloc分配 */
 	struct page		**pages;
+	/* 实际的物理pages数 */
 	unsigned int		nr_pages;
 	phys_addr_t		phys_addr;
 	const void		*caller;

@@ -187,6 +187,7 @@ static struct vm_area_struct *remove_vma(struct vm_area_struct *vma)
 
 static int do_brk_flags(unsigned long addr, unsigned long request, unsigned long flags,
 		struct list_head *uf);
+/* brk系统调用定义 __do_sys_brk */
 SYSCALL_DEFINE1(brk, unsigned long, brk)
 {
 	unsigned long retval;
@@ -198,9 +199,11 @@ SYSCALL_DEFINE1(brk, unsigned long, brk)
 	bool downgraded = false;
 	LIST_HEAD(uf);
 
+	/* 申请写者类型的读写信号量mm->mmap_sem，因为后续要修改进程的地址空间。 */
 	if (mmap_write_lock_killable(mm))
 		return -EINTR;
 
+	/* 进程的内存管理描述符里有一个brk成员，用于记录动态分配区的当前底部。 */
 	origbrk = mm->brk;
 
 #ifdef CONFIG_COMPAT_BRK
@@ -214,6 +217,7 @@ SYSCALL_DEFINE1(brk, unsigned long, brk)
 	else
 		min_brk = mm->end_data;
 #else
+	/* 记录动态分配区的起始地址 */
 	min_brk = mm->start_brk;
 #endif
 	if (brk < min_brk)
@@ -229,7 +233,9 @@ SYSCALL_DEFINE1(brk, unsigned long, brk)
 			      mm->end_data, mm->start_data))
 		goto out;
 
+	/* newbrk表示brk要求的新边界地址，是用户进程要求分配内存的大小与当前动态分配区底部边界地址的和 */
 	newbrk = PAGE_ALIGN(brk);
+	/* 当前动态分配区的底部边界地址 */
 	oldbrk = PAGE_ALIGN(mm->brk);
 	if (oldbrk == newbrk) {
 		mm->brk = brk;
@@ -240,6 +246,7 @@ SYSCALL_DEFINE1(brk, unsigned long, brk)
 	 * Always allow shrinking brk.
 	 * __do_munmap() may downgrade mmap_lock to read.
 	 */
+	/* 如果新边界地址小于旧边界地址，那么表示进程请求释放空间，调用do_munmap()来释放这一部分空间的内存 */
 	if (brk <= mm->brk) {
 		int ret;
 
@@ -260,13 +267,20 @@ SYSCALL_DEFINE1(brk, unsigned long, brk)
 	}
 
 	/* Check against existing mmap mappings. */
+/* find_vma()以旧边界地址去查找的VMA，以确定当
+前用户进程中是否已经有一块VMA和start_addr重叠。如果找到一块包
+含start_addr的VMA，说明以旧边界地址开始的地址空间已经在使用，
+就不需要再寻找了 */
 	next = find_vma(mm, oldbrk);
 	if (next && newbrk + PAGE_SIZE > vm_start_gap(next))
 		goto out;
 
 	/* Ok, looks good - let it rip. */
+	/* 若没找到一块已经存在的VMA，那可以调用do_brk_flags()函数继续分配VMA。 */
 	if (do_brk_flags(oldbrk, newbrk-oldbrk, 0, &uf) < 0)
 		goto out;
+	/* 设置这次请求的brk到进程内存描述符mm->brk中，
+以便下一次调用brk时可以知道当前的brk地址 */
 	mm->brk = brk;
 
 success:
@@ -276,6 +290,10 @@ success:
 	else
 		mmap_write_unlock(mm);
 	userfaultfd_unmap_complete(mm, &uf);
+	/* 应用程序可以使用mlockall()系统调用来把进程中
+全部的进程虚拟地址空间加锁，防止内存被交换出去。因此，这时的
+mm->def_flags会设置VM_LOCKED标志位，调用mm_populate()函数来立
+刻分配物理内存。 */
 	if (populate)
 		mm_populate(oldbrk, newbrk - oldbrk);
 	return brk;
@@ -1448,6 +1466,7 @@ unsigned long do_mmap(struct file *file, unsigned long addr,
 	/* Obtain the address to map to. we verify (or select) it and ensure
 	 * that it represents a valid section of the address space.
 	 */
+	/* 在进程地址空间中，获取一段合适的未映射的区间 */
 	addr = get_unmapped_area(file, addr, len, pgoff, flags);
 	if (IS_ERR_VALUE(addr))
 		return addr;
@@ -1580,6 +1599,7 @@ unsigned long do_mmap(struct file *file, unsigned long addr,
 			vm_flags |= VM_NORESERVE;
 	}
 
+	/* 进行地址空间映射 */
 	addr = mmap_region(file, addr, len, vm_flags, pgoff, uf);
 	if (!IS_ERR_VALUE(addr) &&
 	    ((vm_flags & VM_LOCKED) ||
@@ -1753,6 +1773,7 @@ unsigned long mmap_region(struct file *file, unsigned long addr,
 	}
 
 	/* Clear old maps, set up prev, rb_link, rb_parent, and uf */
+	/* 如果当前进程地址空间中存在指定映射区域重叠的部分，将重叠部分的映射unmap，后续重新映射 */
 	if (munmap_vma_range(mm, addr, len, &prev, &rb_link, &rb_parent, uf))
 		return -ENOMEM;
 	/*
@@ -1790,6 +1811,7 @@ unsigned long mmap_region(struct file *file, unsigned long addr,
 	vma->vm_page_prot = vm_get_page_prot(vm_flags);
 	vma->vm_pgoff = pgoff;
 
+	/* 文件映射 */
 	if (file) {
 		if (vm_flags & VM_DENYWRITE) {
 			error = deny_write_access(file);
@@ -1807,7 +1829,13 @@ unsigned long mmap_region(struct file *file, unsigned long addr,
 		 * and map writably if VM_SHARED is set. This usually means the
 		 * new file must not have been exposed to user-space, yet.
 		 */
+		/* 设置该vma映射的文件 */
 		vma->vm_file = get_file(file);
+		/* 调用file->f_op->mmap(file, vma)  这里调用的是文件对象的f_op对应的map，在该函数中会设置vma->f_op，也即设置
+			vma结构的 fault() 回调函数。vma对象的 fault() 回调函数的作用是：
+			- 当访问的虚拟内存没有映射到物理内存时，将会调用 fault() 回调函数对虚拟内存地址映射到物理内存地址
+		 */
+		/* 设置vma的vm_ops，也即fault回调函数 */
 		error = call_mmap(file, vma);
 		if (error)
 			goto unmap_and_free_vma;
@@ -1845,10 +1873,12 @@ unsigned long mmap_region(struct file *file, unsigned long addr,
 
 		vm_flags = vma->vm_flags;
 	} else if (vm_flags & VM_SHARED) {
+		/* 共享匿名映射  设置vma->ops */
 		error = shmem_zero_setup(vma);
 		if (error)
 			goto free_vma;
 	} else {
+		/* 匿名映射 */
 		vma_set_anonymous(vma);
 	}
 
@@ -1861,6 +1891,7 @@ unsigned long mmap_region(struct file *file, unsigned long addr,
 			goto free_vma;
 	}
 
+	/* 把 vma 结构连接到进程虚拟内存区的链表和红黑树中 */
 	vma_link(mm, vma, prev, rb_link, rb_parent);
 	/* Once vma denies write, undo our temporary denial count */
 	if (file) {
@@ -2295,18 +2326,23 @@ get_unmapped_area(struct file *file, unsigned long addr, unsigned long len,
 EXPORT_SYMBOL(get_unmapped_area);
 
 /* Look up the first VMA which satisfies  addr < vm_end,  NULL if none. */
+/* 虚拟地址查询   该函数寻址第一个包含addr或者vma->vm_start大于addr的
+VMA，若没有找到这样的VMA，则返回NULL*/
 struct vm_area_struct *find_vma(struct mm_struct *mm, unsigned long addr)
 {
 	struct rb_node *rb_node;
 	struct vm_area_struct *vma;
 
 	/* Check the cache first. */
+	/* 在task_struct结构中，有一个存放最近访问过的VMA的数组vmacache[VMACACHE_SIZE]，
+	其中可以存放4个最近使用的VMA，充分利用了局部性原理。 */
 	vma = vmacache_find(mm, addr);
 	if (likely(vma))
 		return vma;
 
 	rb_node = mm->mm_rb.rb_node;
 
+	/* 遍历红黑树 */
 	while (rb_node) {
 		struct vm_area_struct *tmp;
 
@@ -2488,6 +2524,7 @@ int expand_upwards(struct vm_area_struct *vma, unsigned long address)
 
 /*
  * vma is the first one with address < vma->vm_start.  Have to extend vma.
+ * 栈向下生长，这里address小于vma->vm_start，也即当前vma并不是真实的改地址所在的vma,因此需要查找该地址对应的vma
  */
 int expand_downwards(struct vm_area_struct *vma,
 				   unsigned long address)
@@ -2497,12 +2534,16 @@ int expand_downwards(struct vm_area_struct *vma,
 	int error = 0;
 
 	address &= PAGE_MASK;
+	/* 小于了最小地址，返回权限错误 */
 	if (address < mmap_min_addr)
 		return -EPERM;
 
 	/* Enforce stack_guard_gap */
+	/* 获取其上一个vma */
 	prev = vma->vm_prev;
 	/* Check that both stack segments have the same anon_vma? */
+	/* 检查整个栈段处于相同的匿名vma
+	该vma存在 且 为向上生长 且 可访问 */
 	if (prev && !(prev->vm_flags & VM_GROWSDOWN) &&
 			vma_is_accessible(prev)) {
 		if (address - prev->vm_end < stack_guard_gap)
@@ -2518,6 +2559,8 @@ int expand_downwards(struct vm_area_struct *vma,
 	 * is required to hold the mmap_lock in read mode.  We need the
 	 * anon_vma lock to serialize against concurrent expand_stacks.
 	 */
+	/* vma->vm_start/vm_end 在我们这里是不能变化的，因为调用者必须以读模式持有
+	 mmap_lock。我们需要 anon_vma 锁来对抗并发的 expand_stacks 进行序列化 */
 	anon_vma_lock_write(vma->anon_vma);
 
 	/* Somebody else might have raced and expanded it already */
@@ -2542,6 +2585,10 @@ int expand_downwards(struct vm_area_struct *vma,
 				 * So, we reuse mm->page_table_lock to guard
 				 * against concurrent vma expansions.
 				 */
+				/* vma_gap_update() 不支持并发更新，但我们在这里仅持有一个共享的 mmap_lock 锁，
+				因此我们需要防止并发的 vma 扩展。anon_vma_lock_write() 在这里无济于事，因为我们
+				不能保证在同一个内存管理结构中所有可扩展的 vma 共享相同的根 anon_vma。因此，我们
+				重新使用 mm->page_table_lock 来防止并发的 vma 扩展。 */
 				spin_lock(&mm->page_table_lock);
 				if (vma->vm_flags & VM_LOCKED)
 					mm->locked_vm += grow;
@@ -3258,6 +3305,7 @@ int insert_vm_struct(struct mm_struct *mm, struct vm_area_struct *vma)
 	struct vm_area_struct *prev;
 	struct rb_node **rb_link, *rb_parent;
 
+	/* 查找要插入的位置 */
 	if (find_vma_links(mm, vma->vm_start, vma->vm_end,
 			   &prev, &rb_link, &rb_parent))
 		return -ENOMEM;
@@ -3277,11 +3325,13 @@ int insert_vm_struct(struct mm_struct *mm, struct vm_area_struct *vma)
 	 * using the existing file pgoff checks and manipulations.
 	 * Similarly in do_mmap and in do_brk_flags.
 	 */
+	/* 判断该VMA是否为匿名映射的VMA，并设置vm_pgoff成员 */
 	if (vma_is_anonymous(vma)) {
 		BUG_ON(vma->anon_vma);
 		vma->vm_pgoff = vma->vm_start >> PAGE_SHIFT;
 	}
 
+	/* 将VMA插入链表和红黑树中 */
 	vma_link(mm, vma, prev, rb_link, rb_parent);
 	return 0;
 }

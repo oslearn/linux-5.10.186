@@ -111,6 +111,8 @@ static inline pgd_t *pgd_offset_pgd(pgd_t *pgd, unsigned long address)
  * a shortcut to get a pgd_t in a given mm
  */
 #ifndef pgd_offset
+/* (mm)->pgd 一级页表的起始地址
+该函数返回address地址对应的pgd表中对应项的地址，要获取该表项中的内容（pud页表地址）则还需要进行解引用 */
 #define pgd_offset(mm, address)		pgd_offset_pgd((mm)->pgd, (address))
 #endif
 
@@ -1255,6 +1257,11 @@ static inline int pmd_none_or_trans_huge_or_clear_bad(pmd_t *pmd)
  * split_huge_pmd returns (because it may have run when the pmd become
  * null, but then a page fault can map in a THP and not a regular page).
  */
+/* 如果内核中没有构建透明大页支持，这将是一个无操作。否则，它等同于 pmd_none_or_trans_huge_or_clear_bad()，
+并且只能在已经验证 PMD 不是空的地方调用，同时希望在持有 mmap 信号量的读取模式下遍历 PTE（写入模式不需要这样做）。
+如果没有启用 THP，即使 MADV_DONTNEED 被调用，PMD 也不会消失，但如果启用了 THP，我们需要在 split_huge_pmd 返回
+后运行 pmd_trans_unstable，然后再遍历 PTE（因为当 PMD 变为 null 时，这可能已经运行，但随后一个页面错误可以映射
+一个 THP 而不是一个常规页面）。 */
 static inline int pmd_trans_unstable(pmd_t *pmd)
 {
 #ifdef CONFIG_TRANSPARENT_HUGEPAGE

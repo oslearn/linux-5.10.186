@@ -38,8 +38,15 @@ static inline void __pud_populate(pud_t *pudp, phys_addr_t pmdp, pudval_t prot)
 
 #if CONFIG_PGTABLE_LEVELS > 3
 
+/**
+ * 也即设置指定的pgd目录项的值为传入的pud地址
+ * p4dp：pdg 目录项地址
+ * pudp：pud页表起始地址（物理地址）
+ * prot
+*/
 static inline void __p4d_populate(p4d_t *p4dp, phys_addr_t pudp, p4dval_t prot)
 {
+	/* 这里转换后似乎还是物理地址 */
 	set_p4d(p4dp, __p4d(__phys_to_p4d_val(pudp) | prot));
 }
 

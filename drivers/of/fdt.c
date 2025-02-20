@@ -976,6 +976,9 @@ int __init early_init_dt_scan_chosen_stdout(void)
 /**
  * early_init_dt_scan_root - fetch the top level address and size cells
  */
+/* 
+获取顶层地址和大小单元大小
+ */
 int __init early_init_dt_scan_root(unsigned long node, const char *uname,
 				   int depth, void *data)
 {
@@ -1044,6 +1047,7 @@ int __init early_init_dt_scan_memory(unsigned long node, const char *uname,
 
 	pr_debug("memory scan node %s, reg size %d,\n", uname, l);
 
+	/* 当设备树中配置的内存大小大于了 */
 	while ((endp - reg) >= (dt_root_addr_cells + dt_root_size_cells)) {
 		u64 base, size;
 
@@ -1179,12 +1183,13 @@ void __init __weak early_init_dt_add_memory_arch(u64 base, u64 size)
 		size = MAX_MEMBLOCK_ADDR - base + 1;
 	}
 
-	/* 如果小于了物理地址的偏移，那么也是问题 */
+	/* 如果小于了线性映射区物理地址，那么也是问题 */
 	if (base + size < phys_offset) {
 		pr_warn("Ignoring memory block 0x%llx - 0x%llx\n",
 			base, base + size);
 		return;
 	}
+	/* 也即只保留线性映射区物理地址之上的内容 */
 	if (base < phys_offset) {
 		pr_warn("Ignoring memory range 0x%llx - 0x%llx\n",
 			base, phys_offset);

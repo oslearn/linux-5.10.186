@@ -240,6 +240,7 @@ static inline void __check_heap_object(const void *ptr, unsigned long n,
  * to do various tricks to work around compiler limitations in order to
  * ensure proper constant folding.
  */
+/* 也即这里支持的类型大小为固定的2为底的固定大小 */
 #define KMALLOC_SHIFT_HIGH	((MAX_ORDER + PAGE_SHIFT - 1) <= 25 ? \
 				(MAX_ORDER + PAGE_SHIFT - 1) : 25)
 #define KMALLOC_SHIFT_MAX	KMALLOC_SHIFT_HIGH
@@ -312,6 +313,7 @@ enum kmalloc_cache_type {
 };
 
 #ifndef CONFIG_SLOB
+/* 定义的不同大小的slab对应的kmem_cache，因此后续在进行分配时可以根据大小直接进行定位 */
 extern struct kmem_cache *
 kmalloc_caches[NR_KMALLOC_TYPES][KMALLOC_SHIFT_HIGH + 1];
 

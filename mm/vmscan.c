@@ -63,14 +63,17 @@
 #define CREATE_TRACE_POINTS
 #include <trace/events/vmscan.h>
 
+/* 用于控制页面回收的参数 */
 struct scan_control {
 	/* How many pages shrink_list() should reclaim */
+	/* 要回收页面的数量 */
 	unsigned long nr_to_reclaim;
 
 	/*
 	 * Nodemask of nodes allowed by the caller. If NULL, all nodes
 	 * are scanned.
 	 */
+	/* 内存节点掩码 */
 	nodemask_t	*nodemask;
 
 	/*
@@ -93,12 +96,15 @@ struct scan_control {
 	unsigned int skipped_deactivate:1;
 
 	/* Writepage batching in laptop mode; RECLAIM_WRITE */
+	/* 批量写页面 */
 	unsigned int may_writepage:1;
 
 	/* Can mapped pages be reclaimed? */
+	/* 是否允许回收映射的页面 */
 	unsigned int may_unmap:1;
 
 	/* Can pages be swapped as part of reclaim? */
+	/* 是否允许写入交换分区来回收页面 */
 	unsigned int may_swap:1;
 
 	/*
@@ -115,6 +121,7 @@ struct scan_control {
 	unsigned int hibernation_mode:1;
 
 	/* One of the zones is ready for compaction */
+	/* 内存规整已经完成 */
 	unsigned int compaction_ready:1;
 
 	/* There is easily reclaimable cold cache in the current node */
@@ -124,23 +131,32 @@ struct scan_control {
 	unsigned int file_is_tiny:1;
 
 	/* Allocation order */
+	/* 分配页面的数量，从分配器传递过来的参数 */
 	s8 order;
 
 	/* Scan (total_size >> priority) pages at once */
+	/* 扫描的优先级，用于计算每次扫描页面的数量
+	计算方法是total_size >> priority，初始值为12，依次递减。priority值越
+	小，扫描的页面数量越大，相当于逐步加大扫描粒度。 */
 	s8 priority;
 
 	/* The highest zone to isolate pages for reclaim from */
+	/* 表示最高允许页面回收的zone */
 	s8 reclaim_idx;
 
 	/* This context's GFP mask */
+	/* 分配掩码 */
 	gfp_t gfp_mask;
 
 	/* Incremented by the number of inactive pages that were scanned */
+	/* 扫描不活跃页面的数量 */
 	unsigned long nr_scanned;
 
 	/* Number of pages freed so far during a call to shrink_zones() */
+	/* 已经回收的页面的数量 */
 	unsigned long nr_reclaimed;
 
+	/* 用于统计数据 */
 	struct {
 		unsigned int dirty;
 		unsigned int unqueued_dirty;
@@ -1072,6 +1088,14 @@ static void page_check_dirty_writeback(struct page *page,
 /*
  * shrink_page_list() returns the number of reclaimed pages
  */
+/* 
+是页面回收的核心函数
+page_list：待扫描页面链表。
+pgdat：内存节点描述符。
+sc：页面扫描控制参数。
+stat：回收状态。
+
+ */
 static unsigned int shrink_page_list(struct list_head *page_list,
 				     struct pglist_data *pgdat,
 				     struct scan_control *sc,
@@ -1550,10 +1574,17 @@ int __isolate_lru_page(struct page *page, isolate_mode_t mode)
 	int ret = -EINVAL;
 
 	/* Only take pages on the LRU. */
+	/* 判断页面是否在LRU链表中，若不在LRU链表中，则返回错误 */
 	if (!PageLRU(page))
 		return ret;
+/* 
+ISOLATE_UNMAPPED：分离没有映射的页面。
+ISOLATE_ASYNC_MIGRATE：分离异步合并的页面。
+ISOLATE_UNEVICTABLE：分离不可回收的页面。
+ */
 
 	/* Compaction should not handle unevictable pages but CMA can do so */
+	/* 如果页面是不可回收的且模式（mode）不等于ISOLATE_UNEVICTABLE，则返回-EINVAL */
 	if (PageUnevictable(page) && !(mode & ISOLATE_UNEVICTABLE))
 		return ret;
 
@@ -1567,6 +1598,7 @@ int __isolate_lru_page(struct page *page, isolate_mode_t mode)
 	 * ISOLATE_ASYNC_MIGRATE is used to indicate that it only wants to pages
 	 * that it is possible to migrate without blocking
 	 */
+	/* 分离ISOLATE_ASYNC_MIGRATE情况的页面 */
 	if (mode & ISOLATE_ASYNC_MIGRATE) {
 		/* All the caller can do on PageWriteback is block */
 		if (PageWriteback(page))
@@ -1596,9 +1628,12 @@ int __isolate_lru_page(struct page *page, isolate_mode_t mode)
 		}
 	}
 
+	/* 如果模式是ISOLATE_UNMAPPED，但是映射了页面，那么返回-EBUSY */
 	if ((mode & ISOLATE_UNMAPPED) && page_mapped(page))
 		return ret;
 
+	/* 首先判断page->_refcount是否为0。若为0，则直接返回0；否则，先把page->refcount加1，
+	再返回page->refcount原来的值。因此，这里用来判断这个页面是否是空闲页面，如果是，则返回-EBUSY */
 	if (likely(get_page_unless_zero(page))) {
 		/*
 		 * Be careful not to clear PageLRU until after we're
@@ -1650,6 +1685,14 @@ static __always_inline void update_lru_sizes(struct lruvec *lruvec,
  *
  * returns how many pages were moved onto *@dst.
  */
+/* 数用于分离LRU链表中的页面
+nr_to_scan：待扫描页面的数量。
+lruvec：LRU链表集合。
+dst：临时存放的链表。
+nr_scanned：已经扫描的页面的数量。
+sc：页面回收的控制数据结构。
+
+ */
 static unsigned long isolate_lru_pages(unsigned long nr_to_scan,
 		struct lruvec *lruvec, struct list_head *dst,
 		unsigned long *nr_scanned, struct scan_control *sc,
@@ -1694,13 +1737,18 @@ static unsigned long isolate_lru_pages(unsigned long nr_to_scan,
 		 * only when the page is being freed somewhere else.
 		 */
 		scan += nr_pages;
+		/* 分离页面，若返回0，则表示分离成功，并且把页面迁移到dst临时链表中
+		页面分离的核心函数 */
 		switch (__isolate_lru_page(page, mode)) {
 		case 0:
+		/* __isolate_lru_page()分离页面成功，返回0。nr_taken表示成功分离页面的数量，
+		然后把相应页面添加到dst临时链表里 */
 			nr_taken += nr_pages;
 			nr_zone_taken[page_zonenum(page)] += nr_pages;
 			list_move(&page->lru, dst);
 			break;
 
+		/* 若__isolate_lru_page()返回-EBUSY，表示页面分离失败，把相应页面迁移回临时链表（src链表）中 */
 		case -EBUSY:
 			/* else it is being freed elsewhere */
 			list_move(&page->lru, src);
@@ -1734,6 +1782,7 @@ static unsigned long isolate_lru_pages(unsigned long nr_to_scan,
 	trace_mm_vmscan_lru_isolate(sc->reclaim_idx, sc->order, nr_to_scan,
 				    total_scan, skipped, nr_taken, mode, lru);
 	update_lru_sizes(lruvec, lru, nr_zone_taken);
+	/* 返回成功分离的页面数量nr_taken */
 	return nr_taken;
 }
 
@@ -1916,6 +1965,12 @@ static int current_may_throttle(void)
  * shrink_inactive_list() is a helper for shrink_node().  It returns the number
  * of reclaimed pages
  */
+/* 数扫描不活跃LRU链表以尝试回收页面，并且返回已经回收的页面的数量
+nr_to_scan：待扫描页面的数量。
+lruvec：LRU链表集合。
+sc：页面扫描控制参数。
+lru：待扫描的LRU链表类型。
+ */
 static noinline_for_stack unsigned long
 shrink_inactive_list(unsigned long nr_to_scan, struct lruvec *lruvec,
 		     struct scan_control *sc, enum lru_list lru)
@@ -2009,6 +2064,12 @@ shrink_inactive_list(unsigned long nr_to_scan, struct lruvec *lruvec,
 	return nr_reclaimed;
 }
 
+/* 用于扫描活跃LRU链表，包括匿名页面或者文件映射页面，把最近一直没有人访问的页面添加到不活跃LRU链表中。
+nr_to_scan：待扫描页面的数量。
+lruvec：LRU链表集合。
+sc：页面扫描控制参数。
+lru：待扫描的LRU链表类型
+ */
 static void shrink_active_list(unsigned long nr_to_scan,
 			       struct lruvec *lruvec,
 			       struct scan_control *sc,
@@ -2017,35 +2078,46 @@ static void shrink_active_list(unsigned long nr_to_scan,
 	unsigned long nr_taken;
 	unsigned long nr_scanned;
 	unsigned long vm_flags;
+	/* 定义了3个临时链表l_hold、l_active和l_inactive */
 	LIST_HEAD(l_hold);	/* The pages which were snipped off */
 	LIST_HEAD(l_active);
 	LIST_HEAD(l_inactive);
 	struct page *page;
 	unsigned nr_deactivate, nr_activate;
 	unsigned nr_rotated = 0;
+	/* )判断链表是否为文件映射的LRU链表 */
 	int file = is_file_lru(lru);
+	/* 从lruvec中返回内存节点描述符pgdat */
 	struct pglist_data *pgdat = lruvec_pgdat(lruvec);
 
 	lru_add_drain();
 
+	/* 在操作LRU链表时，有一个保护LRU的自旋锁pgdat->lru_lock */
 	spin_lock_irq(&pgdat->lru_lock);
 
+	/* 批量地把LRU链表的部分页面迁移到临时链表（l_hold链表）中，这样可以缩短加锁的时间。这
+	里会根据isolate_mode来考虑一些特殊情况，基本上就是把LRU链表的页面迁移到临时l_hold链表中 */
 	nr_taken = isolate_lru_pages(nr_to_scan, lruvec, &l_hold,
 				     &nr_scanned, sc, lru);
 
+	/* 增加内存节点中的NR_ISOLATED_ANON计数 */
 	__mod_node_page_state(pgdat, NR_ISOLATED_ANON + file, nr_taken);
 
 	if (!cgroup_reclaim(sc))
+		/* ，增加recent_scanned[]计数，在get_scan_count()分别计算匿名页面和内容缓存页面的扫描数量时会用到 */
 		__count_vm_events(PGREFILL, nr_scanned);
 	__count_memcg_events(lruvec_memcg(lruvec), PGREFILL, nr_scanned);
 
 	spin_unlock_irq(&pgdat->lru_lock);
 
+	/* while循环扫描临时链表l_hold中的页面，有些页面会添加到l_active中，有些会添加到l_inactive中。 */
 	while (!list_empty(&l_hold)) {
 		cond_resched();
+		/* lru_to_page()从链表中取一个页面。 */
 		page = lru_to_page(&l_hold);
 		list_del(&page->lru);
 
+		/* 如果页面是不可回收的，就把它放回不可回收的LRU链表中。 */
 		if (unlikely(!page_evictable(page))) {
 			putback_lru_page(page);
 			continue;
@@ -2059,6 +2131,7 @@ static void shrink_active_list(unsigned long nr_to_scan,
 			}
 		}
 
+		/* ，page_referenced()函数返回该页面最近访问、引用PTE的个数，若返回0，表示最近没有访问、引用。 */
 		if (page_referenced(page, 0, sc->target_mem_cgroup,
 				    &vm_flags)) {
 			/*
@@ -2077,6 +2150,7 @@ static void shrink_active_list(unsigned long nr_to_scan,
 			}
 		}
 
+		/* 如果页面没有被引用，清除页面的PG_Active标志位并且将页面加入l_inactive链表中 */
 		ClearPageActive(page);	/* we are de-activating */
 		SetPageWorkingset(page);
 		list_add(&page->lru, &l_inactive);
@@ -2087,6 +2161,7 @@ static void shrink_active_list(unsigned long nr_to_scan,
 	 */
 	spin_lock_irq(&pgdat->lru_lock);
 
+	/* ，把l_inactive和l_active链表中的页面迁移到相应的LRU链表中 */
 	nr_activate = move_pages_to_lru(lruvec, &l_active);
 	nr_deactivate = move_pages_to_lru(lruvec, &l_inactive);
 	/* Keep all free pages in l_active list */
@@ -2099,6 +2174,7 @@ static void shrink_active_list(unsigned long nr_to_scan,
 	spin_unlock_irq(&pgdat->lru_lock);
 
 	mem_cgroup_uncharge_list(&l_active);
+	/* l_active链表中是剩下的页面，可以释放 */
 	free_unref_page_list(&l_active);
 	trace_mm_vmscan_lru_shrink_active(pgdat->node_id, nr_taken, nr_activate,
 			nr_deactivate, nr_rotated, sc->priority, file);
@@ -2161,6 +2237,8 @@ unsigned long reclaim_pages(struct list_head *page_list)
 static unsigned long shrink_list(enum lru_list lru, unsigned long nr_to_scan,
 				 struct lruvec *lruvec, struct scan_control *sc)
 {
+	/* 当LRU链表属于活跃LRU链表（包括匿名页面或者文件映射页面）并且不活跃LRU链表的页面数量比较少时，调用
+	shrink_active_list()来收割和迁移一部分活跃页面到不活跃LRU链表中 */
 	if (is_active_lru(lru)) {
 		if (sc->may_deactivate & (1 << is_file_lru(lru)))
 			shrink_active_list(nr_to_scan, lruvec, sc, lru);
@@ -2169,6 +2247,7 @@ static unsigned long shrink_list(enum lru_list lru, unsigned long nr_to_scan,
 		return 0;
 	}
 
+	/* 数扫描不活跃LRU链表并且回收页面 */
 	return shrink_inactive_list(nr_to_scan, lruvec, sc, lru);
 }
 
@@ -2200,6 +2279,13 @@ static unsigned long shrink_list(enum lru_list lru, unsigned long nr_to_scan,
  *    1TB     101        10GB
  *   10TB     320        32GB
  */
+/* 假设系统总内存为1GB，那么通过查表可知系统不活跃比率
+（inactive_ratio）为3，表示在LRU链表中活跃匿名页面和不活跃匿
+名页面的比例为3:1。也就是说，在理想状态下有25%（即250MB）的页
+面保存在不活跃LRU链表中。匿名页面的不活跃LRU链表有些奇怪，一
+方面，我们需要它越短越好，这样页面回收机制可以少做点事情；另
+一方面，如果匿名页面的不活跃LRU链表比较长，在这个LRU链表中的
+页面会在比较长的时间内被再次访问到。 */
 static bool inactive_is_low(struct lruvec *lruvec, enum lru_list inactive_lru)
 {
 	enum lru_list active_lru = inactive_lru + LRU_ACTIVE;
@@ -2235,6 +2321,9 @@ enum scan_balance {
  * nr[0] = anon inactive pages to scan; nr[1] = anon active pages to scan
  * nr[2] = file inactive pages to scan; nr[3] = file active pages to scan
  */
+/* 
+根据swappiness参数和sc->priority计算4个LRU链表中应该扫描的页面数量，其结果存放在nr[]数组中
+ */
 static void get_scan_count(struct lruvec *lruvec, struct scan_control *sc,
 			   unsigned long *nr)
 {
@@ -2248,6 +2337,7 @@ static void get_scan_count(struct lruvec *lruvec, struct scan_control *sc,
 	enum lru_list lru;
 
 	/* If we have no swap space, do not bother scanning anon pages. */
+	/* 如果系统没有交换分区或交换空间，则不用扫描匿名页面 */
 	if (!sc->may_swap || mem_cgroup_get_nr_swap_pages(memcg) <= 0) {
 		scan_balance = SCAN_FILE;
 		goto out;
@@ -2442,6 +2532,7 @@ static void shrink_lruvec(struct lruvec *lruvec, struct scan_control *sc)
 	bool proportional_reclaim;
 	struct blk_plug plug;
 
+	/* 根据swappiness参数和sc->priority计算4个LRU链表中应该扫描的页面数量，其结果存放在nr[]数组中 */
 	get_scan_count(lruvec, sc, nr);
 
 	/* Record the original scan target for proportional adjustments later */
@@ -2467,8 +2558,12 @@ static void shrink_lruvec(struct lruvec *lruvec, struct scan_control *sc)
 		unsigned long nr_anon, nr_file, percentage;
 		unsigned long nr_scanned;
 
+		/* 遍历所有可以回收的LRU链表，调用shrink_list()函数进行页面回收。页面回收主要处理不活跃匿名页
+		面、活跃文件映射页面和不活跃文件映射页面。 */
 		for_each_evictable_lru(lru) {
 			if (nr[lru]) {
+				/* )扫描和回收LRU链表，这里每次最多扫描32（SWAP_CLUSTER_MAX）个页面，返回成功回收页面的数量
+				nr_reclaimed，nr_to_scan表示扫描页面的数量 */
 				nr_to_scan = min(nr[lru], SWAP_CLUSTER_MAX);
 				nr[lru] -= nr_to_scan;
 
@@ -2532,12 +2627,15 @@ static void shrink_lruvec(struct lruvec *lruvec, struct scan_control *sc)
 		nr[lru] -= min(nr[lru], nr_scanned);
 	}
 	blk_finish_plug(&plug);
+	/* 已经回收的页面数量存放在sc->nr_reclaimed中 */
 	sc->nr_reclaimed += nr_reclaimed;
 
 	/*
 	 * Even if we did not try to evict anon pages at all, we want to
 	 * rebalance the anon lru active/inactive ratio.
 	 */
+	/* inactive_is_low()用于判断不活跃匿名页面LRU链表或者不活跃文件映射LRU链表中的页面数量是否太少。若不
+	活跃匿名页面太少，那么调用shrink_active_list()函数去收割和迁移一部分活跃页面到不活跃LRU链表中 */
 	if (total_swap_pages && inactive_is_low(lruvec, LRU_INACTIVE_ANON))
 		shrink_active_list(SWAP_CLUSTER_MAX, lruvec,
 				   sc, LRU_ACTIVE_ANON);
@@ -2592,6 +2690,8 @@ static inline bool should_continue_reclaim(struct pglist_data *pgdat,
 		if (!managed_zone(zone))
 			continue;
 
+		/* compaction_suitable()函数用来判断每个zone是否合适做内存规整。当有zone合适做内存规整时，不必再继续
+		扫描页面和回收内存，也许稍后的内存规整机制有助于释放大块内存 */
 		switch (compaction_suitable(zone, sc->order, 0, sc->reclaim_idx)) {
 		case COMPACT_SUCCESS:
 		case COMPACT_CONTINUE:
@@ -2614,6 +2714,11 @@ static inline bool should_continue_reclaim(struct pglist_data *pgdat,
 	return inactive_lru_pages > pages_for_compaction;
 }
 
+/* 
+基于内存节点的页面回收函数
+pgdat表示页面回收的内存节点
+sc是页面回收的控制参数
+ */
 static void shrink_node_memcgs(pg_data_t *pgdat, struct scan_control *sc)
 {
 	struct mem_cgroup *target_memcg = sc->target_mem_cgroup;
@@ -2621,6 +2726,7 @@ static void shrink_node_memcgs(pg_data_t *pgdat, struct scan_control *sc)
 
 	memcg = mem_cgroup_iter(target_memcg, NULL, NULL);
 	do {
+		/* 从内存节点或者内存节点的memory cgroup中获取LRU链表集合lruvec */
 		struct lruvec *lruvec = mem_cgroup_lruvec(memcg, pgdat);
 		unsigned long reclaimed;
 		unsigned long scanned;
@@ -2671,6 +2777,13 @@ static void shrink_node_memcgs(pg_data_t *pgdat, struct scan_control *sc)
 	} while ((memcg = mem_cgroup_iter(target_memcg, memcg, NULL)));
 }
 
+/* 扫描内存节点中所有可回收的页面
+
+在Linux 4.8内核之前，我们以zone为对象来扫描页面，现在以内
+存节点为对象来扫描页面，因为LRU链表的管理已经从zone迁移到内存节点。
+
+pgdat表示内存节点，sc表示扫描的控制参数
+ */
 static void shrink_node(pg_data_t *pgdat, struct scan_control *sc)
 {
 	struct reclaim_state *reclaim_state = current->reclaim_state;
@@ -2679,6 +2792,7 @@ static void shrink_node(pg_data_t *pgdat, struct scan_control *sc)
 	bool reclaimable = false;
 	unsigned long file;
 
+	/* 从内存节点或者内存节点的memory cgroup中获取LRU链表集合lruvec */
 	target_lruvec = mem_cgroup_lruvec(sc->target_mem_cgroup, pgdat);
 
 again:
@@ -2775,6 +2889,7 @@ again:
 			anon >> sc->priority;
 	}
 
+	/* 回收页面 */
 	shrink_node_memcgs(pgdat, sc);
 
 	if (reclaim_state) {
@@ -2783,6 +2898,7 @@ again:
 	}
 
 	/* Record the subtree's reclaim efficiency */
+	/* 数通过计算scanned/reclaimed比例来判断内存压力。 */
 	vmpressure(sc->gfp_mask, sc->target_mem_cgroup, true,
 		   sc->nr_scanned - nr_scanned,
 		   sc->nr_reclaimed - nr_reclaimed);
@@ -2790,6 +2906,10 @@ again:
 	if (sc->nr_reclaimed - nr_reclaimed)
 		reclaimable = true;
 
+	/* )判断当前进程是否是kswapd内核线程。为什么这里要判断当前进程是否有kswapd内核线程呢？因
+为从其他的内核路径还会调用这个函数，如直接回收（direct_reclaim）页面机制下，调用路径
+alloc_page→__alloc_pages_slowpath→__alloc_pages_direct_reclaim→__perform_reclaim→
+try_to_free_pages→do_try_to_free_pages→shrink_zones→shrink_node。 */
 	if (current_is_kswapd()) {
 		/*
 		 * If reclaim is isolating dirty pages under writeback,
@@ -2808,10 +2928,19 @@ again:
 		 * immediate reclaim and stall if any are encountered
 		 * in the nr_immediate check below.
 		 */
+		/* 
+		PGDAT_CONGESTED：内存节点中发现有大量脏页拥堵在一个BDI设备中。
+		PGDAT_DIRTY：发现有大量的脏文件页面。
+		PGDAT_WRITEBACK：发现有大量页面正在等待回写到磁盘。
+		 */
+		/* 若当前系统回写的页面数量等于这一轮页面扫描的数量，说明这些系统有大量回写页面，
+		因此应该设置PGDAT_WRITEBACK标志位。 */
 		if (sc->nr.writeback && sc->nr.writeback == sc->nr.taken)
 			set_bit(PGDAT_WRITEBACK, &pgdat->flags);
 
 		/* Allow kswapd to start writing pages during reclaim.*/
+		/* 若当前系统的脏页数量等于正在块设备I/O上进行回写数据的页面数量，说明系统有大量页面
+		堵塞在块设备的I/O操作上，因此应该设置PGDAT_CONGESTED */
 		if (sc->nr.unqueued_dirty == sc->nr.file_taken)
 			set_bit(PGDAT_DIRTY, &pgdat->flags);
 
@@ -2821,6 +2950,8 @@ again:
 		 * implies that pages are cycling through the LRU
 		 * faster than they are written so also forcibly stall.
 		 */
+		/* 若统计数据有immediate个页面，说明在处理正在回写的页面时发现已经有大量的页面在等待回写，因此需要调用
+		congestion_wait()函数让页面等待100ms */
 		if (sc->nr.immediate)
 			congestion_wait(BLK_RW_ASYNC, HZ/10);
 	}
@@ -2844,11 +2975,16 @@ again:
 	 * starts encountering unqueued dirty pages or cycling through
 	 * the LRU too quickly.
 	 */
+	/* current_may_throttle()判断当前回写设备是否拥堵，若拥堵则睡眠一段时间来缓解拥堵情况。
+	若成功回收了sc->nr_reclaimed个页面，返回true */
 	if (!current_is_kswapd() && current_may_throttle() &&
 	    !sc->hibernation_mode &&
 	    test_bit(LRUVEC_CONGESTED, &target_lruvec->flags))
 		wait_iff_congested(BLK_RW_ASYNC, HZ/10);
 
+	/* 通过这一轮中回收页面的数量和扫描页面的数量来判断是否需要继续扫描 */
+	/* 的判断逻辑是如果已经回收的页面数量sc->nr_reclaimed小于“2 << sc->order”，且不活跃页
+	面总数大于“2 << sc->order”，那么需要继续回收页面 */
 	if (should_continue_reclaim(pgdat, sc->nr_reclaimed - nr_reclaimed,
 				    sc))
 		goto again;
@@ -3546,6 +3682,7 @@ static bool kswapd_shrink_node(pg_data_t *pgdat,
  * or lower is eligible for reclaim until at least one usable zone is
  * balanced.
  */
+/* alloc_pages空间不足时，kswapd中调用该函数进行内存回收 */
 static int balance_pgdat(pg_data_t *pgdat, int order, int highest_zoneidx)
 {
 	int i;
@@ -3585,8 +3722,10 @@ static int balance_pgdat(pg_data_t *pgdat, int order, int highest_zoneidx)
 	boosted = nr_boost_reclaim;
 
 restart:
+	/* 使用sc.priority表示页面扫描粒度或者优先级 */
 	sc.priority = DEF_PRIORITY;
 	do {
+		/* /检查这个内存节点中是否有合格的zone，其水位高于高水位并且能分配出2 的sc.order次方个连续的物理页面 */
 		unsigned long nr_reclaimed = sc.nr_reclaimed;
 		bool raise_priority = true;
 		bool balanced;
@@ -3622,6 +3761,11 @@ restart:
 		 * on the grounds that the normal reclaim should be enough to
 		 * re-evaluate if boosting is required when kswapd next wakes.
 		 */
+/* 
+通过pgdat_balanced()检查这个内存节点中是否有合格的zone。对于合格的zone，其水位要高于高水位并且能分配出2的
+sc.order次幂个连续的物理页面。若所有的zone都不合格并且需要boost_reclaim[6]，那么会关闭boost_reclaim，
+跳转到restart标签处重新做一次检查。若这个内存节点有合格的zone，就不需要回收页面了，直接跳转到out标签处
+ */
 		balanced = pgdat_balanced(pgdat, sc.order, highest_zoneidx);
 		if (!balanced && nr_boost_reclaim) {
 			nr_boost_reclaim = 0;
@@ -3633,6 +3777,7 @@ restart:
 		 * eligible zones. Note that sc.reclaim_idx is not used as
 		 * buffer_heads_over_limit may have adjusted it.
 		 */
+		/* 若符合条件，则跳转到out标签处 */
 		if (!nr_boost_reclaim && balanced)
 			goto out;
 
@@ -3655,6 +3800,7 @@ restart:
 		 * pages are rotated regardless of classzone as this is
 		 * about consistent aging.
 		 */
+		/* 对匿名页面的活跃LRU链表进行老化 */
 		age_active_anon(pgdat, &sc);
 
 		/*
@@ -3676,6 +3822,7 @@ restart:
 		 * enough pages are already being scanned that that high
 		 * watermark would be met at 100% efficiency.
 		 */
+		/* 回收页面的核心函数 */
 		if (kswapd_shrink_node(pgdat, &sc))
 			raise_priority = false;
 
@@ -3711,6 +3858,7 @@ restart:
 			break;
 
 		if (raise_priority || !nr_reclaimed)
+			/* 不断加大扫描粒度 */
 			sc.priority--;
 	} while (sc.priority >= 1);
 
@@ -3720,6 +3868,7 @@ restart:
 out:
 	/* If reclaim was boosted, account for the reclaim done in this pass */
 	if (boosted) {
+	/* 若设置了boost_reclaim，则唤醒kcompactd内核线程 */
 		unsigned long flags;
 
 		for (i = 0; i <= highest_zoneidx; i++) {
@@ -3737,6 +3886,7 @@ out:
 		 * As there is now likely space, wakeup kcompact to defragment
 		 * pageblocks.
 		 */
+		/* 唤醒kcompactd内核线程 */
 		wakeup_kcompactd(pgdat, pageblock_order, highest_zoneidx);
 	}
 
@@ -3751,6 +3901,7 @@ out:
 	 * entered the allocator slow path while kswapd was awake, order will
 	 * remain at the higher level.
 	 */
+	/* 返回已经回收的页面数量 */
 	return sc.order;
 }
 
@@ -3866,6 +4017,12 @@ static void kswapd_try_to_sleep(pg_data_t *pgdat, int alloc_order, int reclaim_o
  * If there are applications that are active memory-allocators
  * (most normal use), this basically shouldn't matter.
  */
+/* kswapd内核线程的回调函数
+形参是内存节点描述符pg_data_t
+
+kswapd内核线程初始化时会在kswapd_try_to_sleep()函数中睡眠，唤醒点在
+kswapd_try_to_sleep()函数中。kswapd内核线程被唤醒之后，调用balance_pgdat()来回收页面。
+ */
 static int kswapd(void *p)
 {
 	unsigned int alloc_order, reclaim_order;
@@ -3902,6 +4059,7 @@ static int kswapd(void *p)
 							highest_zoneidx);
 
 kswapd_try_sleep:
+		/* 系统启动时会在kswapd_try_to_sleep()函数中睡眠并且让出CPU控制权 */
 		kswapd_try_to_sleep(pgdat, alloc_order, reclaim_order,
 					highest_zoneidx);
 
@@ -3933,6 +4091,8 @@ kswapd_try_sleep:
 		 */
 		trace_mm_vmscan_kswapd_wake(pgdat->node_id, highest_zoneidx,
 						alloc_order);
+		/* kswapd内核线程初始化时会在kswapd_try_to_sleep()函数中睡眠，唤醒点在
+kswapd_try_to_sleep()函数中。kswapd内核线程被唤醒之后，调用balance_pgdat()来回收页面。 */
 		reclaim_order = balance_pgdat(pgdat, alloc_order,
 						highest_zoneidx);
 		if (reclaim_order < alloc_order)
@@ -3950,6 +4110,11 @@ kswapd_try_sleep:
  * pgdat.  It will wake up kcompactd after reclaiming memory.  If kswapd reclaim
  * has failed or is not needed, still wake up kcompactd if only compaction is
  * needed.
+ */
+/* 唤醒kswapd内核线程来回收页面
+order：需要大于等于于alloc_page()待分配内存的order
+highest_zoneidx：它在__alloc_pages_nodemask()函数中通过分配掩码中计算出zone的
+	zoneidx，表示在这个分配掩码里指示页面分配器分配内存的最高zone。
  */
 void wakeup_kswapd(struct zone *zone, gfp_t gfp_flags, int order,
 		   enum zone_type highest_zoneidx)

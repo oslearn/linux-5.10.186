@@ -6318,6 +6318,7 @@ out_error:
 
 vm_fault_t ext4_filemap_fault(struct vm_fault *vmf)
 {
+	/* 获取文件 */
 	struct inode *inode = file_inode(vmf->vma->vm_file);
 	vm_fault_t ret;
 

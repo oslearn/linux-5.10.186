@@ -658,6 +658,7 @@ struct task_struct {
 	 */
 	randomized_struct_fields_start
 
+	/* 栈指针 */
 	void				*stack;
 	refcount_t			usage;
 	/* Per task flags (PF_*), defined further below: */
@@ -758,6 +759,7 @@ struct task_struct {
 	struct rb_node			pushable_dl_tasks;
 #endif
 
+	/* 页表？ */
 	struct mm_struct		*mm;
 	struct mm_struct		*active_mm;
 

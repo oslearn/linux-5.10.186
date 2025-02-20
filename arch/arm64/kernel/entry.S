@@ -228,7 +228,7 @@ el:发生异常的EL
 	clear_gp_regs
 	/* 读取任务栈sp指针到x21 */
 	mrs	x21, sp_el0
-	/* 这里也即读取当前正在执行的任务 ，这里也即读取到r28中*/
+	/* 将__entry_task读取到tsk中 前面有定义tsk	.req x28// current thread_info 也即这里也即读取当前正在执行的任务 ，这里也即读取到r28中*/
 	ldr_this_cpu	tsk, __entry_task, x20
 	/* 将__entry_task也即当前正在执行的task保存到sp_el0 */
 	msr	sp_el0, tsk
@@ -275,7 +275,7 @@ el:发生异常的EL
 	mrs	x22, elr_el1
 	/* 读取异常状态 */
 	mrs	x23, spsr_el1
-	/* 保存lr和sp栈基地址 到栈空间中 */
+	/* 保存lr和异常时栈指针sp 到栈空间中 */
 	stp	lr, x21, [sp, #S_LR]
 
 	/*

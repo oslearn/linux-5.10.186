@@ -20,6 +20,7 @@
 #include <linux/refcount.h>
 
 typedef struct {
+	/* 也即ASID 进程地址空间的标识  */
 	atomic64_t	id;
 #ifdef CONFIG_COMPAT
 	void		*sigpage;

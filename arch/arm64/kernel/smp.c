@@ -767,6 +767,7 @@ void __init smp_prepare_cpus(unsigned int max_cpus)
 	 */
 	for_each_possible_cpu(cpu) {
 
+		/* 设置启动核之外的每个核的id值，在start_kernel中会直接获取 */
 		per_cpu(cpu_number, cpu) = cpu;
 
 		if (cpu == smp_processor_id())

@@ -4121,6 +4121,13 @@ int rcutree_offline_cpu(unsigned int cpu)
  * from the incoming CPU rather than from the cpuhp_step mechanism.
  * This is because this function must be invoked at a precise location.
  */
+/* 
+将指定的 CPU 标记为在线，以便后续的宽限期（包括加速和正常的）会等待该 CPU。请注意，
+这意味着在调用此函数之前，进入的 CPU 不允许使用 RCU 读取侧临界区。不遵守此限制将导致 lockdep 警告。
+
+请注意，此函数很特殊，因为它是直接从进入的 CPU 调用，而不是通过 cpuhp_step 机制调用。
+这是因为此函数必须在一个精确的位置调用。
+ */
 void rcu_cpu_starting(unsigned int cpu)
 {
 	unsigned long flags;

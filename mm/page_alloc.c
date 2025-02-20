@@ -1015,6 +1015,7 @@ continue_merging:
 								migratetype);
 			return;
 		}
+		/* 查找临近内存块是否空闲 */
 		buddy_pfn = __find_buddy_pfn(pfn, order);
 		buddy = page + (buddy_pfn - pfn);
 
@@ -1423,6 +1424,7 @@ static void free_pcppages_bulk(struct zone *zone, int count,
 	spin_unlock(&zone->lock);
 }
 
+/* 该函数不仅可以释放空闲页面到伙伴系统，同时还可以处理空闲页面的合并 */
 static void free_one_page(struct zone *zone,
 				struct page *page, unsigned long pfn,
 				unsigned int order,
@@ -1511,6 +1513,10 @@ void __meminit reserve_bootmem_region(phys_addr_t start, phys_addr_t end)
 	}
 }
 
+/* 释放多个页面
+page：页面起始page结构
+order：
+ */
 static void __free_pages_ok(struct page *page, unsigned int order,
 			    fpi_t fpi_flags)
 {
@@ -3206,12 +3212,16 @@ static void free_unref_page_commit(struct page *page, unsigned long pfn)
 void free_unref_page(struct page *page)
 {
 	unsigned long flags;
+	/* 将page数据结构转换为页帧号 */
 	unsigned long pfn = page_to_pfn(page);
 
+	/* 对物理页面做一些释放前的检查 */
 	if (!free_unref_page_prepare(page, pfn))
 		return;
 
+	/* 中断过程可能会触发页面分配，因此关闭 */
 	local_irq_save(flags);
+	/* 释放单个页面到pcp链表 */
 	free_unref_page_commit(page, pfn);
 	local_irq_restore(flags);
 }
@@ -4914,9 +4924,12 @@ static inline bool prepare_alloc_pages(gfp_t gfp_mask, unsigned int order,
 		struct alloc_context *ac, gfp_t *alloc_mask,
 		unsigned int *alloc_flags)
 {
+	/* 根据分配掩码计算zone的zoneidx，并保存 */
 	ac->highest_zoneidx = gfp_zone(gfp_mask);
+	/* 函数返回首选内存节点preferred_nid对应的zonelist */
 	ac->zonelist = node_zonelist(preferred_nid, gfp_mask);
 	ac->nodemask = nodemask;
+	/* 根据分配掩码来获取内存的迁移类型 */
 	ac->migratetype = gfp_migratetype(gfp_mask);
 
 	if (cpusets_enabled()) {
@@ -4971,6 +4984,7 @@ __alloc_pages_nodemask(gfp_t gfp_mask, unsigned int order, int preferred_nid,
 	 * There are several places where we assume that the order value is sane
 	 * so bail out early if the request is out of bound.
 	 */
+	/* 判断待分配内存大小 */
 	if (unlikely(order >= MAX_ORDER)) {
 		WARN_ON_ONCE(!(gfp_mask & __GFP_NOWARN));
 		return NULL;
@@ -4988,6 +5002,7 @@ __alloc_pages_nodemask(gfp_t gfp_mask, unsigned int order, int preferred_nid,
 	alloc_flags |= alloc_flags_nofragment(ac.preferred_zoneref->zone, gfp_mask);
 
 	/* First allocation attempt */
+	/* 从伙伴系统的空闲链表中分配 */
 	page = get_page_from_freelist(alloc_mask, order, alloc_flags, &ac);
 	if (likely(page))
 		goto out;
@@ -5007,6 +5022,7 @@ __alloc_pages_nodemask(gfp_t gfp_mask, unsigned int order, int preferred_nid,
 	 */
 	ac.nodemask = nodemask;
 
+	/* 慢速路径进行内存分配 */
 	page = __alloc_pages_slowpath(alloc_mask, order, &ac);
 
 out:
@@ -5027,10 +5043,13 @@ EXPORT_SYMBOL(__alloc_pages_nodemask);
  * address cannot represent highmem pages. Use alloc_pages and then kmap if
  * you need to access high mem.
  */
+/* 常用辅助函数。绝不要与 __GFP_HIGHMEM 一起使用，因为返回的地址无法表示高内存页。如果需要访问高内存，请使用 alloc_pages 然后调用 kmap。 */
+/* 返回的是所分配内存的内核空间虚拟地址 */
 unsigned long __get_free_pages(gfp_t gfp_mask, unsigned int order)
 {
 	struct page *page;
 
+	/* 页分配  返回第一个页面的page数据结构 */
 	page = alloc_pages(gfp_mask & ~__GFP_HIGHMEM, order);
 	if (!page)
 		return 0;
@@ -5046,12 +5065,18 @@ EXPORT_SYMBOL(get_zeroed_page);
 
 static inline void free_the_page(struct page *page, unsigned int order)
 {
+	/* 释放单个页面 */
 	if (order == 0)		/* Via pcp? */
 		free_unref_page(page);
 	else
+		/* 释放多个页面 */
 		__free_pages_ok(page, order, FPI_NONE);
 }
 
+/* 伙伴系统的核心函数，负责按照order的方式将内存块添加到伙伴系统中 */
+/* 
+page:待释放页面的page指针
+ */
 void __free_pages(struct page *page, unsigned int order)
 {
 	/* get PageHead before we drop reference */
@@ -6866,6 +6891,7 @@ static void __ref setup_usemap(struct pglist_data *pgdat,
 				unsigned long zone_start_pfn,
 				unsigned long zonesize)
 {
+	/* 计算用于存放每个页块的MIGRATE_TYPES类型的内存空间大小，每个页块使用4位来存放MIGRATE_TYPES类型 */
 	unsigned long usemapsize = usemap_size(zone_start_pfn, zonesize);
 	zone->pageblock_flags = NULL;
 	if (usemapsize) {
@@ -6932,10 +6958,15 @@ static unsigned long __init calc_memmap_size(unsigned long spanned_pages,
 	 * populated regions may not be naturally aligned on page boundary.
 	 * So the (present_pages >> 4) heuristic is a tradeoff for that.
 	 */
+	/* 如果区域内存在空洞并且正在使用 SPARSEMEM，请提供更准确的估算。如果区域内存在空洞，
+	则每个已填充的内存区域可能由于对齐而使我们多花费一到两个额外的 memmap 页面，
+	因为每个已填充区域的 memmap 页面可能不自然对齐到页面边界。因此，(present_pages >> 4) 
+	这个启发式方法是一个折衷选择。 */
 	if (spanned_pages > present_pages + (present_pages >> 4) &&
 	    IS_ENABLED(CONFIG_SPARSEMEM))
 		pages = present_pages;
 
+	/* 计算用于保存zone对应物理内存page结构的总内存大小 */
 	return PAGE_ALIGN(pages * sizeof(struct page)) >> PAGE_SHIFT;
 }
 
@@ -7037,6 +7068,7 @@ static void __init free_area_init_core(struct pglist_data *pgdat)
 		 * is used by this zone for memmap. This affects the watermark
 		 * and per-cpu initialisations
 		 */
+		/* 计算用于memmap（保存该node物理内存page结构体）的所需页空间大小 */
 		memmap_pages = calc_memmap_size(size, freesize);
 		if (!is_highmem_idx(j)) {
 			if (freesize >= memmap_pages) {

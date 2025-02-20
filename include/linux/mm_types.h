@@ -86,6 +86,11 @@ struct page {
 			 */
 			struct list_head lru;
 			/* See page-flags.h for PAGE_MAPPING_FLAGS */
+			/* 对应到三种情况：8字节对齐，因此最低两位另做他用
+			匿名
+			swap
+			file：指向struct address_space结构体，
+			 */
 			struct address_space *mapping;
 			pgoff_t index;		/* Our offset within mapping. */
 			/**
@@ -305,6 +310,7 @@ struct vm_userfaultfd_ctx {};
  * space that has a special rule for the page-fault handlers (ie a shared
  * library, the executable area etc).
  */
+/* 虚拟内存区间，进程中具有指定规则的虚拟区间，在缺页异常时会进行使用 */
 struct vm_area_struct {
 	/* The first cache line has the info for VMA tree walking. */
 
@@ -361,6 +367,7 @@ struct vm_area_struct {
 	/* Information about our backing store: */
 	unsigned long vm_pgoff;		/* Offset (within vm_file) in PAGE_SIZE
 					   units */
+	/* 如果是文件映射，这里应该是指向的文件，如果是匿名映射，这里应该是为nULL */
 	struct file * vm_file;		/* File we map to (can be NULL). */
 	void * vm_private_data;		/* was vm_pte (shared mem) */
 
@@ -390,14 +397,18 @@ struct core_state {
 struct kioctx_table;
 struct mm_struct {
 	struct {
+		/* 所有VMA形成一个单链表 */
 		struct vm_area_struct *mmap;		/* list of VMAs */
+		/* VMA红黑树根节点 */
 		struct rb_root mm_rb;
 		u64 vmacache_seqnum;                   /* per-thread vmacache */
 #ifdef CONFIG_MMU
+		/* 判断虚拟内存空间是否有足够的空间，返回一段没有映射过的空间的起始地址 */
 		unsigned long (*get_unmapped_area) (struct file *filp,
 				unsigned long addr, unsigned long len,
 				unsigned long pgoff, unsigned long flags);
 #endif
+		/* 指向mmap空间的起始地址 */
 		unsigned long mmap_base;	/* base of mmap area */
 		unsigned long mmap_legacy_base;	/* base of mmap area in bottom-up allocations */
 #ifdef CONFIG_HAVE_ARCH_COMPAT_MMAP_BASES
@@ -407,6 +418,7 @@ struct mm_struct {
 #endif
 		unsigned long task_size;	/* size of task vm space */
 		unsigned long highest_vm_end;	/* highest vma end address */
+		/* 一级页表起始地址 */
 		pgd_t * pgd;
 
 #ifdef CONFIG_MEMBARRIER
@@ -428,6 +440,7 @@ struct mm_struct {
 		 * @mm_count (which may then free the &struct mm_struct if
 		 * @mm_count also drops to 0).
 		 */
+		/* 记录正在使用该进程地址空间的进程数目，如果两个线程共享该地址空间，那么mm_users的值等于2 */
 		atomic_t mm_users;
 
 		/**
@@ -437,6 +450,7 @@ struct mm_struct {
 		 * Use mmgrab()/mmdrop() to modify. When this drops to 0, the
 		 * &struct mm_struct is freed.
 		 */
+		/* mm_struct结构体的主引用计数 */
 		atomic_t mm_count;
 
 		/**
@@ -450,6 +464,7 @@ struct mm_struct {
 		atomic_t has_pinned;
 
 #ifdef CONFIG_MMU
+		/* 总共使用的页表数量 */
 		atomic_long_t pgtables_bytes;	/* PTE page table pages */
 #endif
 		int map_count;			/* number of VMAs */
@@ -471,6 +486,7 @@ struct mm_struct {
 		 */
 		struct rw_semaphore mmap_lock;
 
+		/* 所有mm_struct数据结构都连接到一个双向链表中，该链表的头是init_mm内存描述符，它是init进程的地址空间 */
 		struct list_head mmlist; /* List of maybe swapped mm's.	These
 					  * are globally strung together off
 					  * init_mm.mmlist, and are protected
@@ -481,6 +497,7 @@ struct mm_struct {
 		unsigned long hiwater_rss; /* High-watermark of RSS usage */
 		unsigned long hiwater_vm;  /* High-water virtual memory usage */
 
+		/* 已使用的地址空间总和 */
 		unsigned long total_vm;	   /* Total pages mapped */
 		unsigned long locked_vm;   /* Pages that have PG_mlocked set */
 		atomic64_t    pinned_vm;   /* Refcount permanently increased */
@@ -498,7 +515,9 @@ struct mm_struct {
 
 		spinlock_t arg_lock; /* protect the below fields */
 
+		/* 代码段、数据段的起始基地址与结束地址 */
 		unsigned long start_code, end_code, start_data, end_data;
+		/* start_brk:堆空间的起始地址  brk:当前堆中的VMA的结束地址 start_stack:栈空间的起始地址 */
 		unsigned long start_brk, brk, start_stack;
 		unsigned long arg_start, arg_end, env_start, env_end;
 

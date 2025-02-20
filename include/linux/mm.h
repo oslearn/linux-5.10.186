@@ -263,6 +263,7 @@ extern unsigned int kobjsize(const void *objp);
 #define VM_MAYEXEC	0x00000040
 #define VM_MAYSHARE	0x00000080
 
+/* 改位为1，则向下生长，为0，则向上生长 */
 #define VM_GROWSDOWN	0x00000100	/* general info on the segment */
 #define VM_UFFD_MISSING	0x00000200	/* missing pages tracking */
 #define VM_PFNMAP	0x00000400	/* Page-ranges managed without "struct page", just pure PFN */
@@ -505,11 +506,21 @@ static inline bool fault_flag_allow_retry_first(unsigned int flags)
  *
  * pgoff should be used in favour of virtual_address, if possible.
  */
+/* 
+vm_fault 由缺页处理程序填充，并传递给 VMA 的 ->fault 函数。VMA 的 ->fault 负责返回一个位掩码，
+包含关于缺页异常处理方式的 VM_FAULT_xxx 标志的详细信息。
+
+MM 层填充了用于页面分配的 gfp_mask，但如果缺页处理程序的实现需要不同的分配上下文，它可能会进行修改。
+
+如果可能的话，应优先使用 pgoff 而不是 virtual_address。
+ */
 struct vm_fault {
+	/* 对应的vma */
 	struct vm_area_struct *vma;	/* Target VMA */
 	unsigned int flags;		/* FAULT_FLAG_xxx flags */
 	gfp_t gfp_mask;			/* gfp mask to be used for allocations */
 	pgoff_t pgoff;			/* Logical page offset based on vma */
+	/* 缺页虚拟地址 */
 	unsigned long address;		/* Faulting virtual address */
 	pmd_t *pmd;			/* Pointer to pmd entry matching
 					 * the 'address' */
@@ -518,6 +529,7 @@ struct vm_fault {
 					 */
 	pte_t orig_pte;			/* Value of PTE at the time of fault */
 
+	/* 用于写时复制的页面 */
 	struct page *cow_page;		/* Page handler may use for COW fault */
 	struct page *page;		/* ->fault handlers should return a
 					 * page here, unless VM_FAULT_NOPAGE
@@ -553,6 +565,10 @@ enum page_entry_size {
  * These are the virtual MM functions - opening of an area, closing and
  * unmapping it (needed to keep files on disk up-to-date etc), pointer
  * to the functions called when a no-page or a wp-page exception occurs.
+ */
+/* 
+这些是虚拟内存管理（MM）函数——打开一个区域、关闭和解除映射（需要保持磁盘上的文件是最新的等），
+以及在发生无页面异常或写保护页面异常时调用的函数的指针。
  */
 struct vm_operations_struct {
 	void (*open)(struct vm_area_struct * area);
@@ -1155,6 +1171,7 @@ static inline bool is_pci_p2pdma_page(const struct page *page)
 #define page_ref_zero_or_close_to_overflow(page) \
 	((unsigned int) page_ref_count(page) + 127u <= 127u)
 
+/* 增加page页面的引用计数 */
 static inline void get_page(struct page *page)
 {
 	page = compound_head(page);
@@ -1177,6 +1194,7 @@ static inline __must_check bool try_get_page(struct page *page)
 	return true;
 }
 
+/* 释放页面的引用计数 */
 static inline void put_page(struct page *page)
 {
 	page = compound_head(page);
@@ -2127,16 +2145,21 @@ int __pte_alloc_kernel(pmd_t *pmd);
 
 #if defined(CONFIG_MMU)
 
+/*  */
 static inline p4d_t *p4d_alloc(struct mm_struct *mm, pgd_t *pgd,
 		unsigned long address)
 {
+	/* 如果pgd的表项为空，则分配空间，并且返回NULL  如果表项不为空，则返回该表项的内容 */
 	return (unlikely(pgd_none(*pgd)) && __p4d_alloc(mm, pgd, address)) ?
 		NULL : p4d_offset(pgd, address);
 }
 
+/* pud页表分配
+如果不存在对应的pud，则分配空间，并返回pud地址 */
 static inline pud_t *pud_alloc(struct mm_struct *mm, p4d_t *p4d,
 		unsigned long address)
 {
+	/* 如果为NULL，且分配空间失败，则返回NULL  或者 */
 	return (unlikely(p4d_none(*p4d)) && __pud_alloc(mm, p4d, address)) ?
 		NULL : pud_offset(p4d, address);
 }

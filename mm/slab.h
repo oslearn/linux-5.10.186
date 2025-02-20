@@ -501,6 +501,11 @@ static inline size_t slab_ksize(const struct kmem_cache *s)
 #endif
 }
 
+/**
+ * s:指定slab
+ * objcgp：
+ * size：要分配的对象个数
+*/
 static inline struct kmem_cache *slab_pre_alloc_hook(struct kmem_cache *s,
 						     struct obj_cgroup **objcgp,
 						     size_t size, gfp_t flags)

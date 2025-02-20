@@ -20,6 +20,7 @@
 #include "image.h"
 
 OUTPUT_ARCH(aarch64)
+/* 指定入口地址 */
 ENTRY(_text)
 
 jiffies = jiffies_64;
@@ -117,9 +118,10 @@ SECTIONS
 		*(.dynsym .dynstr .hash .gnu.hash)
 	}
 
+	/* 内核镜像的起始虚拟地址 */
 	. = KIMAGE_VADDR;
 
-	/* 头部的代码段 */
+	/* 头部的代码段  _text为镜像的入口地址 */
 	.head.text : {
 		_text = .;
 		HEAD_TEXT
@@ -176,6 +178,7 @@ SECTIONS
 	. += PAGE_SIZE;
 
 /* Linux内核编译后，kernel image是需要进行映射的，包括text，data等各种段 */
+/* 注意这里只保留了一个页的大小，也即仅保存了pgd的空间，其他空间应该是需要单独分配 */
 	swapper_pg_dir = .;
 	. += PAGE_SIZE;
 

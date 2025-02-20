@@ -405,6 +405,9 @@ static struct page_address_slot *page_slot(const struct page *page)
  *
  * Returns the page's virtual address.
  */
+/* 
+获取页面的映射虚拟地址
+ */
 void *page_address(const struct page *page)
 {
 	unsigned long flags;

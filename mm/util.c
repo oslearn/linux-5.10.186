@@ -697,6 +697,7 @@ void *page_rmapping(struct page *page)
  * Return true if this page is mapped into pagetables.
  * For compound page it returns true if any subpage of compound page is mapped.
  */
+/* 用于判断该页面是否映射到用户PTE，判断条件是判断_mapcount是否大于或等于0。 */
 bool page_mapped(struct page *page)
 {
 	int i;
@@ -727,6 +728,7 @@ struct anon_vma *page_anon_vma(struct page *page)
 	return __page_rmapping(page);
 }
 
+/* 用于返回page数据结构中mapping成员指向的地址空间 */
 struct address_space *page_mapping(struct page *page)
 {
 	struct address_space *mapping;
@@ -734,9 +736,13 @@ struct address_space *page_mapping(struct page *page)
 	page = compound_head(page);
 
 	/* This happens if someone calls flush_dcache_page on slab page */
+	/* 对于slab分配器的页面，则直接返回NULL */
 	if (unlikely(PageSlab(page)))
 		return NULL;
 
+	/* 对于交换高速缓存页面，它的mapping成员指向交换分区的
+swapper_spaces，这里通过swap_address_space()宏来返回交换
+分区的address_space数据结构。 */
 	if (unlikely(PageSwapCache(page))) {
 		swp_entry_t entry;
 
@@ -744,7 +750,15 @@ struct address_space *page_mapping(struct page *page)
 		return swap_address_space(entry);
 	}
 
+	/* 对于文件映射页面，mapping成员指向了该文件所属的
+address_space数据结构，它包含文件所属的存储介质的相关信
+息，如inode等。在返回时，需要把低2位清零，因为低2位用于确
+定该页面是匿名页面还是KSM页面 */
 	mapping = page->mapping;
+
+	/* 对于匿名页面，mapping成员指向VMA的anon_vma数据结构，因此
+它并没有指向对应的存储介质。anon_vma只指向RMAP机制使用到
+的数据结构，因此page_mapping()函数会返回NULL */
 	if ((unsigned long)mapping & PAGE_MAPPING_ANON)
 		return NULL;
 

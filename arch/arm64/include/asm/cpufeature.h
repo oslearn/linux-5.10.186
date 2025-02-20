@@ -475,6 +475,7 @@ static __always_inline bool cpus_have_final_cap(int num)
  */
 static __always_inline bool cpus_have_const_cap(int num)
 {
+	/* 虚拟化？ */
 	if (is_hyp_code())
 		return cpus_have_final_cap(num);
 	else if (system_capabilities_finalized())

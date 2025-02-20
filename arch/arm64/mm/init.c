@@ -49,6 +49,11 @@
  * executes, which assigns it its actual value. So use a default value
  * that cannot be mistaken for a real physical address.
  */
+/* 
+我们需要能够捕捉到在 arm64_memblock_init() 执行之前（可能在通用代码中）对 memstart_addr
+的无意引用，该函数会为其赋予实际值。因此，使用一个无法被误认为真实物理地址的默认值。
+ */
+/* 物理内存起始地址 */
 s64 memstart_addr __ro_after_init = -1;
 EXPORT_SYMBOL(memstart_addr);
 
@@ -323,17 +328,21 @@ static void __init fdt_enforce_memory_region(void)
 void __init arm64_memblock_init(void)
 {
 	/* 从这里可以看出线性地址为内核虚拟地址空间的一半大小（不考虑大于48bit场景） */
+	/* 获取线性区域大小 linear_region_size为0x800000000000，因此线性地址空间为
+	0xffff000000000000(PAGE_OFFSET) ~ 0xffff800000000000 */
 	const s64 linear_region_size = BIT(vabits_actual - 1);
 
 	/* Handle linux,usable-memory-range property */
 	fdt_enforce_memory_region();
 
 	/* Remove memory above our supported physical address size */
+	/* 从memblock中移除支持的物理地址区间之外区间，如果物理地址为48bit，那么高于48bit的地址就需要移除 */
 	memblock_remove(1ULL << PHYS_MASK_SHIFT, ULLONG_MAX);
 
 	/*
 	 * Select a suitable value for the base of physical memory.
 	 */
+	/* 对物理地址的起始地址进行对齐 */
 	memstart_addr = round_down(memblock_start_of_DRAM(),
 				   ARM64_MEMSTART_ALIGN);
 
@@ -342,12 +351,18 @@ void __init arm64_memblock_init(void)
 	 * linear mapping. Take care not to clip the kernel which may be
 	 * high in memory.
 	 */
+	/* 移除我们无法通过线性映射覆盖的内存。请注意不要裁剪可能位于高内存中的内核。 */
 	memblock_remove(max_t(u64, memstart_addr + linear_region_size,
 			__pa_symbol(_end)), ULLONG_MAX);
+
+	/* 如果物理起始地址+linear_region_size 小于了实际可用的物理内存大小，也即线性映射区无法覆盖实际的物理内存区域 */
+	/* 移除内核线性区无法映射的物理区域，这部分区域由于相当于是高端内存，内核的线性映射区无法映射 */
 	if (memstart_addr + linear_region_size < memblock_end_of_DRAM()) {
 		/* ensure that memstart_addr remains sufficiently aligned */
+		/* 重置物理起始地址 */
 		memstart_addr = round_up(memblock_end_of_DRAM() - linear_region_size,
 					 ARM64_MEMSTART_ALIGN);
+		/* 将线性映射区间之前的部分进行裁剪 */
 		memblock_remove(0, memstart_addr);
 	}
 
@@ -358,6 +373,9 @@ void __init arm64_memblock_init(void)
 	 * we have to move it upward. Since memstart_addr represents the
 	 * physical address of PAGE_OFFSET, we have to *subtract* from it.
 	 */
+	/* 如果我们在一个不支持 52 位内核虚拟地址配置的系统上运行，我们必须将可用的物理内存放置在线
+	性区域的 48 位可寻址部分，即我们必须将其向上移动。由于 memstart_addr 表示 PAGE_OFFSET 
+	的物理地址，我们必须对此进行 减法。 */
 	if (IS_ENABLED(CONFIG_ARM64_VA_BITS_52) && (vabits_actual != 52))
 		memstart_addr -= _PAGE_OFFSET(48) - _PAGE_OFFSET(52);
 
@@ -421,6 +439,7 @@ void __init arm64_memblock_init(void)
 	 * Register the kernel text, kernel data, initrd, and initial
 	 * pagetables with memblock.
 	 */
+	/* 将内核本身使用的内存保留到reserved区域，也即进行保护 */
 	memblock_reserve(__pa_symbol(_text), _end - _text);
 	if (IS_ENABLED(CONFIG_BLK_DEV_INITRD) && phys_initrd_size) {
 		/* the generic initrd code expects virtual addresses */
@@ -428,10 +447,13 @@ void __init arm64_memblock_init(void)
 		initrd_end = initrd_start + phys_initrd_size;
 	}
 
+	/* 添加保留内存区域 */
 	early_init_fdt_scan_reserved_mem();
 
+	/* 保留elf相关区域 */
 	reserve_elfcorehdr();
 
+	/* 保留crashkernel区域 */
 	if (!IS_ENABLED(CONFIG_ZONE_DMA) && !IS_ENABLED(CONFIG_ZONE_DMA32))
 		reserve_crashkernel();
 

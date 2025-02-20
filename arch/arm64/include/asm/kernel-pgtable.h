@@ -159,6 +159,9 @@
  * has a direct correspondence, and needs to appear sufficiently aligned
  * in the virtual address space.
  */
+/* sparsemem vmemmap 对 memstart_addr 的对齐性提出了额外要求，因为 vmemmap 区域的
+基地址与实际内存有直接对应关系，并且需要在虚拟地址空间中显得足够对齐。 */
+/* #define SECTION_SIZE_BITS	30 */
 #if defined(CONFIG_SPARSEMEM_VMEMMAP) && ARM64_MEMSTART_SHIFT < SECTION_SIZE_BITS
 #define ARM64_MEMSTART_ALIGN	(1UL << SECTION_SIZE_BITS)
 #else

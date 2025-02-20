@@ -301,7 +301,9 @@ int map_kernel_range_noflush(unsigned long addr, unsigned long size,
 	pgtbl_mod_mask mask = 0;
 
 	BUG_ON(addr >= end);
+	/* 获得该地址对应的pgd */
 	pgd = pgd_offset_k(addr);
+	/* 在页表中建立映射关系 */
 	do {
 		next = pgd_addr_end(addr, end);
 		if (pgd_bad(*pgd))
@@ -414,6 +416,7 @@ static DEFINE_SPINLOCK(free_vmap_area_lock);
 /* Export for kexec only */
 LIST_HEAD(vmap_area_list);
 static LLIST_HEAD(vmap_purge_list);
+/* vmap_area 的红黑树 */
 static struct rb_root vmap_area_root = RB_ROOT;
 static bool vmap_initialized __read_mostly;
 
@@ -423,6 +426,7 @@ static bool vmap_initialized __read_mostly;
  * make things faster. Especially in "no edge" splitting of
  * free block.
  */
+/* vmap_area对应的slab描述符 */
 static struct kmem_cache *vmap_area_cachep;
 
 /*
@@ -483,6 +487,7 @@ static void purge_vmap_area_lazy(void);
 static BLOCKING_NOTIFIER_HEAD(vmap_notify_list);
 static unsigned long lazy_max_pages(void);
 
+/* vmalloc分配的总的page数 */
 static atomic_long_t nr_vmalloc_pages;
 
 unsigned long vmalloc_nr_pages(void)
@@ -1166,6 +1171,7 @@ static struct vmap_area *alloc_vmap_area(unsigned long size,
 	might_sleep();
 	gfp_mask = gfp_mask & GFP_RECLAIM_MASK;
 
+	/* vmap_area数据结构来描述一个vmalloc区域 */
 	va = kmem_cache_alloc_node(vmap_area_cachep, gfp_mask, node);
 	if (unlikely(!va))
 		return ERR_PTR(-ENOMEM);
@@ -1223,6 +1229,7 @@ retry:
 
 
 	spin_lock(&vmap_area_lock);
+	/* 将找到的区域注册到红黑树中 */
 	insert_vmap_area(va, &vmap_area_root, &vmap_area_list);
 	spin_unlock(&vmap_area_lock);
 
@@ -1496,6 +1503,7 @@ struct vmap_block {
 };
 
 /* Queue of free and dirty vmap blocks, for allocation and flushing purposes */
+/* 用于分配和刷新目的的空闲和脏 vmap 块队列 */
 static DEFINE_PER_CPU(struct vmap_block_queue, vmap_block_queue);
 
 /*
@@ -1965,6 +1973,7 @@ static void vmap_init_free_space(void)
 	}
 }
 
+/* vmalloc 初始化 */
 void __init vmalloc_init(void)
 {
 	struct vmap_area *va;
@@ -1997,6 +2006,7 @@ void __init vmalloc_init(void)
 		va->va_start = (unsigned long)tmp->addr;
 		va->va_end = va->va_start + tmp->size;
 		va->vm = tmp;
+		/* 加入到红黑树中 */
 		insert_vmap_area(va, &vmap_area_root, &vmap_area_list);
 	}
 
@@ -2061,22 +2071,27 @@ static struct vm_struct *__get_vm_area_node(unsigned long size,
 	struct vm_struct *area;
 	unsigned long requested_size = size;
 
+	/* 确保不处于中断上下文中 */
 	BUG_ON(in_interrupt());
 	size = PAGE_ALIGN(size);
 	if (unlikely(!size))
 		return NULL;
 
+	/* 如果为IO remap，则按128个页面对齐 */
 	if (flags & VM_IOREMAP)
 		align = 1ul << clamp_t(int, get_count_order_long(size),
 				       PAGE_SHIFT, IOREMAP_MAX_ORDER);
 
+	/* 分配vm_struct数据结构 */
 	area = kzalloc_node(sizeof(*area), gfp_mask & GFP_RECLAIM_MASK, node);
 	if (unlikely(!area))
 		return NULL;
 
+	/* 多分配一个页面进行保护 */
 	if (!(flags & VM_NO_GUARD))
 		size += PAGE_SIZE;
 
+	/* 分配vmalloc区域 在vmalloc区域查找一块大小合适的空间 */
 	va = alloc_vmap_area(size, align, start, end, node, gfp_mask);
 	if (IS_ERR(va)) {
 		kfree(area);
@@ -2085,8 +2100,10 @@ static struct vm_struct *__get_vm_area_node(unsigned long size,
 
 	kasan_unpoison_vmalloc((void *)va->va_start, requested_size);
 
+	/* 构建一个vm_struct空间 */
 	setup_vmalloc_vm(area, va, flags, caller);
 
+	/* 返回该vm_struct结构 */
 	return area;
 }
 
@@ -2458,6 +2475,7 @@ void *vmap_pfn(unsigned long *pfns, unsigned int count, pgprot_t prot)
 EXPORT_SYMBOL_GPL(vmap_pfn);
 #endif /* CONFIG_VMAP_PFN */
 
+/* 分配物理内存，并和vm_struct空间建立映射关系，返回vm_struct空间的起始地址 */
 static void *__vmalloc_area_node(struct vm_struct *area, gfp_t gfp_mask,
 				 pgprot_t prot, int node)
 {
@@ -2471,6 +2489,7 @@ static void *__vmalloc_area_node(struct vm_struct *area, gfp_t gfp_mask,
 		gfp_mask |= __GFP_HIGHMEM;
 
 	/* Please note that the recursion is strictly bounded. */
+	/* 分配数组空间，该数组用于保存该虚拟地址区间对应的实际物理page */
 	if (array_size > PAGE_SIZE) {
 		pages = __vmalloc_node(array_size, 1, nested_gfp, node,
 					area->caller);
@@ -2485,11 +2504,14 @@ static void *__vmalloc_area_node(struct vm_struct *area, gfp_t gfp_mask,
 	}
 
 	area->pages = pages;
+	/* 该虚拟地址分配的page数 */
 	area->nr_pages = nr_pages;
 
+	/* 为每个页面分配实际的物理页面 依次分配，因此物理页面可能是不连续的 */
 	for (i = 0; i < area->nr_pages; i++) {
 		struct page *page;
 
+		/* 分配物理page */
 		if (node == NUMA_NO_NODE)
 			page = alloc_page(gfp_mask);
 		else
@@ -2505,8 +2527,10 @@ static void *__vmalloc_area_node(struct vm_struct *area, gfp_t gfp_mask,
 		if (gfpflags_allow_blocking(gfp_mask))
 			cond_resched();
 	}
+	/* 累加总的vmalloc分配的page数 */
 	atomic_long_add(area->nr_pages, &nr_vmalloc_pages);
 
+	/* 在页表中建立映射关系  地址，大小， ，物理pages */
 	if (map_kernel_range((unsigned long)area->addr, get_vm_area_size(area),
 			prot, pages) < 0)
 		goto fail;
@@ -2548,15 +2572,18 @@ void *__vmalloc_node_range(unsigned long size, unsigned long align,
 	void *addr;
 	unsigned long real_size = size;
 
+	/* 分配的大小按页进行对齐 */
 	size = PAGE_ALIGN(size);
 	if (!size || (size >> PAGE_SHIFT) > totalram_pages())
 		goto fail;
 
+	/* 查找一块合适的虚拟空间，并返回vm_struct结构体 */
 	area = __get_vm_area_node(real_size, align, VM_ALLOC | VM_UNINITIALIZED |
 				vm_flags, start, end, node, gfp_mask, caller);
 	if (!area)
 		goto fail;
 
+	/* 分配物理内存，并和vm_struct空间建立映射关系，返回vm_struct空间的起始地址 */
 	addr = __vmalloc_area_node(area, gfp_mask, prot, node);
 	if (!addr)
 		return NULL;

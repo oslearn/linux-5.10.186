@@ -89,6 +89,12 @@ would otherwise use to determine available memory (e.g. memory nodes
 or the EFI memory map). Valid memory may be sparse within the range.
 e.g.
 
+该属性（仅适用于 arm64）包含一个基地址和大小，描述了一个有限区域，内核可以认为在该区域内的内存可用。
+该范围外的内存不可用于使用。
+
+此属性描述了一种限制：在该范围内的内存仅在通过内核通常会使用的其他机制（例如，内存节点或 EFI 内存映射）
+进行描述时才有效。在此范围内，有效内存可能是稀疏的。例如：
+
 / {
 	chosen {
 		linux,usable-memory-range = <0x9 0xf0000000 0x0 0x10000000>;
@@ -98,10 +104,12 @@ e.g.
 The main usage is for crash dump kernel to identify its own usable
 memory and exclude, at its boot time, any other memory areas that are
 part of the panicked kernel's memory.
+此属性的主要用途是帮助崩溃转储内核识别自身的可用内存，并排除在其引导时任何其他属于崩溃内核的内存区域。
 
 While this property does not represent a real hardware, the address
 and the size are expressed in #address-cells and #size-cells,
 respectively, of the root node.
+尽管该属性不表示实际硬件，但地址和大小分别以根节点的 #address-cells 和 #size-cells 形式表示。
 
 linux,elfcorehdr
 ----------------

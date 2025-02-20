@@ -182,10 +182,14 @@ typedef unsigned short freelist_idx_t;
  *
  */
 struct array_cache {
+	/* 当前可用对象的数目. */
 	unsigned int avail;
 	unsigned int limit;
 	unsigned int batchcount;
+	/* 在从缓存移除一个对象时，将touched设置为1，而缓存收缩时, 则将touched设置为0。
+	这使得内核能够确认在缓存上一次收缩之后是否被访问过，也是缓存重要性的一个标志。 */
 	unsigned int touched;
+	/* entry是一个伪数组, 其中并没有数组项, 只是为了便于访问内存中array_cache实例之后缓存中的各个对象而已. */
 	void *entry[];	/*
 			 * Must have this definition in here for the proper
 			 * alignment of array_cache. Also simplifies accessing
@@ -1208,6 +1212,7 @@ void __init kmem_cache_init(void)
 	if (!IS_ENABLED(CONFIG_NUMA) || num_possible_nodes() == 1)
 		use_alien_caches = 0;
 
+	/* 初始化kmem_cache_node 结构体 在NUMA系统中存在多个，UMA下仅存在一个node */
 	for (i = 0; i < NUM_INIT_LISTS; i++)
 		kmem_cache_node_init(&init_kmem_cache_node[i]);
 
@@ -1244,10 +1249,12 @@ void __init kmem_cache_init(void)
 	/*
 	 * struct kmem_cache size depends on nr_node_ids & nr_cpu_ids
 	 */
+	/* 完成第一个kmem_cache的实例的初始化 */
 	create_boot_cache(kmem_cache, "kmem_cache",
 		offsetof(struct kmem_cache, node) +
 				  nr_node_ids * sizeof(struct kmem_cache_node *),
 				  SLAB_HWCACHE_ALIGN, 0, 0);
+	/* 加入到链表 */
 	list_add(&kmem_cache->list, &slab_caches);
 	slab_state = PARTIAL;
 
@@ -1255,6 +1262,7 @@ void __init kmem_cache_init(void)
 	 * Initialize the caches that provide memory for the  kmem_cache_node
 	 * structures first.  Without this, further allocations will bug.
 	 */
+	/* 这里这里先创建kmalloc必须大小的 struct kmem_cache_node 大小的2^n的 slab */
 	kmalloc_caches[KMALLOC_NORMAL][INDEX_NODE] = create_kmalloc_cache(
 				kmalloc_info[INDEX_NODE].name[KMALLOC_NORMAL],
 				kmalloc_info[INDEX_NODE].size,
@@ -1277,6 +1285,8 @@ void __init kmem_cache_init(void)
 		}
 	}
 
+	/* 创建2^n 大小的slab */
+	/* 使用 kmalloc_info 中保存的信息生成不同 size 的 kmem_cache */
 	create_kmalloc_caches(ARCH_KMALLOC_FLAGS);
 }
 
@@ -1660,6 +1670,7 @@ static void slabs_destroy(struct kmem_cache *cachep, struct list_head *list)
  *
  * Return: number of left-over bytes in a slab
  */
+/* 计算一个slab需要的页框数 */
 static size_t calculate_slab_order(struct kmem_cache *cachep,
 				size_t size, slab_flags_t flags)
 {
@@ -1965,6 +1976,7 @@ int __kmem_cache_create(struct kmem_cache *cachep, slab_flags_t flags)
 	 * 4) Store it.
 	 */
 	cachep->align = ralign;
+	/* 着色区长度 */
 	cachep->colour_off = cache_line_size();
 	/* Offset must be a multiple of the alignment. */
 	if (cachep->colour_off < cachep->align)
@@ -2076,6 +2088,7 @@ done:
 			kmalloc_slab(cachep->freelist_size, 0u);
 	}
 
+	/* 继续配置slab描述符 */
 	err = setup_cpu_cache(cachep, gfp);
 	if (err) {
 		__kmem_cache_release(cachep);
@@ -2288,6 +2301,20 @@ void __kmem_cache_release(struct kmem_cache *cachep)
  * So the off-slab slab descriptor shall come from the kmalloc_{dma,}_caches,
  * which are all initialized during kmem_cache_init().
  */
+/* 计算用于slab obj管理的空间
+
+获取 slab 管理对象的内存。
+*
+* 对于 slab 缓存，当 slab 描述符处于 off-slab 状态时，
+* slab 描述符不能来自正在创建的同一缓存，
+* 因为如果是这样，这意味着我们将创建大小为 sizeof(slab 描述符) 的
+* kmalloc_{dma,}_cache 的过程延迟到了这一点。
+* 然后我们最终会调用 __kmem_cache_create()，而它会在
+* kmalloc_{dma,}_caches 中查找所需大小的缓存。
+* 这就是一个“鸡与蛋”的问题。
+*
+* 因此，off-slab 的 slab 描述符应来自 kmalloc_{dma,}_caches，
+* 这些 caches 在 kmem_cache_init() 过程中都已初始化。 */
 static void *alloc_slabmgmt(struct kmem_cache *cachep,
 				   struct page *page, int colour_off,
 				   gfp_t local_flags, int nodeid)
@@ -2592,7 +2619,9 @@ static struct page *cache_grow_begin(struct kmem_cache *cachep,
 	if (!page)
 		goto failed;
 
+	/* 该page对应的node id */
 	page_node = page_to_nid(page);
+	/* 获取对应的node结构体 */
 	n = get_node(cachep, page_node);
 
 	/* Get colour for the slab, and cal the next value. */
@@ -2619,8 +2648,10 @@ static struct page *cache_grow_begin(struct kmem_cache *cachep,
 	if (OFF_SLAB(cachep) && !freelist)
 		goto opps1;
 
+	/*  */
 	slab_map_pages(cachep, page, freelist);
 
+	/* 对该slab中的信息进行初始化 */
 	cache_init_objs(cachep, page);
 
 	if (gfpflags_allow_blocking(local_flags))
@@ -2652,9 +2683,11 @@ static void cache_grow_end(struct kmem_cache *cachep, struct page *page)
 	spin_lock(&n->list_lock);
 	n->total_slabs++;
 	if (!page->active) {
+		/* 加入到free队列 */
 		list_add_tail(&page->slab_list, &n->slabs_free);
 		n->free_slabs++;
 	} else
+	/* 更新到对应的链表中 */
 		fixup_slab_list(cachep, n, page, &list);
 
 	STATS_INC_GROWN(cachep);
@@ -2821,15 +2854,20 @@ static noinline struct page *get_valid_first_slab(struct kmem_cache_node *n,
 	return NULL;
 }
 
+/* 
+从partial或者free队列中获取一个page
+n:slab对应的node */
 static struct page *get_first_slab(struct kmem_cache_node *n, bool pfmemalloc)
 {
 	struct page *page;
 
 	assert_spin_locked(&n->list_lock);
+	/* 从partial中查找page */
 	page = list_first_entry_or_null(&n->slabs_partial, struct page,
 					slab_list);
 	if (!page) {
 		n->free_touched = 1;
+		/* partial page为空，则从free中获取page */
 		page = list_first_entry_or_null(&n->slabs_free, struct page,
 						slab_list);
 		if (page)
@@ -2888,12 +2926,18 @@ static __always_inline int alloc_block(struct kmem_cache *cachep,
 		STATS_INC_ACTIVE(cachep);
 		STATS_SET_HIGH(cachep);
 
+		/* 更新percpu的array_cache */
 		ac->entry[ac->avail++] = slab_get_obj(cachep, page);
 	}
 
 	return batchcount;
 }
 
+/**
+ * cachep：需要分配obj的slab
+ * 
+ * ret：分配的obj指针
+*/
 static void *cache_alloc_refill(struct kmem_cache *cachep, gfp_t flags)
 {
 	int batchcount;
@@ -2916,14 +2960,17 @@ static void *cache_alloc_refill(struct kmem_cache *cachep, gfp_t flags)
 		 */
 		batchcount = BATCHREFILL_LIMIT;
 	}
+	/* 获取对应的node结构体 */
 	n = get_node(cachep, node);
 
 	BUG_ON(ac->avail > 0 || !n);
+	/* 尝试从共享的缓存中进行分配 */
 	shared = READ_ONCE(n->shared);
 	if (!n->free_objects && (!shared || !shared->avail))
 		goto direct_grow;
 
 	spin_lock(&n->list_lock);
+	/* 获取node中的shared array_cache结构 */
 	shared = READ_ONCE(n->shared);
 
 	/* See if we can refill from the shared array */
@@ -2934,6 +2981,7 @@ static void *cache_alloc_refill(struct kmem_cache *cachep, gfp_t flags)
 
 	while (batchcount > 0) {
 		/* Get slab alloc is to come from. */
+		/* 从node中的partial或者free中获取一个page */
 		page = get_first_slab(n, false);
 		if (!page)
 			goto must_grow;
@@ -2941,6 +2989,7 @@ static void *cache_alloc_refill(struct kmem_cache *cachep, gfp_t flags)
 		check_spinlock_acquired(cachep);
 
 		batchcount = alloc_block(cachep, ac, page, batchcount);
+		/* 更新page到对应的链表 */
 		fixup_slab_list(cachep, n, page, &list);
 	}
 
@@ -3033,6 +3082,7 @@ static inline void *____cache_alloc(struct kmem_cache *cachep, gfp_t flags)
 
 	check_irq_off();
 
+	/* 获取当前cpu对应的cpu_cache，尝试从cpu中进行分配 */
 	ac = cpu_cache_get(cachep);
 	if (likely(ac->avail)) {
 		ac->touched = 1;
@@ -3196,6 +3246,7 @@ static void *____cache_alloc_node(struct kmem_cache *cachep, gfp_t flags,
 
 must_grow:
 	spin_unlock(&n->list_lock);
+	/* 分配page，并进行初始化 */
 	page = cache_grow_begin(cachep, gfp_exact_node(flags), nodeid);
 	if (page) {
 		/* This slab isn't counted yet so don't update free_objects */
@@ -3273,6 +3324,7 @@ __do_cache_alloc(struct kmem_cache *cache, gfp_t flags)
 	 * ____cache_alloc_node() knows how to locate memory on other nodes
 	 */
 	if (!objp)
+		/* 如果当前node没有空间了，则从其他node中进行分配 */
 		objp = ____cache_alloc_node(cache, flags, numa_mem_id());
 
   out:
@@ -3296,12 +3348,14 @@ slab_alloc(struct kmem_cache *cachep, gfp_t flags, unsigned long caller)
 	struct obj_cgroup *objcg = NULL;
 
 	flags &= gfp_allowed_mask;
+	/* 感觉是进行cgroup相关的判断 */
 	cachep = slab_pre_alloc_hook(cachep, &objcg, 1, flags);
 	if (unlikely(!cachep))
 		return NULL;
 
 	cache_alloc_debugcheck_before(cachep, flags);
 	local_irq_save(save_flags);
+	/* 执行分配操作 */
 	objp = __do_cache_alloc(cachep, flags);
 	local_irq_restore(save_flags);
 	objp = cache_alloc_debugcheck_after(cachep, flags, objp, caller);
@@ -3453,6 +3507,7 @@ void ___cache_free(struct kmem_cache *cachep, void *objp,
 		STATS_INC_FREEHIT(cachep);
 	} else {
 		STATS_INC_FREEMISS(cachep);
+		/* 用于对slab分配器进行回收 */
 		cache_flusharray(cachep, ac);
 	}
 
@@ -3478,6 +3533,7 @@ void ___cache_free(struct kmem_cache *cachep, void *objp,
  *
  * Return: pointer to the new object or %NULL in case of error
  */
+/* 从指定的slab中分配一个obj */
 void *kmem_cache_alloc(struct kmem_cache *cachep, gfp_t flags)
 {
 	void *ret = slab_alloc(cachep, flags, _RET_IP_);

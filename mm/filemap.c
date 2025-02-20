@@ -2613,6 +2613,9 @@ static int lock_page_maybe_drop_mmap(struct vm_fault *vmf, struct page *page,
  * that.  If we didn't pin a file then we return NULL.  The file that is
  * returned needs to be fput()'ed when we're done with it.
  */
+/* 当我们在页面缓存中根本找不到页面时，会发生同步预读。我们不想在 mmap 信号量下执行 IO，
+因此如果必须释放 mmap 信号量，我们会返回被固定的文件，以便进行此操作。如果没有固定文件，
+则返回 NULL。返回的文件在处理完成后需要进行 fput() 操作。 */
 static struct file *do_sync_mmap_readahead(struct vm_fault *vmf)
 {
 	struct file *file = vmf->vma->vm_file;
@@ -2710,16 +2713,40 @@ static struct file *do_async_mmap_readahead(struct vm_fault *vmf,
  *
  * Return: bitwise-OR of %VM_FAULT_ codes.
  */
+/* 
+缺页异常时读取文件数据
+vmf:  包含故障详细信息的结构 vm_fault
+
+filemap_fault() 通过映射内存区域的 vma 操作向量被调用，以在页面故障期间读取文件数据。
+
+虽然 goto 的使用显得有些难看，但这简化了正常情况下在页面缓存中处理的流程，
+并合理地处理了特殊情况，而不会出现大量重复的代码。
+
+进入时必须持有 vma->vm_mm->mmap_lock。
+
+如果我们的返回值设置了 VM_FAULT_RETRY，这意味着 mmap_lock 可能在进行 I/O 之前被释放，
+或者是由 lock_page_maybe_drop_mmap() 调用导致的。
+
+如果我们的返回值没有设置 VM_FAULT_RETRY，表示 mmap_lock 并没有被释放。
+
+我们绝不会返回同时设置了 VM_FAULT_RETRY 和 VM_FAULT_ERROR 的值。
+
+返回值：%VM_FAULT_ 代码的按位或
+ */
 vm_fault_t filemap_fault(struct vm_fault *vmf)
 {
 	int error;
+	/* 获取映射文件 */
 	struct file *file = vmf->vma->vm_file;
 	struct file *fpin = NULL;
 	struct address_space *mapping = file->f_mapping;
 	struct file_ra_state *ra = &file->f_ra;
+	/* 映射文件的inode节点 */
 	struct inode *inode = mapping->host;
+	/* 要读取的文件的偏移 */
 	pgoff_t offset = vmf->pgoff;
 	pgoff_t max_off;
+	/* 保留从page cache中读取到的文件页，最终保存到vmf->page中返回 */
 	struct page *page;
 	vm_fault_t ret = 0;
 
@@ -2730,24 +2757,31 @@ vm_fault_t filemap_fault(struct vm_fault *vmf)
 	/*
 	 * Do we have something in the page cache already?
 	 */
+	/* 根据文件偏移 offset，到 page cache 中查找对应的文件页 */
 	page = find_get_page(mapping, offset);
 	if (likely(page) && !(vmf->flags & FAULT_FLAG_TRIED)) {
 		/*
 		 * We found the page, so try async readahead before
 		 * waiting for the lock.
 		 */
+		/* 如果文件页在 page cache 中，则启动异步预读，预读后面的若干文件页到 page cache 中 */
 		fpin = do_async_mmap_readahead(vmf, page);
 	} else if (!page) {
 		/* No page in the page cache at all */
+		/* 如果文件页不在 page cache 中，则需要启动 io 从文件中读取内容到 page cahe */
+		/* 由于涉及到了磁盘 io，所以本次缺页类型为 VM_FAULT_MAJOR */
 		count_vm_event(PGMAJFAULT);
 		count_memcg_event_mm(vmf->vma->vm_mm, PGMAJFAULT);
 		ret = VM_FAULT_MAJOR;
+		/* 启动同步预读，将所需的文件数据读取进 page cache 中并同步预读若干相邻的文件数据到 page cache  */
 		fpin = do_sync_mmap_readahead(vmf);
 retry_find:
+		/* 尝试到 page cache 中重新读取文件页，由于已经预读，所以再次读取就可读取到 */
 		page = pagecache_get_page(mapping, offset,
 					  FGP_CREAT|FGP_FOR_MMAP,
 					  vmf->gfp_mask);
 		if (!page) {
+			/* 读取文件失败 */
 			if (fpin)
 				goto out_retry;
 			return VM_FAULT_OOM;
@@ -2769,6 +2803,8 @@ retry_find:
 	 * We have a locked page in the page cache, now we need to check
 	 * that it's up-to-date. If not, it is going to be due to an error.
 	 */
+	/* 在页面缓存中有一个锁定的页面，现在我们需要检查它是否是最新的。如果不是，说明可能发生了错误 */
+	/* 页面缓存中有一个锁定的页面，检查它是否是最新的，如果不是则可能是出错 */
 	if (unlikely(!PageUptodate(page)))
 		goto page_not_uptodate;
 
@@ -2777,6 +2813,7 @@ retry_find:
 	 * time to return to the upper layer and have it re-find the vma and
 	 * redo the fault.
 	 */
+	/* 流程到此，须放弃 mmap_sem，回到上一级，尝试重新找到 vma 然后重做缺页异常 */
 	if (fpin) {
 		unlock_page(page);
 		goto out_retry;
@@ -2786,6 +2823,7 @@ retry_find:
 	 * Found the page and have a reference on it.
 	 * We must recheck i_size under page lock.
 	 */
+	/* 找到目标文件页，并对齐进行引用，此时须在页锁定下重新检查 i_size */
 	max_off = DIV_ROUND_UP(i_size_read(inode), PAGE_SIZE);
 	if (unlikely(offset >= max_off)) {
 		unlock_page(page);
@@ -2793,6 +2831,7 @@ retry_find:
 		return VM_FAULT_SIGBUS;
 	}
 
+	/* 返回找到的page cache中的文件页 */
 	vmf->page = page;
 	return ret | VM_FAULT_LOCKED;
 
@@ -2803,6 +2842,7 @@ page_not_uptodate:
 	 * because there really aren't any performance issues here
 	 * and we need to check for errors.
 	 */
+	/* 如果页面不是最新的，试着重读一遍，检查是否出错了，由于没有任何性能问题，且需要检查错误，因此这里是同步进行的 */
 	ClearPageError(page);
 	fpin = maybe_unlock_mmap_for_io(vmf, fpin);
 	error = mapping->a_ops->readpage(file, page);
@@ -2827,6 +2867,7 @@ out_retry:
 	 * re-find the vma and come back and find our hopefully still populated
 	 * page.
 	 */
+	/* 预分配的页面表未使用则需释放掉，然后返回到错误处理程序来重新找到 vma，返回并找到我们希望仍然填充的页面 */
 	if (page)
 		put_page(page);
 	if (fpin)
@@ -2947,6 +2988,7 @@ int generic_file_mmap(struct file * file, struct vm_area_struct * vma)
 	if (!mapping->a_ops->readpage)
 		return -ENOEXEC;
 	file_accessed(file);
+	/* 设置文件操作函数 */
 	vma->vm_ops = &generic_file_vm_ops;
 	return 0;
 }

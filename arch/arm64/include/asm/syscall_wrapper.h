@@ -48,6 +48,30 @@
 
 #endif /* CONFIG_COMPAT */
 
+/* 系统调用宏
+
+brk系统调用展开如下：
+asmlinkage long __arm64_sys_brk(const struct pt_regs *regs);
+
+static long __se_sys_brk(unsigned long brk);
+
+static inline long __do_sys_brk(unsigned long brk);
+
+// 该函数地址会存放到系统调用表sys_call_table中
+asmlinkage long __arm64_sys_brk(const struct pt_regs *regs)
+{
+	return __se_sys_brk(brk);
+}
+
+static long __se_sys_brk(unsigned long brk)
+{
+	long ret = __do_sys_brk(brk);
+	return ret;
+}
+
+static inline long __do_sys_brk(unsigned long brk)
+其后跟具体的系统调用实现
+ */
 #define __SYSCALL_DEFINEx(x, name, ...)						\
 	asmlinkage long __arm64_sys##name(const struct pt_regs *regs);		\
 	ALLOW_ERROR_INJECTION(__arm64_sys##name, ERRNO);			\

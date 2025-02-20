@@ -134,9 +134,13 @@ extern pmd_t *mm_find_pmd(struct mm_struct *mm, unsigned long address);
  * by a const pointer.
  */
 struct alloc_context {
+	/* 指向每一个内存节点中的对应的zonelist */
 	struct zonelist *zonelist;
+	/* 内存节点的掩码 */
 	nodemask_t *nodemask;
+	/* 首选zone的zoneref */
 	struct zoneref *preferred_zoneref;
+	/* 迁移类型 */
 	int migratetype;
 
 	/*
@@ -149,7 +153,9 @@ struct alloc_context {
 	 * the target zone since higher zone than this index cannot be
 	 * usable for this allocation request.
 	 */
+	/* 分配掩码计算zone的zoneidx，表示这个分配掩码允许内存分配的最高zone */
 	enum zone_type highest_zoneidx;
+	/* 用于指定是否传播脏页 */
 	bool spread_dirty_pages;
 };
 

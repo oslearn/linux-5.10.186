@@ -38,8 +38,10 @@ static inline void contextidr_thread_switch(struct task_struct *next)
 /*
  * Set TTBR0 to reserved_pg_dir. No translations will be possible via TTBR0.
  */
+/* 也即将ttbr0指向空页表 */
 static inline void cpu_set_reserved_ttbr0(void)
 {
+	/* 也即指向空页表 */
 	unsigned long ttbr = phys_to_ttbr(__pa_symbol(reserved_pg_dir));
 
 	write_sysreg(ttbr, ttbr0_el1);
@@ -51,6 +53,7 @@ void cpu_do_switch_mm(phys_addr_t pgd_phys, struct mm_struct *mm);
 static inline void cpu_switch_mm(pgd_t *pgd, struct mm_struct *mm)
 {
 	BUG_ON(pgd == swapper_pg_dir);
+	/* 设置ttbr0为保留页表 */
 	cpu_set_reserved_ttbr0();
 	cpu_do_switch_mm(virt_to_phys(pgd),mm);
 }
@@ -111,14 +114,27 @@ static inline void __cpu_set_tcr_t0sz(unsigned long t0sz)
  * which should not be installed in TTBR0_EL1. In this case we can leave the
  * reserved page tables in place.
  */
+/* 
+从 TTBR0_EL1 中移除 idmap，并安装活动内存管理单元的页全局目录（pgd）。
+
+idmap 与用户空间共享相同的虚拟地址范围，但使用全局条目，并可能使用不同的 TCR_EL1.T0SZ。
+为了避免因投机性 TLB 获取而导致的问题，我们必须在使 TLB 无效并设置正确的 TCR_EL1.T0SZ 时暂时安装保留的页表。
+
+如果当前任务不是用户任务，则内存管理单元（mm）覆盖 TTBR1_EL1 页表，这些页表不应安装在 TTBR0_EL1 中。
+在这种情况下，我们可以保留保留的页表。
+ */
 static inline void cpu_uninstall_idmap(void)
 {
+	/* 此时current为init_task，因此mm为init_mm */
 	struct mm_struct *mm = current->active_mm;
 
+	/* 指向空页表 */
 	cpu_set_reserved_ttbr0();
 	local_flush_tlb_all();
+	/* 设置默认的tcr值 */
 	cpu_set_default_tcr_t0sz();
 
+	/*  */
 	if (mm != &init_mm && !system_uses_ttbr0_pan())
 		cpu_switch_mm(mm->pgd, mm);
 }

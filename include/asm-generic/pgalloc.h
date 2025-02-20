@@ -157,6 +157,7 @@ static inline void pmd_free(struct mm_struct *mm, pmd_t *pmd)
  *
  * Return: pointer to the allocated memory or %NULL on error
  */
+/* pud页表空间分配 */
 static inline pud_t *pud_alloc_one(struct mm_struct *mm, unsigned long addr)
 {
 	gfp_t gfp = GFP_PGTABLE_USER;

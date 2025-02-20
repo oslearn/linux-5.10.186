@@ -448,8 +448,30 @@ int pagecache_write_end(struct file *, struct address_space *mapping,
  * @private_list: For use by the owner of the address_space.
  * @private_data: For use by the owner of the address_space.
  */
+/* 
+struct address_space - 可缓存、可映射对象的内容。
+@host: 拥有者，可以是 inode 或 block_device。
+@i_pages: 缓存页面。
+@gfp_mask: 用于分配页面的内存分配标志。
+@i_mmap_writable: VM_SHARED 映射的数量。
+@nr_thps: 页面缓存中 THP 的数量（仅非共享内存）。
+@i_mmap: 私有和共享映射的树。
+@i_mmap_rwsem: 保护 @i_mmap 和 @i_mmap_writable。
+@nrpages: 页面条目的数量，由 i_pages 锁保护。
+@nrexceptional: 影子或 DAX 条目，由 i_pages 锁保护。
+@writeback_index: 写回从此处开始。
+@a_ops: 方法。
+@flags: 错误位和标志（AS_*）。
+@wb_err: 最近发生的错误。
+@private_lock: 用于地址空间拥有者。
+@private_list: 用于地址空间拥有者。
+@private_data: 用于地址空间拥有者。
+ */
+/* 文件映射相关，包含文件所属的存储介质相关的信息 */
 struct address_space {
+	/* 文件映射对应的文件节点inode */
 	struct inode		*host;
+	/* 缓存页面 */
 	struct xarray		i_pages;
 	gfp_t			gfp_mask;
 	atomic_t		i_mmap_writable;
@@ -459,9 +481,11 @@ struct address_space {
 #endif
 	struct rb_root_cached	i_mmap;
 	struct rw_semaphore	i_mmap_rwsem;
+	/* 页面条目的数量 */
 	unsigned long		nrpages;
 	unsigned long		nrexceptional;
 	pgoff_t			writeback_index;
+	/* 该节点node对应的操作函数方法集 */
 	const struct address_space_operations *a_ops;
 	unsigned long		flags;
 	errseq_t		wb_err;

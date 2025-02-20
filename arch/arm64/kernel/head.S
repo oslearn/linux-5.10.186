@@ -513,6 +513,7 @@ SYM_FUNC_END(__create_page_tables)
  */
 SYM_FUNC_START_LOCAL(__primary_switched)
 	adrp	x4, init_thread_union
+	/* 这里也即设置了sp_el1的值 */
 	add	sp, x4, #THREAD_SIZE
 	adr_l	x5, init_task
 	/* 保存线程信息到sp_el0 */
@@ -539,7 +540,7 @@ SYM_FUNC_START_LOCAL(__primary_switched)
 	/* 读取该符号对应的值 */
 	ldr_l	x4, kimage_vaddr		// Save the offset between
 	sub	x4, x4, x0			// the kernel virtual and
-	/* 将x4的内容保存到kimage_voffset+x5的地址处 */
+	/* 将x4的内容保存到kimage_voffset符号位置处 */
 	str_l	x4, kimage_voffset, x5		// physical mappings
 
 	// Clear BSS
@@ -571,6 +572,8 @@ SYM_FUNC_START_LOCAL(__primary_switched)
 	b	start_kernel
 SYM_FUNC_END(__primary_switched)
 
+
+/* linux镜像的入口地址 */
 	.pushsection ".rodata", "a"
 SYM_DATA_START(kimage_vaddr)
 	.quad		_text
@@ -915,6 +918,12 @@ SYM_FUNC_END(__secondary_too_slow)
  * Checks if the selected granule size is supported by the CPU.
  * If it isn't, park the CPU
  */
+/* 
+x0:需要写到系统控制寄存器的值
+x1：需要写到TTBR1中的值
+通过 x30/lr 返回给调用者。这要求调用者位于 .idmap.text 段中
+检查所选的粒度大小是否被 CPU 支持。如果不支持，则将 CPU 停用
+ */
 SYM_FUNC_START(__enable_mmu)
 	mrs	x2, ID_AA64MMFR0_EL1
 	ubfx	x2, x2, #ID_AA64MMFR0_TGRAN_SHIFT, 4
@@ -930,6 +939,7 @@ SYM_FUNC_START(__enable_mmu)
 	offset_ttbr1 x1, x3
 	msr	ttbr1_el1, x1			// load TTBR1
 	isb
+	/* 对系统控制器进行设置值 */
 	msr	sctlr_el1, x0
 	isb
 	/*
@@ -1079,6 +1089,7 @@ SYM_FUNC_START_LOCAL(__relocate_kernel)
 SYM_FUNC_END(__relocate_kernel)
 #endif
 
+/* x0为系统控制器SCTLR的值 */
 SYM_FUNC_START_LOCAL(__primary_switch)
 #ifdef CONFIG_RANDOMIZE_BASE
 	mov	x19, x0				// preserve new SCTLR_EL1 value
@@ -1086,8 +1097,10 @@ SYM_FUNC_START_LOCAL(__primary_switch)
 #endif
 
 	adrp	x1, init_pg_dir
+	/* 使能MMU */
 	bl	__enable_mmu
 #ifdef CONFIG_RELOCATABLE
+/* 如果支持了位置无关的构建，那么这里还需要进一步进行处理 */
 #ifdef CONFIG_RELR
 	mov	x24, #0				// no RELR displacement yet
 #endif

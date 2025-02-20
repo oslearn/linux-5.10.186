@@ -61,6 +61,7 @@ static void dump_kernel_instr(const char *lvl, struct pt_regs *regs)
 	char str[sizeof("00000000 ") * 5 + 2 + 1], *p = str;
 	int i;
 
+	/* 用户态，则直接返回 */
 	if (user_mode(regs))
 		return;
 
@@ -145,6 +146,7 @@ static DEFINE_RAW_SPINLOCK(die_lock);
 
 /*
  * This function is protected against re-entrancy.
+ * 该函数对重入进行了保护
  */
 void die(const char *str, struct pt_regs *regs, int err)
 {
@@ -172,6 +174,7 @@ void die(const char *str, struct pt_regs *regs, int err)
 	if (in_interrupt())
 		panic("%s: Fatal exception in interrupt", str);
 	if (panic_on_oops)
+		/* oops直接触发panic */
 		panic("%s: Fatal exception", str);
 
 	raw_spin_unlock_irqrestore(&die_lock, flags);
@@ -237,8 +240,10 @@ void arm64_notify_die(const char *str, struct pt_regs *regs,
 		current->thread.fault_address = 0;
 		current->thread.fault_code = err;
 
+		/* 用户态模式，则发送信号kill该进程 */
 		arm64_force_sig_fault(signo, sicode, addr, str);
 	} else {
+		/* 内核态，走oops流程 */
 		die(str, regs, err);
 	}
 }

@@ -1151,6 +1151,8 @@ config DEBUG_PREEMPT
 	  commonly used smp_processor_id() function and will print warnings
 	  if kernel code uses it in a preemption-unsafe way. Also, the kernel
 	  will detect preemption count underflows.
+	  #如果您在此处选择“Y”，那么内核将使用常用的 smp_processor_id() 函数的调试变体，
+	  #并且如果内核代码以不安全的方式使用它，将会打印警告。此外，内核还将检测抢占计数的下溢。
 
 menu "Lock Debugging (spinlocks, mutexes, etc...)"
 

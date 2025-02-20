@@ -26,6 +26,12 @@
  * Since there is only one init_mm in the entire system, keep it simple
  * and size this cpu_bitmask to NR_CPUS.
  */
+/* 
+对于动态分配的 mm_structs，在结构的末尾有一个动态大小的 cpumask，其大小取决于系统能够识
+别的最大 CPU 数。这样，我们只为 mm_cpumask() 分配所需的内存，以满足系统通常运行的数百或数千个进程的需求。
+
+由于在整个系统中只有一个 init_mm，因此保持简单，并将这个 cpu_bitmask 的大小设置为 NR_CPUS。
+ */
 struct mm_struct init_mm = {
 	.mm_rb		= RB_ROOT,
 	.pgd		= swapper_pg_dir,

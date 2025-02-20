@@ -68,6 +68,7 @@
  * PGDIR_SHIFT determines the size a top-level page table entry can map
  * (depending on the configuration, this level can be 0, 1 or 2).
  */
+/* 获取pdg表项中的偏移 4级页表该值为39 */
 #define PGDIR_SHIFT		ARM64_HW_PGTABLE_LEVEL_SHIFT(4 - CONFIG_PGTABLE_LEVELS)
 #define PGDIR_SIZE		(_AC(1, UL) << PGDIR_SHIFT)
 #define PGDIR_MASK		(~(PGDIR_SIZE-1))
@@ -134,6 +135,7 @@
 /*
  * Level 3 descriptor (PTE).
  */
+/* 页表项属性 */
 #define PTE_VALID		(_AT(pteval_t, 1) << 0)
 #define PTE_TYPE_MASK		(_AT(pteval_t, 3) << 0)
 #define PTE_TYPE_PAGE		(_AT(pteval_t, 3) << 0)
@@ -160,6 +162,8 @@
 /*
  * AttrIndx[2:0] encoding (mapping attributes defined in the MAIR* registers).
  */
+/* 该宏将对应的index值偏移到pte中的对应的bit[3:4]位，也即这里的值是对内存属性MAIR寄存器的索引值
+在页表字段中保存的仅是对属性值的索引，具体的属性值是定义在MAIR寄存器中的，各索引的含义见arch/arm64/include/asm/memory.h中定义 */
 #define PTE_ATTRINDX(t)		(_AT(pteval_t, (t)) << 2)
 #define PTE_ATTRINDX_MASK	(_AT(pteval_t, 7) << 2)
 

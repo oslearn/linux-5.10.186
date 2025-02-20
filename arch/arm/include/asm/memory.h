@@ -228,11 +228,7 @@ static inline phys_addr_t __virt_to_phys_nodebug(unsigned long x)
 		__pv_add_carry_stub(x, t);
 	}
 	return t;
-}
 
-static inline unsigned long __phys_to_virt(phys_addr_t x)
-{
-	unsigned long t;
 
 	/*
 	 * 'unsigned long' cast discard upper word when

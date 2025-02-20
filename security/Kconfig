@@ -26,9 +26,11 @@ config SECURITY
 	help
 	  This allows you to choose different security modules to be
 	  configured into your kernel.
+	  #这允许您选择不同的安全模块以配置到您的内核中。
 
 	  If this option is not selected, the default Linux security
 	  model will be used.
+	  #如果未选择此选项，将使用默认的 Linux 安全模型。
 
 	  If you are unsure how to answer this question, answer N.
 

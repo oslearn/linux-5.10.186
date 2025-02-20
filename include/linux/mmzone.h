@@ -449,6 +449,7 @@ struct zone {
 	int node;
 #endif
 	struct pglist_data	*zone_pgdat;
+	/* order==1的单物理页面链表，快速分配 */
 	struct per_cpu_pageset __percpu *pageset;
 
 #ifndef CONFIG_SPARSEMEM
@@ -456,6 +457,7 @@ struct zone {
 	 * Flags for a pageblock_nr_pages block. See pageblock-flags.h.
 	 * In SPARSEMEM, this map is stored in struct mem_section
 	 */
+	/* 指向用于存放每个页块的MIGRATE_TYPES类型的内存空间 */
 	unsigned long		*pageblock_flags;
 #endif /* CONFIG_SPARSEMEM */
 
@@ -703,6 +705,7 @@ struct deferred_split {
  * Memory statistics and page replacement data structures are maintained on a
  * per-zone basis.
  */
+/* 在NUMA系统中，每个内存节点通过一个pg_data_t数据结构来描述物理内存的布局 */
 typedef struct pglist_data {
 	/*
 	 * node_zones contains just the zones for THIS node. Not all of the
@@ -753,6 +756,13 @@ typedef struct pglist_data {
 					     range, including holes */
 	/* NUMA id */
 	int node_id;
+/* 
+分配内存路径上的唤醒函数wakeup_kswapd()把 kswapd_max_order
+和classzone_idx作为参数传递给kswapd内核线程。在分配内存路径
+上，如果在低水位（ALLOC_WMARK_LOW）的情况下无法成功分配内存，
+那么会通过wakeup_kswapd()函数唤醒kswapd内核线程来回收页面，以
+便释放一些内存
+ */
 	wait_queue_head_t kswapd_wait;
 	wait_queue_head_t pfmemalloc_wait;
 	/* swapd线程 */

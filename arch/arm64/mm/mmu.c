@@ -45,11 +45,11 @@ u64 idmap_t0sz = TCR_T0SZ(VA_BITS_MIN);
 /* 1<<（32-21） 保存的是用于pdg索引的位数，而如果实际的物理地址空间大于了48位，则pdg表的大小会更大，因此用于索引的位数也发生了变化 */
 u64 idmap_ptrs_per_pgd = PTRS_PER_PGD;
 
-/* 记录虚拟地址的位数 */
+/* 记录虚拟地址的位数,该值来源于VA_BITS_MIN的值 也即虚拟地址小于等于48bit时，取实际值，大于时，取48bit */
 u64 __section(".mmuoff.data.write") vabits_actual;
 EXPORT_SYMBOL(vabits_actual);
 
-/* 似乎也是用于实现虚拟地址到物理地址的转换，该值的含义似乎是内核镜像的偏移地址 */
+/* 该值为内核镜像虚拟地址与实际物理地址之间的差值 */
 u64 kimage_voffset __ro_after_init;
 EXPORT_SYMBOL(kimage_voffset);
 
@@ -61,11 +61,11 @@ unsigned long empty_zero_page[PAGE_SIZE / sizeof(unsigned long)] __page_aligned_
 EXPORT_SYMBOL(empty_zero_page);
 
 /* bm_pud/bm_pmd/bm_pte是三个全局数组，相当于是中间的页表，存放各级页表的entry */
-/* 同样是512个表项 */
+/* 同样与实际的地址空间大小相关 */
 static pte_t bm_pte[PTRS_PER_PTE] __page_aligned_bss;
-/* (1 << (PAGE_SHIFT - 3)) 也即1<<9  512个表项 */
+/* 同样与实际的地址空间大小有关 */
 static pmd_t bm_pmd[PTRS_PER_PMD] __page_aligned_bss __maybe_unused;
-/* #define PTRS_PER_PUD	1   因此pud只有一个表项 */
+/* #define PTRS_PER_PUD	(1 << (PAGE_SHIFT - 3))   与实际的地址空间大小相关 */
 static pud_t bm_pud[PTRS_PER_PUD] __page_aligned_bss __maybe_unused;
 
 static DEFINE_SPINLOCK(swapper_pgdir_lock);
@@ -164,7 +164,9 @@ static void init_pte(pmd_t *pmdp, unsigned long addr, unsigned long end,
 {
 	pte_t *ptep;
 
+	/* 这里应该获取的是对应pte页表物理地址 */
 	ptep = pte_set_fixmap_offset(pmdp, addr);
+	/* 下面写对应的pte表项，建立起到对应页面的映射 */
 	do {
 		pte_t old_pte = READ_ONCE(*ptep);
 
@@ -180,6 +182,7 @@ static void init_pte(pmd_t *pmdp, unsigned long addr, unsigned long end,
 		phys += PAGE_SIZE;
 	} while (ptep++, addr += PAGE_SIZE, addr != end);
 
+	/* 清楚固定映射 */
 	pte_clear_fixmap();
 }
 
@@ -193,10 +196,12 @@ static void alloc_init_cont_pte(pmd_t *pmdp, unsigned long addr,
 	pmd_t pmd = READ_ONCE(*pmdp);
 
 	BUG_ON(pmd_sect(pmd));
+	/* pmd中页表项为NULL，则需要分配pte页表，并填充 */
 	if (pmd_none(pmd)) {
 		phys_addr_t pte_phys;
 		BUG_ON(!pgtable_alloc);
 		pte_phys = pgtable_alloc(PAGE_SHIFT);
+		/* 在pmd中填充对应的pte表项 */
 		__pmd_populate(pmdp, pte_phys, PMD_TYPE_TABLE);
 		pmd = READ_ONCE(*pmdp);
 	}
@@ -212,6 +217,7 @@ static void alloc_init_cont_pte(pmd_t *pmdp, unsigned long addr,
 		    (flags & NO_CONT_MAPPINGS) == 0)
 			__prot = __pgprot(pgprot_val(prot) | PTE_CONT);
 
+		/* 设置页表项 */
 		init_pte(pmdp, addr, next, phys, __prot);
 
 		phys += next - addr;
@@ -232,6 +238,7 @@ static void init_pmd(pud_t *pudp, unsigned long addr, unsigned long end,
 		next = pmd_addr_end(addr, end);
 
 		/* try section mapping first */
+		/* section大小，则直接返回，下一级页表可以在需要的时候再设置 */
 		if (((addr | next | phys) & ~SECTION_MASK) == 0 &&
 		    (flags & NO_BLOCK_MAPPINGS) == 0) {
 			pmd_set_huge(pmdp, phys, prot);
@@ -243,6 +250,7 @@ static void init_pmd(pud_t *pudp, unsigned long addr, unsigned long end,
 			BUG_ON(!pgattr_change_is_safe(pmd_val(old_pmd),
 						      READ_ONCE(pmd_val(*pmdp))));
 		} else {
+			/* 分配pte页表项，并填充 */
 			alloc_init_cont_pte(pmdp, addr, next, phys, prot,
 					    pgtable_alloc, flags);
 
@@ -267,6 +275,7 @@ static void alloc_init_cont_pmd(pud_t *pudp, unsigned long addr,
 	 * Check for initial section mappings in the pgd/pud.
 	 */
 	BUG_ON(pud_sect(pud));
+	/* pud中对应表项为空，则分配pmd页表，并在pud中填充 */
 	if (pud_none(pud)) {
 		phys_addr_t pmd_phys;
 		BUG_ON(!pgtable_alloc);
@@ -314,10 +323,13 @@ static void alloc_init_pud(pgd_t *pgdp, unsigned long addr, unsigned long end,
 	p4d_t *p4dp = p4d_offset(pgdp, addr);
 	p4d_t p4d = READ_ONCE(*p4dp);
 
+	/* 该表项是否为NULL */
 	if (p4d_none(p4d)) {
 		phys_addr_t pud_phys;
 		BUG_ON(!pgtable_alloc);
+		/* 动态分配下一级页表 */
 		pud_phys = pgtable_alloc(PUD_SHIFT);
+		/* 填充 */
 		__p4d_populate(p4dp, pud_phys, PUD_TYPE_TABLE);
 		p4d = READ_ONCE(*p4dp);
 	}
@@ -329,6 +341,7 @@ static void alloc_init_pud(pgd_t *pgdp, unsigned long addr, unsigned long end,
 	 */
 	if (system_state != SYSTEM_BOOTING)
 		mutex_lock(&fixmap_lock);
+	/* 获取对应的pud表项 */
 	pudp = pud_set_fixmap_offset(p4dp, addr);
 	do {
 		pud_t old_pud = READ_ONCE(*pudp);
@@ -338,6 +351,7 @@ static void alloc_init_pud(pgd_t *pgdp, unsigned long addr, unsigned long end,
 		/*
 		 * For 4K granule only, attempt to put down a 1GB block
 		 */
+		/* 如果需要映射的大小刚好为1G，则这里只建立pud的映射，pmd和pte在需要的时候再映射 */
 		if (use_1G_block(addr, next, phys) &&
 		    (flags & NO_BLOCK_MAPPINGS) == 0) {
 			pud_set_huge(pudp, phys, prot);
@@ -349,6 +363,7 @@ static void alloc_init_pud(pgd_t *pgdp, unsigned long addr, unsigned long end,
 			BUG_ON(!pgattr_change_is_safe(pud_val(old_pud),
 						      READ_ONCE(pud_val(*pudp))));
 		} else {
+			/* 创建下一级表项 */
 			alloc_init_cont_pmd(pudp, addr, next, phys, prot,
 					    pgtable_alloc, flags);
 
@@ -363,6 +378,14 @@ static void alloc_init_pud(pgd_t *pgdp, unsigned long addr, unsigned long end,
 		mutex_unlock(&fixmap_lock);
 }
 
+/* 
+phys：物理起始地址
+virt：虚拟地址地址
+prot：权限
+pgtable_alloc：页表分配函数
+
+
+以pgd大小对[virt，virt+size]区间进行遍历，并调用alloc_init_pud初始化PGD页表项内容和pud */
 static void __create_pgd_mapping(pgd_t *pgdir, phys_addr_t phys,
 				 unsigned long virt, phys_addr_t size,
 				 pgprot_t prot,
@@ -370,12 +393,14 @@ static void __create_pgd_mapping(pgd_t *pgdir, phys_addr_t phys,
 				 int flags)
 {
 	unsigned long addr, end, next;
+	/* 获取virt的偏移index */
 	pgd_t *pgdp = pgd_offset_pgd(pgdir, virt);
 
 	/*
 	 * If the virtual and physical address don't have the same offset
 	 * within a page, we cannot map the region as the caller expects.
 	 */
+	/* 判断页内偏移是否一致 */
 	if (WARN_ON((phys ^ virt) & ~PAGE_MASK))
 		return;
 
@@ -426,6 +451,13 @@ static phys_addr_t pgd_pgtable_alloc(int shift)
  * without allocating new levels of table. Note that this permits the
  * creation of new section or page entries.
  */
+/* 此函数仅用于修改现有的表项，而不会分配新的表层级。请注意，这允许创建新的段或页面条目。 */
+/**
+ * 在init_mm.pgd中对指定的地址建立映射
+ * phys需要建立映射的物理起始地址
+ * virt 虚拟起始地址
+ * size 建立映射的大小
+*/
 static void __init create_mapping_noalloc(phys_addr_t phys, unsigned long virt,
 				  phys_addr_t size, pgprot_t prot)
 {
@@ -434,6 +466,7 @@ static void __init create_mapping_noalloc(phys_addr_t phys, unsigned long virt,
 			&phys, virt);
 		return;
 	}
+	/* 这里也即在init_mm.pgd中对指定的地址建立映射 */
 	__create_pgd_mapping(init_mm.pgd, phys, virt, size, prot, NULL,
 			     NO_CONT_MAPPINGS);
 }
@@ -1204,10 +1237,16 @@ void vmemmap_free(unsigned long start, unsigned long end,
 }
 #endif	/* CONFIG_SPARSEMEM_VMEMMAP */
 
+/**
+ * 返回该addr对应的pud表项的虚拟地址
+*/
 static inline pud_t * fixmap_pud(unsigned long addr)
 {
+	/* 获取改地址对应的pgd 目录项 */
 	pgd_t *pgdp = pgd_offset_k(addr);
+	/* 返回pgd 目录项 */
 	p4d_t *p4dp = p4d_offset(pgdp, addr);
+	/* 读取该目录项，也即获得pud页的地址 */
 	p4d_t p4d = READ_ONCE(*p4dp);
 
 	BUG_ON(p4d_none(p4d) || p4d_bad(p4d));
@@ -1240,7 +1279,7 @@ static inline pte_t * fixmap_pte(unsigned long addr)
 此函数被调用得过早，无法使用 lm_alias，因此必须使用 __p*d_populate 函数来填充来自
  __pa_symbol 的物理地址。 */
 
- /* 这里也即建立一个页表的映射框架，但是内部具体的表项是没有填充的 */
+ /* 这里也即建立一个页表的映射框架，但是内部具体的表项是没有填充的，也即pdg、pud、pmd、pte之间的关系是打通了，但是pte中的内容没有填写 */
 void __init early_fixmap_init(void)
 {
 	pgd_t *pgdp;
@@ -1253,25 +1292,34 @@ void __init early_fixmap_init(void)
 	unsigned long addr = FIXADDR_START;
 
 	/* 获取addr地址对应pgd全局页表中的entry，而这个pgd全局页表正是swapper_pg_dir全局页表 */
+	/* 获取该地址在 init_mm中，也即swapper_pg_dir中的pgd条目的值，也即pgd中该addr对应的条目地址 */
 	pgdp = pgd_offset_k(addr);
 	p4dp = p4d_offset(pgdp, addr);
+	/* 读取该页表项对应的值 */
 	p4d = READ_ONCE(*p4dp);
 	/* 下面分别将bm_pud bm_pmd bm_pte的物理地址写到pgd、pud、pmd页表目录中去 */
 	if (CONFIG_PGTABLE_LEVELS > 3 &&
 	    !(p4d_none(p4d) || p4d_page_paddr(p4d) == __pa_symbol(bm_pud))) {
+			/* 要进入该分支，需要p4d_none(p4d)不为NULL，且 p4d_page_paddr(p4d) != __pa_symbol(bm_pud)
+			获取bm_pud的实际物理地址空间 */
 		/*
 		 * We only end up here if the kernel mapping and the fixmap
 		 * share the top level pgd entry, which should only happen on
 		 * 16k/4 levels configurations.
 		 */
+		/* 我们仅在内核映射和 fixmap 共享顶层 pgd 条目时到达此处，这种情况仅在 16k/4 级配置中才会发生。 */
 		BUG_ON(!IS_ENABLED(CONFIG_ARM64_16K_PAGES));
 		pudp = pud_offset_kimg(p4dp, addr);
 	} else {
+	/* 也即一般场景下走该分支 */
 		if (p4d_none(p4d))
+			/* 也即pgd中的该项为NULL，也即还没有指定对应的pud */
 			__p4d_populate(p4dp, __pa_symbol(bm_pud), PUD_TYPE_TABLE);
 		pudp = fixmap_pud(addr);
 	}
+	/* 如果pud中的表项为NULL */
 	if (pud_none(READ_ONCE(*pudp)))
+		/* 建立pmd在pud中的映射 */
 		__pud_populate(pudp, __pa_symbol(bm_pmd), PMD_TYPE_TABLE);
 	pmdp = fixmap_pmd(addr);
 	__pmd_populate(pmdp, __pa_symbol(bm_pte), PMD_TYPE_TABLE);
@@ -1352,6 +1400,7 @@ void *__init fixmap_remap_fdt(phys_addr_t dt_phys, int *size, pgprot_t prot)
 	 */
 	/* 检查物理 FDT 地址是否已设置并满足最小对齐要求。由于我们依赖 MIN_FDT_ALIGN 至少为 8 字节，
 	以便在映射第一个块后能够始终访问 FDT 头部的魔术字段和大小字段，因此在这里再确认一下是否确实如此。 */
+	/* 如上，要求对齐是因为后续需要去读头部信息以及长度 */
 	BUILD_BUG_ON(MIN_FDT_ALIGN < 8);
 	if (!dt_phys || dt_phys % MIN_FDT_ALIGN)
 		return NULL;
@@ -1376,19 +1425,21 @@ void *__init fixmap_remap_fdt(phys_addr_t dt_phys, int *size, pgprot_t prot)
  */
 	BUILD_BUG_ON(dt_virt_base % SZ_2M);
 
+	/* 判断是否处于同一个pud中 */
 	BUILD_BUG_ON(__fix_to_virt(FIX_FDT_END) >> SWAPPER_TABLE_SHIFT !=
 		     __fix_to_virt(FIX_BTMAP_BEGIN) >> SWAPPER_TABLE_SHIFT);
 
+	/* 也即计算设备树在section中的偏移地址 */
 	offset = dt_phys % SWAPPER_BLOCK_SIZE;
 	/* 实际的dt虚拟地址起始位置 因为dt并不一定是按页对齐的地址开始存储的 */
 	dt_virt = (void *)dt_virt_base + offset;
 
 	/* map the first chunk so we can read the size from the header */
-	/* 建立映射 */
+	/* 在init_mm.pgd中对指定的地址建立映射 */
 	create_mapping_noalloc(round_down(dt_phys, SWAPPER_BLOCK_SIZE),
 			dt_virt_base, SWAPPER_BLOCK_SIZE, prot);
 
-	/* 读取magic */
+	/* 通过虚拟地址进行访问magic */
 	if (fdt_magic(dt_virt) != FDT_MAGIC)
 		return NULL;
 
@@ -1399,9 +1450,11 @@ void *__init fixmap_remap_fdt(phys_addr_t dt_phys, int *size, pgprot_t prot)
 
 	/* 如果大于了一个页 */
 	if (offset + *size > SWAPPER_BLOCK_SIZE)
+	/* 如果fdt的大小大于了一个section的大小，这里则对未建立映射的部分进行读取 */
 		create_mapping_noalloc(round_down(dt_phys, SWAPPER_BLOCK_SIZE), dt_virt_base,
 			       round_up(offset + *size, SWAPPER_BLOCK_SIZE), prot);
 
+	/* 返回设备树通过fix map之后的实际虚拟起始地址 */
 	return dt_virt;
 }
 

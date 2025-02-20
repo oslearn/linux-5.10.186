@@ -47,6 +47,7 @@
  * VA_BITS - the maximum number of bits for virtual addresses.
  */
 #define VA_BITS			(CONFIG_ARM64_VA_BITS)
+/* 取负数操作，相当于从最高地址处预留va大小后的起始地址 */
 #define _PAGE_OFFSET(va)	(-(UL(1) << (va)))
 #define PAGE_OFFSET		(_PAGE_OFFSET(VA_BITS))
 /* 内核模块的地址空间，如果使能了kasan，则还会保留kasan的空间 */
@@ -145,6 +146,13 @@
  *	      the MT_NORMAL_TAGGED memory type for PROT_MTE mappings. Note
  *	      that protection_map[] only contains MT_NORMAL attributes.
  */
+/* 
+可用的内存类型。
+
+重要提示：MT_NORMAL 必须是索引 0，因为 vm_get_page_prot() 可能会将 MT_NORMAL_TAGGED 内存类型与
+ PROT_MTE 映射进行“或”运算。请注意，protection_map[] 仅包含 MT_NORMAL 属性。
+ */
+/* 支持的内存属性  这里的值为对MAIR寄存器的索引值 */
 #define MT_NORMAL		0
 #define MT_NORMAL_TAGGED	1
 #define MT_NORMAL_NC		2
@@ -183,14 +191,17 @@
 extern u64			vabits_actual;
 #define PAGE_END		(_PAGE_END(vabits_actual))
 
+/* 物理内存起始地址？ */
 extern s64			memstart_addr;
 /* PHYS_OFFSET - the physical address of the start of memory. */
+/* 物理内存起始地址 */
 #define PHYS_OFFSET		({ VM_BUG_ON(memstart_addr & 1); memstart_addr; })
 
 /* the virtual base of the kernel image */
 extern u64			kimage_vaddr;
 
 /* the offset between the kernel virtual and physical mappings */
+/* 内核虚拟地址与物理地址之间的差值 */
 extern u64			kimage_voffset;
 
 /* 计算kaslr的偏移量，kimage_vaddr为_text的值 KIMAGE_VADDR为MODULE end的值 */
@@ -259,9 +270,12 @@ static inline const void *__tag_set(const void *addr, u8 tag)
  */
 #define __is_lm_address(addr)	(((u64)(addr) ^ PAGE_OFFSET) < (PAGE_END - PAGE_OFFSET))
 
+/* 线性映射区间，则同样是通过直接加上基地址的形式进行的计算 */
 #define __lm_to_phys(addr)	(((addr) & ~PAGE_OFFSET) + PHYS_OFFSET)
+/* kimage_voffset：镜像相对于实际物理地址的偏移地址，因此可以直接转换 */
 #define __kimg_to_phys(addr)	((addr) - kimage_voffset)
 
+/* 对地址范围进行判断，如果为线性映射区间，则使用__lm_to_phys转换，如果为内核镜像区间地址，则通过__kimg_to_phys转换 */
 #define __virt_to_phys_nodebug(x) ({					\
 	phys_addr_t __x = (phys_addr_t)(__tag_reset(x));		\
 	__is_lm_address(__x) ? __lm_to_phys(__x) : __kimg_to_phys(__x);	\
@@ -307,6 +321,7 @@ static inline void *phys_to_virt(phys_addr_t x)
  * Drivers should NOT use these either.
  */
 #define __pa(x)			__virt_to_phys((unsigned long)(x))
+/* 仅针对的是内存镜像区间的地址转换 */
 #define __pa_symbol(x)		__phys_addr_symbol(RELOC_HIDE((unsigned long)(x), 0))
 #define __pa_nodebug(x)		__virt_to_phys_nodebug((unsigned long)(x))
 #define __va(x)			((void *)__phys_to_virt((phys_addr_t)(x)))

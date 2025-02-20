@@ -17,6 +17,7 @@ static char dump_stack_arch_desc_str[128];
 
 /**
  * dump_stack_set_arch_desc - set arch-specific str to show with task dumps
+ * 设置与任务转储一起显示的架构特定字符串
  * @fmt: printf-style format string
  * @...: arguments for the format string
  *
@@ -24,6 +25,8 @@ static char dump_stack_arch_desc_str[128];
  * dumps.  Usually used to add arch-specific system identifiers.  If an
  * arch wants to make use of such an ID string, it should initialize this
  * as soon as possible during boot.
+ * 配置的字符串将在任务转储时紧跟在 utsname 之后打印。通常用于添加架构特定的系统标识符。
+ * 如果一个架构希望使用这样的 ID 字符串，它应该在引导过程中尽早进行初始化。
  */
 void __init dump_stack_set_arch_desc(const char *fmt, ...)
 {

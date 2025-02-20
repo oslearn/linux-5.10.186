@@ -102,6 +102,7 @@ config BUILDTIME_TABLE_SORT
 	bool
 
 config THREAD_INFO_IN_TASK
+#也即任务的thread_info结构体是否保存在任务结构体空间中
 	bool
 	help
 	  Select this to move thread_info off the stack into task_struct.  To
@@ -110,6 +111,11 @@ config THREAD_INFO_IN_TASK
 
 	  One subtle change that will be needed is to use try_get_task_stack()
 	  and put_task_stack() in save_thread_stack_tsk() and get_wchan().
+	  #选择此项以将 thread_info 移出栈并放入 task_struct 中。为了实现这一点，
+	  #架构需要移除所有 thread_info 字段，除了标志位，并修复任何运行时错误。
+
+	  #需要进行的一个细微更改是在 save_thread_stack_tsk() 和 get_wchan() 
+	  #中使用 try_get_task_stack() 和 put_task_stack()。
 
 menu "General setup"
 

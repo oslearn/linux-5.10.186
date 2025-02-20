@@ -17,6 +17,7 @@
 struct page;
 struct address_space;
 
+/* 页向量 */
 struct pagevec {
 	unsigned char nr;
 	bool percpu_pvec_drained;

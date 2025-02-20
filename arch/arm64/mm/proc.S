@@ -49,6 +49,7 @@
  * Default MAIR_EL1. MT_NORMAL_TAGGED is initially mapped as Normal memory and
  * changed during __cpu_setup to Normal Tagged if the system supports MTE.
  */
+/* 组合成为对应的MAIR的值 */
 #define MAIR_EL1_SET							\
 	(MAIR_ATTRIDX(MAIR_ATTR_DEVICE_nGnRnE, MT_DEVICE_nGnRnE) |	\
 	 MAIR_ATTRIDX(MAIR_ATTR_DEVICE_nGnRE, MT_DEVICE_nGnRE) |	\
@@ -404,6 +405,7 @@ SYM_FUNC_END(idmap_kpti_install_ng_mappings)
  *	__cpu_setup
  *
  *	Initialise the processor for turning the MMU on.
+ 对TCR寄存器进行了设置
  *
  * Output:
  *	Return in x0 the value of the SCTLR_EL1 register.
@@ -414,12 +416,17 @@ SYM_FUNC_START(__cpu_setup)
 	dsb	nsh
 
 	mov	x1, #3 << 20
+	/* 使能FPEN域，使能浮点单元以及SIMD单元 */
 	msr	cpacr_el1, x1			// Enable FP/ASIMD
 	mov	x1, #1 << 12			// Reset mdscr_el1 and disable
+	/* 使能调试监控系统控制寄存器的TDCC域，EL0下昂文调试通信通道DCC寄存器，会陷入EL1 */
 	msr	mdscr_el1, x1			// access to the DCC from EL0
 	isb					// Unmask debug exceptions now,
+	/* 使能debug */
 	enable_dbg				// since this is per-cpu
+	/*  Performance Monitors User Enable Register */
 	reset_pmuserenr_el0 x1			// Disable PMU access from EL0
+	/*  Activity Monitors User Enable Register */
 	reset_amuserenr_el0 x1			// Disable AMU access from EL0
 
 	/*
@@ -466,6 +473,9 @@ SYM_FUNC_START(__cpu_setup)
 	 * Set/prepare TCR and TTBR. We use 512GB (39-bit) address range for
 	 * both user and kernel.
 	 */
+	/* 
+	 Translation Control Register
+	 */
 	mov_q	x10, TCR_TxSZ(VA_BITS) | TCR_CACHE_FLAGS | TCR_SMP_FLAGS | \
 			TCR_TG_FLAGS | TCR_KASLR_FLAGS | TCR_ASID16 | \
 			TCR_TBI0 | TCR_A1 | TCR_KASAN_FLAGS
@@ -477,6 +487,7 @@ SYM_FUNC_START(__cpu_setup)
 	add		x9, x9, #64
 	tcr_set_t1sz	x10, x9
 #else
+/* __idmap_text_end 的前导0位数 */
 	ldr_l		x9, idmap_t0sz
 #endif
 	tcr_set_t0sz	x10, x9
@@ -484,6 +495,7 @@ SYM_FUNC_START(__cpu_setup)
 	/*
 	 * Set the IPS bits in TCR_EL1.
 	 */
+	/* 更新tcr寄存器中的ips位 */
 	tcr_compute_pa_size x10, #TCR_IPS_SHIFT, x5, x6
 #ifdef CONFIG_ARM64_HW_AFDBM
 	/*
@@ -497,10 +509,12 @@ SYM_FUNC_START(__cpu_setup)
 	orr	x10, x10, #TCR_HA		// hardware Access flag update
 1:
 #endif	/* CONFIG_ARM64_HW_AFDBM */
+	/* 将x10设置到tcr中 */
 	msr	tcr_el1, x10
 	/*
 	 * Prepare SCTLR
 	 */
+	/*  System Control Register 系统控制寄存器 */
 	mov_q	x0, SCTLR_EL1_SET
 	ret					// return to head.S
 SYM_FUNC_END(__cpu_setup)
