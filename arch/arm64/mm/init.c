@@ -495,6 +495,7 @@ void __init bootmem_init(void)
 	/*
 	 * Reserve the CMA area after arm64_dma_phys_limit was initialised.
 	 */
+	/* 连续内存区域 保留 */
 	dma_contiguous_reserve(arm64_dma_phys_limit);
 
 	/*

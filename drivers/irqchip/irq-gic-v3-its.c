@@ -2182,7 +2182,7 @@ static void its_lpi_free(unsigned long *bitmap, u32 base, u32 nr_ids)
 }
 
 /**
- * @brief 
+ * @brief 对指定区间进行清空
  * 
  * @param[] va 配置表的虚拟地址
  */
@@ -2289,11 +2289,13 @@ static int __init its_setup_lpi_prop_table(void)
 		/* 获取id长度 */
 		lpi_id_bits = (val & GICR_PROPBASER_IDBITS_MASK) + 1;
 
+		/* 如果已经保留了，则直接使用对应的物理地址 */
 		gic_rdists->prop_table_pa = val & GENMASK_ULL(51, 12);
-		/* 映射 */
+		/* 对该地址空间进行映射 */
 		gic_rdists->prop_table_va = memremap(gic_rdists->prop_table_pa,
 						     LPI_PROPBASE_SZ,
 						     MEMREMAP_WB);
+		/* 对该表内容进行清理 */
 		gic_reset_prop_table(gic_rdists->prop_table_va);
 	} else {
 	/* 该内存没有预留 */
@@ -2312,7 +2314,9 @@ static int __init its_setup_lpi_prop_table(void)
 
 		/* 获取对应的物理地址 */
 		gic_rdists->prop_table_pa = page_to_phys(page);
+		/* 获取的虚拟地址 */
 		gic_rdists->prop_table_va = page_address(page);
+		/* 感觉像是对该地址进行保留 */
 		WARN_ON(gic_reserve_range(gic_rdists->prop_table_pa,
 					  LPI_PROPBASE_SZ));
 	}
@@ -2320,6 +2324,7 @@ static int __init its_setup_lpi_prop_table(void)
 	pr_info("GICv3: using LPI property table @%pa\n",
 		&gic_rdists->prop_table_pa);
 
+	/* its初始化 */
 	return its_lpi_init(lpi_id_bits);
 }
 
@@ -3039,7 +3044,7 @@ static bool enabled_lpis_allowed(void)
 	u64 val;
 
 	/* Check whether the property table is in a reserved region */
-	/* 这里获取地址 */
+	/* 这里获取propbase寄存器的值，也即中断配置表基地址 */
 	val = gicr_read_propbaser(gic_data_rdist_rd_base() + GICR_PROPBASER);
 	/* 4K对齐 */
 	addr = val & GENMASK_ULL(51, 12);
@@ -3061,8 +3066,10 @@ static int __init allocate_lpi_tables(void)
 	val = readl_relaxed(gic_data_rdist_rd_base() + GICR_CTLR);
 	/* 如果使能了LPI功能，且GICR_PROPBASER寄存器指定的地址范围已经预留 */
 	if ((val & GICR_CTLR_ENABLE_LPIS) && enabled_lpis_allowed()) {
+		/* 设置已经预留的标志 */
 		gic_rdists->flags |= (RDIST_FLAGS_RD_TABLES_PREALLOCATED |
 				      RDIST_FLAGS_PROPBASE_NEEDS_FLUSHING);
+		/* 使用预分配的地址 */
 		pr_info("GICv3: Using preallocated redistributor tables\n");
 	}
 
@@ -3140,16 +3147,19 @@ static void its_cpu_init_lpis(void)
 		 * Check that we get the same property table on all
 		 * RDs. If we don't, this is hopeless.
 		 */
+		/* 配置表基地址 */
 		paddr = gicr_read_propbaser(rbase + GICR_PROPBASER);
 		paddr &= GENMASK_ULL(51, 12);
 		if (WARN_ON(gic_rdists->prop_table_pa != paddr))
 			add_taint(TAINT_CRAP, LOCKDEP_STILL_OK);
 
+		/* 读取pend表基地址 */
 		paddr = gicr_read_pendbaser(rbase + GICR_PENDBASER);
 		paddr &= GENMASK_ULL(51, 16);
 
 		/* 补丁新增内容，检查pendbase区域是否保留 */
 		WARN_ON(!gic_check_reserved_range(paddr, LPI_PENDBASE_SZ));
+		/* 内存释放 */
 		its_free_pending_table(gic_data_rdist()->pend_page);
 		gic_data_rdist()->pend_page = NULL;
 

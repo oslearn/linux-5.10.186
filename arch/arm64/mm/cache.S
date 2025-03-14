@@ -149,7 +149,7 @@ SYM_FUNC_START_PI(__inval_dcache_area)
  *	- size    - size in question
  */
 	add	x1, x1, x0
-	/* 这里x2为返回的dcache line size */
+	/* 这里x2为返回的dcache line size 也即缓存行的大小 */
 	dcache_line_size x2, x3
 	/* x3为对齐宽度 */
 	sub	x3, x2, #1

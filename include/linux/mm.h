@@ -56,6 +56,8 @@ static inline void set_max_mapnr(unsigned long limit)
 static inline void set_max_mapnr(unsigned long limit) { }
 #endif
 
+/* 总的内存页数量   这里感觉是归于伙伴系统管理或者说是memblock.memory中的页的数量
+因为CMA的页在释放到伙伴系统中的时候会将释放的页数加到该变量中 */
 extern atomic_long_t _totalram_pages;
 static inline unsigned long totalram_pages(void)
 {
@@ -570,6 +572,7 @@ enum page_entry_size {
 这些是虚拟内存管理（MM）函数——打开一个区域、关闭和解除映射（需要保持磁盘上的文件是最新的等），
 以及在发生无页面异常或写保护页面异常时调用的函数的指针。
  */
+/* 也即vm_area_struct代表的虚拟地址区间的操作函数 */
 struct vm_operations_struct {
 	void (*open)(struct vm_area_struct * area);
 	void (*close)(struct vm_area_struct * area);
@@ -2271,6 +2274,7 @@ static inline void pgtable_pte_page_dtor(struct page *page)
 	pte_unmap(pte);					\
 } while (0)
 
+/* 对应的pmd表项为NULL，也即说明pte页面未分配 则分配pte页表 */
 #define pte_alloc(mm, pmd) (unlikely(pmd_none(*(pmd))) && __pte_alloc(mm, pmd))
 
 #define pte_alloc_map(mm, pmd, address)			\

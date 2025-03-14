@@ -790,8 +790,10 @@ static void __init map_kernel(pgd_t *pgdp)
 
 void __init paging_init(void)
 {
+	/* 获得进行固定地址映射后的pgd表 */
 	pgd_t *pgdp = pgd_set_fixmap(__pa_symbol(swapper_pg_dir));
 
+	/* 建立内核映射？ */
 	map_kernel(pgdp);
 	map_mem(pgdp);
 

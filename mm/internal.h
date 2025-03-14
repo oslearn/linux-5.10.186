@@ -90,6 +90,7 @@ static inline bool page_evictable(struct page *page)
  * Turn a non-refcounted page (->_refcount == 0) into refcounted with
  * a count of one.
  */
+/* 将一个非引用计数页面 (->_refcount == 0) 转换为引用计数页面，并将计数设置为1。 */
 static inline void set_page_refcounted(struct page *page)
 {
 	VM_BUG_ON_PAGE(PageTail(page), page);

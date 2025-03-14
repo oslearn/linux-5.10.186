@@ -45,10 +45,13 @@ extern unsigned int pageblock_order;
 #else /* CONFIG_HUGETLB_PAGE */
 
 /* If huge pages are not used, group by MAX_ORDER_NR_PAGES */
+/* 如果不使用大页，则按 MAX_ORDER_NR_PAGES 分组 */
+/* pageblock 对应的order数 */
 #define pageblock_order		(MAX_ORDER-1)
 
 #endif /* CONFIG_HUGETLB_PAGE */
 
+/* pageblock 结构的page页数 */
 #define pageblock_nr_pages	(1UL << pageblock_order)
 
 /* Forward declaration */

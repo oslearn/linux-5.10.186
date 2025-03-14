@@ -40,6 +40,7 @@
  * because in such cases PTRS_PER_PxD equals 1.
  */
 
+/* 也即获取指定地址在pte页表项中的偏移 */
 static inline unsigned long pte_index(unsigned long address)
 {
 	return (address >> PAGE_SHIFT) & (PTRS_PER_PTE - 1);

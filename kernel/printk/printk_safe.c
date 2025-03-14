@@ -29,6 +29,13 @@
  * There are situations when we want to make sure that all buffers
  * were handled or when IRQs are blocked.
  */
+/* printk() 在非屏蔽中断 (NMI) 上下文中无法获取 logbuf_lock。因此，它使用一种替代实现，
+将字符串临时存储到每个 CPU 的缓冲区中。缓冲区的内容随后通过 IRQ 工作刷新到主环形缓冲区中。
+
+这种替代实现通过检查存储在每个 CPU 变量 @printk_context 中的当前 printk() 上下文掩码透明地选择。
+
+该实现允许从另一个 CPU 刷新字符串。在某些情况下，我们希望确保所有缓冲区都得到了处理，
+或者当 IRQ 被阻塞时。 */
 
 #define SAFE_LOG_BUF_LEN ((1 << CONFIG_PRINTK_SAFE_LOG_BUF_SHIFT) -	\
 				sizeof(atomic_t) -			\
@@ -379,10 +386,12 @@ __printf(1, 0) int vprintk_func(const char *fmt, va_list args)
 	 * Try to use the main logbuf even in NMI. But avoid calling console
 	 * drivers that might have their own locks.
 	 */
+	/* 这里需要支持NMI打印才会进入，也即需要使能CONFIG_PRINTK_NMI宏 */
 	if ((this_cpu_read(printk_context) & PRINTK_NMI_DIRECT_CONTEXT_MASK) &&
 	    raw_spin_trylock(&logbuf_lock)) {
 		int len;
 
+		/* 这里感觉像是延迟打印，将内容加入到队列中 */
 		len = vprintk_store(0, LOGLEVEL_DEFAULT, NULL, fmt, args);
 		raw_spin_unlock(&logbuf_lock);
 		defer_console_output();
@@ -390,6 +399,7 @@ __printf(1, 0) int vprintk_func(const char *fmt, va_list args)
 	}
 
 	/* Use extra buffer in NMI when logbuf_lock is taken or in safe mode. */
+	/* 在 logbuf_lock 被占用或处于安全模式时，在非屏蔽中断 (NMI) 中使用额外的缓冲区 */
 	if (this_cpu_read(printk_context) & PRINTK_NMI_CONTEXT_MASK)
 		return vprintk_nmi(fmt, args);
 

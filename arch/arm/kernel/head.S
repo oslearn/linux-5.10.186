@@ -182,6 +182,8 @@ r4 = 物理页表地址
  */
 __create_page_tables:
 	pgtbl	r4, r8				@ page table address
+	/* 至此，r4 = 初始页表基地址
+	PHYS_OFFSET+TEXT_OFFSET-PG_DIR_SIZE=0x80000000+0x00008000-0x4000=0x80004000 */
 
 	/*
 	 * Clear the swapper page table

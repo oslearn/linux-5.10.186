@@ -36,8 +36,10 @@ static inline pte_t get_top_pte(unsigned long va)
 }
 
 struct mem_type {
+	/* 页表项的控制位和标志位 */
 	pteval_t prot_pte;
 	pteval_t prot_pte_s2;
+	/* 一级页表项的控制位和标识位 */
 	pmdval_t prot_l1;
 	pmdval_t prot_sect;
 	unsigned int domain;

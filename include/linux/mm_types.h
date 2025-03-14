@@ -362,6 +362,7 @@ struct vm_area_struct {
 	struct anon_vma *anon_vma;	/* Serialized by page_table_lock */
 
 	/* Function pointers to deal with this struct. */
+	/* 针对该虚拟地址区间的操作函数 */
 	const struct vm_operations_struct *vm_ops;
 
 	/* Information about our backing store: */

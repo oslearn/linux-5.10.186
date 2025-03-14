@@ -93,23 +93,29 @@ static void cma_clear_bitmap(struct cma *cma, unsigned long pfn,
 	mutex_unlock(&cma->lock);
 }
 
+/* 对CMA区域进行初始化 */
 static void __init cma_activate_area(struct cma *cma)
 {
 	unsigned long base_pfn = cma->base_pfn, pfn = base_pfn;
+	/* 这里对CMA空间按pageblock进行取模 */
 	unsigned i = cma->count >> pageblock_order;
 	struct zone *zone;
 
+	/* 根据该CMA内存块的大小，分配位图 */
 	cma->bitmap = bitmap_zalloc(cma_bitmap_maxno(cma), GFP_KERNEL);
 	if (!cma->bitmap)
 		goto out_error;
 
 	WARN_ON_ONCE(!pfn_valid(pfn));
+	/* 获取该内存对应的zone */
 	zone = page_zone(pfn_to_page(pfn));
 
+	/* 按pageblock进行处理 */
 	do {
 		unsigned j;
 
 		base_pfn = pfn;
+		/* 遍历pageblock的每个页，判断pageblock中的每个页是否同属于一个zone */
 		for (j = pageblock_nr_pages; j; --j, pfn++) {
 			WARN_ON_ONCE(!pfn_valid(pfn));
 			/*
@@ -118,9 +124,12 @@ static void __init cma_activate_area(struct cma *cma)
 			 * simple by forcing the entire CMA resv range
 			 * to be in the same zone.
 			 */
+			/* 确认同一个pageblock的所有页都处于同一个zone */
 			if (page_zone(pfn_to_page(pfn)) != zone)
 				goto not_in_zone;
 		}
+		/* 这里以pageblock为单位进行处理，设置其 migrate type为CMA
+		将页面添加到伙伴系统中，调整zone管理的页面总数 */
 		init_cma_reserved_pageblock(pfn_to_page(base_pfn));
 	} while (--i);
 
@@ -141,6 +150,7 @@ out_error:
 	return;
 }
 
+/* 依次对每个CMA区域进行处理 */
 static int __init cma_init_reserved_areas(void)
 {
 	int i;
@@ -164,6 +174,17 @@ core_initcall(cma_init_reserved_areas);
  *
  * This function creates custom contiguous area from already reserved memory.
  */
+/* 
+* cma_init_reserved_mem() - 从保留内存中创建自定义的连续区域
+* @base: 保留区域的基地址
+* @size: 保留区域的大小（以字节为单位）
+* @order_per_bit: 在位图中，每个位表示的页的顺序
+* @name: 区域的名称。如果此参数为 NULL，则区域名称将被设置为 "cmaN"，其中 N 是已使用区域的运行计数。
+* @res_cma: 用于存储创建的 cma 区域的指针。
+*
+* 该函数从已经保留的内存中创建自定义的连续区域。
+ */
+/* 根据保留内存的信息，初始化cma区域，填充cma节点的信息并通过res_cma返回该cma节点 */
 int __init cma_init_reserved_mem(phys_addr_t base, phys_addr_t size,
 				 unsigned int order_per_bit,
 				 const char *name,
@@ -178,6 +199,7 @@ int __init cma_init_reserved_mem(phys_addr_t base, phys_addr_t size,
 		return -ENOSPC;
 	}
 
+	/* 首先使用memblock_is_region_reserved判断分配给CMA区域的内存释放已经被预留了 */
 	if (!size || !memblock_is_region_reserved(base, size))
 		return -EINVAL;
 
@@ -196,6 +218,7 @@ int __init cma_init_reserved_mem(phys_addr_t base, phys_addr_t size,
 	 * Each reserved area must be initialised later, when more kernel
 	 * subsystems (like slab allocator) are available.
 	 */
+	/* 从全局CMA数组中获取CMA实例，初始化各个字段 */
 	cma = &cma_areas[cma_area_count];
 
 	if (name)
@@ -233,12 +256,31 @@ int __init cma_init_reserved_mem(phys_addr_t base, phys_addr_t size,
  * If @fixed is true, reserve contiguous area at exactly @base.  If false,
  * reserve in range from @base to @limit.
  */
+/* 
+预留自定义连续区域 
+@base: 预留区域的基本地址（可选，使用0表示任意地址）  
+@size: 预留区域的大小（以字节为单位）  
+@limit: 预留内存的结束地址（可选，0表示任意地址）  
+@alignment: CMA 区域的对齐方式，应为2的幂或零  
+@order_per_bit: 位图上一个位所表示的页面阶数  
+@fixed: 关于预留区域放置位置的提示  
+@name: 区域的名称。请参见函数 cma_init_reserved_mem()  
+@res_cma: 用于存储创建的 CMA 区域的指针  
+@nid: 要查找的空闲区域的 nid，%NUMA_NO_NODE 表示任意节点  
+
+此函数从早期分配器中预留内存。应该在早期分配器（memblock 或 bootmem）启用并且所有其他子系统
+已经分配/预留内存后，由特定架构的代码调用。此函数允许创建自定义预留区域。  
+
+如果 @fixed 为 true，则在确切的 @base 处预留连续区域。如果为 false，则在 @base 到 @limit 的
+范围内进行预留。
+ */
 int __init cma_declare_contiguous_nid(phys_addr_t base,
 			phys_addr_t size, phys_addr_t limit,
 			phys_addr_t alignment, unsigned int order_per_bit,
 			bool fixed, const char *name, struct cma **res_cma,
 			int nid)
 {
+	/* 计算物理内存末端地址，防止内存越界 */
 	phys_addr_t memblock_end = memblock_end_of_DRAM();
 	phys_addr_t highmem_start;
 	int ret = 0;
@@ -408,6 +450,7 @@ static inline void cma_debug_show_areas(struct cma *cma) { }
  * This function allocates part of contiguous memory on specific
  * contiguous memory area.
  */
+/* 从指定的CMA中分配内存 */
 struct page *cma_alloc(struct cma *cma, size_t count, unsigned int align,
 		       bool no_warn)
 {
@@ -428,16 +471,22 @@ struct page *cma_alloc(struct cma *cma, size_t count, unsigned int align,
 	if (!count)
 		return NULL;
 
+	/* 计算对齐参数对应的bitmap相关数 */
 	mask = cma_bitmap_aligned_mask(cma, align);
+	/* 对齐后的页框地址 */
 	offset = cma_bitmap_aligned_offset(cma, align);
+	/* 计算剩余内存的最大的order 块数 */
 	bitmap_maxno = cma_bitmap_maxno(cma);
+	/* 计算所需要的bit对应的页数 */
 	bitmap_count = cma_bitmap_pages_to_bits(cma, count);
 
+	/* 所需分配的内存大于了剩余内存，则返回 */
 	if (bitmap_count > bitmap_maxno)
 		return NULL;
 
 	for (;;) {
 		mutex_lock(&cma->lock);
+		/* 查找一个合适的区域 */
 		bitmap_no = bitmap_find_next_zero_area_off(cma->bitmap,
 				bitmap_maxno, start, bitmap_count, mask,
 				offset);
@@ -445,6 +494,7 @@ struct page *cma_alloc(struct cma *cma, size_t count, unsigned int align,
 			mutex_unlock(&cma->lock);
 			break;
 		}
+		/* 设置cma对应的bitmap */
 		bitmap_set(cma->bitmap, bitmap_no, bitmap_count);
 		/*
 		 * It's safe to drop the lock here. We've marked this region for
@@ -453,16 +503,20 @@ struct page *cma_alloc(struct cma *cma, size_t count, unsigned int align,
 		 */
 		mutex_unlock(&cma->lock);
 
+		/* 计算该区域的位置 */
 		pfn = cma->base_pfn + (bitmap_no << cma->order_per_bit);
 		mutex_lock(&cma_mutex);
+		/* 从伙伴系统中进行分配连续的内存 */
 		ret = alloc_contig_range(pfn, pfn + count, MIGRATE_CMA,
 				     GFP_KERNEL | (no_warn ? __GFP_NOWARN : 0));
 		mutex_unlock(&cma_mutex);
 		if (ret == 0) {
+		/* 分配成功 */
 			page = pfn_to_page(pfn);
 			break;
 		}
 
+		/* 分配失败 */
 		cma_clear_bitmap(cma, pfn, count);
 		if (ret != -EBUSY)
 			break;

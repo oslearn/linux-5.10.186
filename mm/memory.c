@@ -3678,9 +3678,10 @@ static vm_fault_t do_anonymous_page(struct vm_fault *vmf)
 	if (!(vmf->flags & FAULT_FLAG_WRITE) &&
 			!mm_forbids_zeropage(vma->vm_mm)) {
 		/* 获取页面的物理页帧号 设置pte的special位，表明是一个特殊页面 */
+		/* 生成一个特殊的页表项，映射到零页 */
 		entry = pte_mkspecial(pfn_pte(my_zero_pfn(vmf->address),
 						vma->vm_page_prot));
-		/* 获取addres的pte页表项 */
+		/* 获取addres的pte页表项，并lock */
 		vmf->pte = pte_offset_map_lock(vma->vm_mm, vmf->pmd,
 				vmf->address, &vmf->ptl);
 		if (!pte_none(*vmf->pte)) {
@@ -3705,10 +3706,11 @@ static vm_fault_t do_anonymous_page(struct vm_fault *vmf)
 	/* vma可写场景 */
 
 	/* Allocate our own private page. */
-	/* 完成 vma 内存分配的准备，也就是说 vma 内物理页足够，如果不够则返回 oom */
+	/* 完成 vma 内存分配的准备 */
+	/* 为进程地址空间准备struct anon_vma数据结构和struct anon_vma_chain链表，为建立rmap做准备？ */
 	if (unlikely(anon_vma_prepare(vma)))
 		goto oom;
-	/* 从伙伴系统中分配可移动的匿名页面，底层通过alloc_page 优先从高端内存区域分配，并且是用零初始化 */
+	/* 从伙伴系统中分配 可移动的 匿名页面，底层通过alloc_page 优先从高端内存区域分配，并且是用零初始化 */
 	page = alloc_zeroed_user_highpage_movable(vma, vmf->address);
 	if (!page)
 		goto oom;

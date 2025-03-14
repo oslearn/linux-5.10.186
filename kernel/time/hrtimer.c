@@ -65,9 +65,14 @@
  * to reach a base using a clockid, hrtimer_clockid_to_base()
  * is used to convert from clockid to the proper hrtimer_base_type.
  */
+/* 时钟ID的数量超过了hrtimerbase的数量。因此，我们使用hrtimer_base_type枚举来索引定时器base。
+ * 当尝试使用clockid访问一个base时，将使用hrtimer_clockid_to_base()函数
+ * 将clockid转换为正确的hrtimer_base_type。 */
+/* 硬件定时器 */
 DEFINE_PER_CPU(struct hrtimer_cpu_base, hrtimer_bases) =
 {
 	.lock = __RAW_SPIN_LOCK_UNLOCKED(hrtimer_bases.lock),
+	/* 基础时钟 */
 	.clock_base =
 	{
 		{
@@ -1454,6 +1459,7 @@ static void __hrtimer_init(struct hrtimer *timer, clockid_t clock_id,
 
 	memset(timer, 0, sizeof(struct hrtimer));
 
+	/* 获取定时器数组基地址 */
 	cpu_base = raw_cpu_ptr(&hrtimer_bases);
 
 	/*
@@ -1474,6 +1480,7 @@ static void __hrtimer_init(struct hrtimer *timer, clockid_t clock_id,
 
 /**
  * hrtimer_init - initialize a timer to the given clock
+ * 使用给定的时钟初始化一个定时器
  * @timer:	the timer to be initialized
  * @clock_id:	the clock to be used
  * @mode:       The modes which are relevant for intitialization:

@@ -784,6 +784,7 @@ static inline void debug_assert_init(struct timer_list *timer)
 	debug_timer_assert_init(timer);
 }
 
+/* 定时器初始化函数 */
 static void do_init_timer(struct timer_list *timer,
 			  void (*func)(struct timer_list *),
 			  unsigned int flags,
@@ -808,6 +809,13 @@ static void do_init_timer(struct timer_list *timer,
  *
  * init_timer_key() must be done to a timer prior calling *any* of the
  * other timer functions.
+ */
+/* 
+timer：定时器
+func:处理函数
+flag：标识
+name：定时器名
+key
  */
 void init_timer_key(struct timer_list *timer,
 		    void (*func)(struct timer_list *), unsigned int flags,

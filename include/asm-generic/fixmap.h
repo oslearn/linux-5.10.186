@@ -18,6 +18,7 @@
 #include <linux/bug.h>
 #include <linux/mm_types.h>
 
+/* 根据fixmap的slot确定其对应的虚拟地址 */
 #define __fix_to_virt(x)	(FIXADDR_TOP - ((x) << PAGE_SHIFT))
 #define __virt_to_fix(x)	((FIXADDR_TOP - ((x)&PAGE_MASK)) >> PAGE_SHIFT)
 

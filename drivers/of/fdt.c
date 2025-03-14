@@ -590,6 +590,8 @@ void __init early_init_fdt_scan_reserved_mem(void)
 	int n;
 	u64 base, size;
 
+	/* initial_boot_params实际上就是fdt对应的虚拟地址。在early_init_dt_verify中设定的。
+	如果系统中都没有有效的fdt，那么没有什么可以scan的 */
 	if (!initial_boot_params)
 		return;
 
@@ -601,6 +603,7 @@ void __init early_init_fdt_scan_reserved_mem(void)
 		early_init_dt_reserve_memory_arch(base, size, false);
 	}
 
+	/* 依次遍历每个节点，对reserved-memory节点进行内存保留 */
 	of_scan_flat_dt(__fdt_scan_reserved_mem, NULL);
 	fdt_init_reserved_mem();
 }
@@ -1259,6 +1262,7 @@ void __init early_init_dt_scan_nodes(void)
 
 	/* Retrieve various information from the /chosen node */
 	/* 对命令行参数进行获取 */
+	/* 在6.6高版本下，不会在遍历每个节点，并匹配是否是chosen节点，而是直接通过path查找对应的节点 */
 	rc = of_scan_flat_dt(early_init_dt_scan_chosen, boot_command_line);
 	if (!rc)
 		pr_warn("No chosen node found, continuing without\n");

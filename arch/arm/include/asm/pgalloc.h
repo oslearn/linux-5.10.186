@@ -115,6 +115,8 @@ static inline void __pmd_populate(pmd_t *pmdp, phys_addr_t pte,
  *
  * Ensure that we always set both PMD entries.
  */
+/* 用指向 pte 的指针填充 pmdp 条目。该 pmd 是 mm 地址空间的一部分。
+确保我们始终设置两个 PMD 条目。 */
 static inline void
 pmd_populate_kernel(struct mm_struct *mm, pmd_t *pmdp, pte_t *ptep)
 {

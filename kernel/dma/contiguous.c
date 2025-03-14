@@ -69,6 +69,11 @@ struct cma *dma_contiguous_default_area;
  * Users, who want to set the size of global CMA area for their system
  * should use cma= kernel parameter.
  */
+/* 全局 CMA 区域的默认大小可以在内核的 .config 文件中定义。这主要对发行版维护者很有用，
+以便创建一个对大多数支持的系统都能正常工作的内核。  
+大小可以以字节或系统总内存的百分比来设置。  
+
+希望为其系统设置全局 CMA 区域大小的用户应使用 cma= 内核参数。 */
 static const phys_addr_t size_bytes __initconst =
 	(phys_addr_t)CMA_SIZE_MBYTES * SZ_1M;
 static phys_addr_t  size_cmdline __initdata = -1;
@@ -164,6 +169,17 @@ void __init dma_pernuma_cma_reserve(void)
  * has been activated and all other subsystems have already allocated/reserved
  * memory.
  */
+/* dma_contiguous_reserve() - 为连续内存处理预留区域  
+
+@limit: 预留内存的结束地址（可选，0表示任意地址）。  
+
+此函数从早期分配器中预留内存。应该在早期分配器（memblock 或 bootmem）启用并且所有其他子系
+统已经分配/预留内存后，由特定架构的代码调用。 */
+/* 
+setup_arch
+	bootmem_init
+		dma_contiguous_reserve
+ */
 void __init dma_contiguous_reserve(phys_addr_t limit)
 {
 	phys_addr_t selected_size = 0;
@@ -173,6 +189,7 @@ void __init dma_contiguous_reserve(phys_addr_t limit)
 
 	pr_debug("%s(limit %08lx)\n", __func__, (unsigned long)limit);
 
+	/* 不为-1，则说明通过命令行参数指定了CMA范围 */
 	if (size_cmdline != -1) {
 		selected_size = size_cmdline;
 		selected_base = base_cmdline;
@@ -254,6 +271,7 @@ int __init dma_contiguous_reserve_area(phys_addr_t size, phys_addr_t base,
  * global one. Requires architecture specific dev_get_cma_area() helper
  * function.
  */
+/* 从设备指定的CMA中或者默认的全局的CMA中分配内存 */
 struct page *dma_alloc_from_contiguous(struct device *dev, size_t count,
 				       unsigned int align, bool no_warn)
 {
@@ -279,6 +297,7 @@ bool dma_release_from_contiguous(struct device *dev, struct page *pages,
 	return cma_release(dev_get_cma_area(dev), pages, count);
 }
 
+/* 从指定的cma中按对齐要求分配内存 */
 static struct page *cma_alloc_aligned(struct cma *cma, size_t size, gfp_t gfp)
 {
 	unsigned int align = min(get_order(size), CONFIG_CMA_ALIGNMENT);
@@ -397,6 +416,8 @@ static const struct reserved_mem_ops rmem_cma_ops = {
 	.device_release = rmem_cma_device_release,
 };
 
+/* 连续内存分配（CMA）初始化
+这里只是根据保留内存信息初始化一个cma节点 */
 static int __init rmem_cma_setup(struct reserved_mem *rmem)
 {
 	phys_addr_t align = PAGE_SIZE << max(MAX_ORDER - 1, pageblock_order);
@@ -412,6 +433,7 @@ static int __init rmem_cma_setup(struct reserved_mem *rmem)
 		return -EBUSY;
 	}
 
+	/* CMA对应的reserved memory节点必须有reusable属性，不能有no-map的属性 */
 	if (!of_get_flat_dt_prop(node, "reusable", NULL) ||
 	    of_get_flat_dt_prop(node, "no-map", NULL))
 		return -EINVAL;
@@ -421,6 +443,7 @@ static int __init rmem_cma_setup(struct reserved_mem *rmem)
 		return -EINVAL;
 	}
 
+	/* 根据设备树信息初始化CMA */
 	err = cma_init_reserved_mem(rmem->base, rmem->size, 0, rmem->name, &cma);
 	if (err) {
 		pr_err("Reserved memory: unable to setup CMA region\n");

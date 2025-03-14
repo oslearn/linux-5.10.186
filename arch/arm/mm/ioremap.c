@@ -475,6 +475,7 @@ EXPORT_SYMBOL_GPL(pci_remap_cfgspace);
 /*
  * Must be called after early_fixmap_init
  */
+/* early_fixmap_init 中负责建立页表框架，因此需要先调用该函数 */
 void __init early_ioremap_init(void)
 {
 	early_ioremap_setup();

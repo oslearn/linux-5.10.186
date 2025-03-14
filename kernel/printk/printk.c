@@ -2100,6 +2100,24 @@ EXPORT_SYMBOL_GPL(vprintk_default);
  *
  * See the vsnprintf() documentation for format string extensions over C99.
  */
+/* 
+* printk - 打印内核消息
+* @fmt: 格式字符串
+*
+* 这是 printk()。它可以在任何上下文中调用。我们希望它能够正常工作。
+*
+* 我们尝试获取 console_lock。如果成功，操作很简单 - 我们记录输出并调用控制台驱动程序。
+如果未能获取信号量，我们将输出放入日志缓冲区并返回。当前持有 console_sem 的代码将在 console_unlock() 
+中注意到新的输出，并在释放锁之前将其发送到控制台。
+*
+* 这种延迟打印的一个效果是，调用 printk() 后再更改 console_loglevel 的代码可能会出现问题。
+这是因为 console_loglevel 在实际打印发生时会被检查。
+*
+* 另请参见：
+* printf(3)
+*
+* 有关格式字符串扩展的详细信息，请参阅 vsnprintf() 文档，符合 C99 标准。
+ */
 asmlinkage __visible int printk(const char *fmt, ...)
 {
 	va_list args;

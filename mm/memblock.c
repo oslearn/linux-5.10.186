@@ -102,12 +102,14 @@ unsigned long min_low_pfn;
 unsigned long max_pfn;
 unsigned long long max_possible_pfn;
 
+/* 内存region的个数默认为128，后续不够的话应该是可以扩展 */
 static struct memblock_region memblock_memory_init_regions[INIT_MEMBLOCK_REGIONS] __initdata_memblock;
 static struct memblock_region memblock_reserved_init_regions[INIT_MEMBLOCK_RESERVED_REGIONS] __initdata_memblock;
 #ifdef CONFIG_HAVE_MEMBLOCK_PHYS_MAP
 static struct memblock_region memblock_physmem_init_regions[INIT_PHYSMEM_REGIONS];
 #endif
 
+/* 系统初始的memblock管理结构 */
 struct memblock memblock __initdata_memblock = {
 	.memory.regions		= memblock_memory_init_regions,
 	.memory.cnt		= 1,	/* empty dummy entry */
@@ -119,6 +121,7 @@ struct memblock memblock __initdata_memblock = {
 	.reserved.max		= INIT_MEMBLOCK_RESERVED_REGIONS,
 	.reserved.name		= "reserved",
 
+	/* 内存申请方式 */
 	.bottom_up		= false,
 	.current_limit		= MEMBLOCK_ALLOC_ANYWHERE,
 };
@@ -570,6 +573,8 @@ static void __init_memblock memblock_insert_region(struct memblock_type *type,
  * Return:
  * 0 on success, -errno on failure.
  */
+/* 将新的内存块区域 [@base, @base + @size) 添加到 @type 中。允许新区域与现有区域重叠
+重叠不会影响已经存在的区域。在添加之后，@type 确保是最小化的（所有相邻的兼容区域会合并）。 */
 static int __init_memblock memblock_add_range(struct memblock_type *type,
 				phys_addr_t base, phys_addr_t size,
 				int nid, enum memblock_flags flags)
@@ -593,6 +598,7 @@ static int __init_memblock memblock_add_range(struct memblock_type *type,
 		type->total_size = size;
 		return 0;
 	}
+	/* 这里会循环两次，第一次负责统计需要的region个数，第二次才正式插入到type中 */
 repeat:
 	/*
 	 * The following is executed twice.  Once with %false @insert and
@@ -602,6 +608,7 @@ repeat:
 	base = obase;
 	nr_new = 0;
 
+	/* 遍历该类型各region  检查是否存在内存重叠部分，存在的话将重叠部分删除 */
 	for_each_memblock_type(idx, type, rgn) {
 		phys_addr_t rbase = rgn->base;
 		phys_addr_t rend = rbase + rgn->size;
@@ -619,12 +626,14 @@ repeat:
 			WARN_ON(nid != memblock_get_region_node(rgn));
 #endif
 			WARN_ON(flags != rgn->flags);
+			/* 统计的是当前region起始到下一个已管理region起始这段区间 */
 			nr_new++;
 			if (insert)
 				memblock_insert_region(type, idx++, base,
 						       rbase - base, nid,
 						       flags);
 		}
+		/* 之类负责提出重叠的部分 */
 		/* area below @rend is dealt with, forget about it */
 		base = min(rend, end);
 	}
@@ -645,12 +654,14 @@ repeat:
 	 * insertions; otherwise, merge and return.
 	 */
 	if (!insert) {
+		/* 进行管理空间扩容 */
 		while (type->cnt + nr_new > type->max)
 			if (memblock_double_array(type, obase, size) < 0)
 				return -ENOMEM;
 		insert = true;
 		goto repeat;
 	} else {
+		/* 空间合并 */
 		memblock_merge_regions(type);
 		return 0;
 	}

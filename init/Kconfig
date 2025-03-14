@@ -1511,6 +1511,10 @@ config PRINTK
 	  and makes the kernel more or less silent. As this makes it
 	  very difficult to diagnose system problems, saying N here is
 	  strongly discouraged.
+	  # 该选项启用正常的 printk 支持。删除此选项会消除内核映像中的大部分消息字符串，
+      # 使内核基本上变得沉默。由于这样会使诊断系统问题变得非常困难，因此在此选择 N 是
+      # 强烈不建议的。
+	  #LNOTE:也即多半默认是打开的
 
 config PRINTK_NMI
 	def_bool y

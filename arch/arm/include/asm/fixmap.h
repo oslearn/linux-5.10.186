@@ -27,7 +27,13 @@ enum fixed_addresses {
 	 * not to clash since early_ioremap() is only available before
 	 * paging_init(), and kmap() only after.
 	 */
+/* 
+     * 与 early_ioremap() 共享 kmap() 区域：这保证不会发生冲突，
+     * 因为 early_ioremap() 只在 paging_init() 之前可用，而 kmap() 
+     * 仅在其之后可用。
+ */
 #define NR_FIX_BTMAPS		32
+/*  */
 #define FIX_BTMAPS_SLOTS	7
 #define TOTAL_FIX_BTMAPS	(NR_FIX_BTMAPS * FIX_BTMAPS_SLOTS)
 

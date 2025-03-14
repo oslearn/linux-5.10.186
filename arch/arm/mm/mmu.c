@@ -352,11 +352,15 @@ const struct mem_type *get_mem_type(unsigned int type)
 }
 EXPORT_SYMBOL(get_mem_type);
 
+/* 函数指针，指向下面的pte_offset_early_fixmap函数，
+该函数获取该地址对应pte偏移在bm_pte[]数组中的地址，也即对应的页表项地址*/
 static pte_t *(*pte_offset_fixmap)(pmd_t *dir, unsigned long addr);
 
+/* 两个pte页表大小 */
 static pte_t bm_pte[PTRS_PER_PTE + PTE_HWTABLE_PTRS]
 	__aligned(PTE_HWTABLE_OFF + PTE_HWTABLE_SIZE) __initdata;
 
+/* 获取指定地址对应的pte页表项地址  这里只使用了第二个参数 */
 static pte_t * __init pte_offset_early_fixmap(pmd_t *dir, unsigned long addr)
 {
 	return &bm_pte[pte_index(addr)];
@@ -383,9 +387,12 @@ void __init early_fixmap_init(void)
 	BUILD_BUG_ON((__fix_to_virt(__end_of_early_ioremap_region) >> PMD_SHIFT)
 		     != FIXADDR_TOP >> PMD_SHIFT);
 
+	/* 获取该地址在&init_mm页表中对应的pmd表项 */
 	pmd = fixmap_pmd(FIXADDR_TOP);
+	/* 这里也即在init_mm中FIXADDR_TOP地址对应的位置指定两个pte页表项 */
 	pmd_populate_kernel(&init_mm, pmd, bm_pte);
 
+	/* 函数指针赋值 */
 	pte_offset_fixmap = pte_offset_early_fixmap;
 }
 
@@ -394,9 +401,19 @@ void __init early_fixmap_init(void)
  * As a result, this can only be called with preemption disabled, as under
  * stop_machine().
  */
+/* 为了避免 TLB刷新广播，这使用了 local_flush_tlb_kernel_range()。  
+因此，这只能在禁用抢占的情况下调用，如在 stop_machine() 期间。 */
+/* 
+映射一个页到指定的idx索引的固定映射区
+idx：固定映射区索引
+phys：要映射的物理地址
+port：权限
+ */
 void __set_fixmap(enum fixed_addresses idx, phys_addr_t phys, pgprot_t prot)
 {
+	/* 获取该固定映射区的虚拟地址 */
 	unsigned long vaddr = __fix_to_virt(idx);
+	/* 获取vaddr在ioremap页表项中对应表项的地址 */
 	pte_t *pte = pte_offset_fixmap(pmd_off_k(vaddr), vaddr);
 
 	/* Make sure fixmap region does not exceed available allocation. */
@@ -410,6 +427,7 @@ void __set_fixmap(enum fixed_addresses idx, phys_addr_t phys, pgprot_t prot)
 		return;
 
 	if (pgprot_val(prot))
+	/* 设置映射关系 */
 		set_pte_at(NULL, vaddr, pte,
 			pfn_pte(phys >> PAGE_SHIFT, prot));
 	else
@@ -1266,6 +1284,7 @@ void __init adjust_lowmem_bounds(void)
 	memblock_set_current_limit(memblock_limit);
 }
 
+/* 这里这里将从 0 到 VMALLOC_START 区间的所有页表清零 */
 static inline void prepare_page_table(void)
 {
 	unsigned long addr;
@@ -1274,7 +1293,9 @@ static inline void prepare_page_table(void)
 	/*
 	 * Clear out all the mappings below the kernel image.
 	 */
+	
 	for (addr = 0; addr < MODULES_VADDR; addr += PMD_SIZE)
+		/* pgd_offset(&init_mm, (address)) 也即这里使用的是init_mm的页表 */
 		pmd_clear(pmd_off_k(addr));
 
 #ifdef CONFIG_XIP_KERNEL
@@ -1458,6 +1479,7 @@ static void __init kmap_init(void)
 			_PAGE_KERNEL_TABLE);
 }
 
+/* 可以看到这里本质上就是对 kernel_start 到 __init_end 的区间创建不同的映射 */
 static void __init map_lowmem(void)
 {
 	phys_addr_t kernel_x_start = round_down(__pa(KERNEL_START), SECTION_SIZE);
@@ -1466,6 +1488,7 @@ static void __init map_lowmem(void)
 	u64 i;
 
 	/* Map all the lowmem memory banks. */
+	/* 对memblock.memory进行遍历 */
 	for_each_mem_range(i, &start, &end) {
 		struct map_desc map;
 
@@ -1474,14 +1497,17 @@ static void __init map_lowmem(void)
 		if (start >= end)
 			break;
 
+		/* 对内核起始地址前的内存进行映射 */
 		if (end < kernel_x_start) {
 			map.pfn = __phys_to_pfn(start);
+			/* 另外从这里看出，这里似乎是建立的一比一映射 */
 			map.virtual = __phys_to_virt(start);
 			map.length = end - start;
 			map.type = MT_MEMORY_RWX;
 
 			create_mapping(&map);
 		} else if (start >= kernel_x_end) {
+		/* 对大于内核结束地址区间的部分进行映射 */
 			map.pfn = __phys_to_pfn(start);
 			map.virtual = __phys_to_virt(start);
 			map.length = end - start;
@@ -1489,8 +1515,14 @@ static void __init map_lowmem(void)
 
 			create_mapping(&map);
 		} else {
+		/* 存在交集 */
 			/* This better cover the entire kernel */
+			/* 
+			****|********region
+				**********kernel
+			 */
 			if (start < kernel_x_start) {
+			/* 对内核区间前的部分进行映射 */
 				map.pfn = __phys_to_pfn(start);
 				map.virtual = __phys_to_virt(start);
 				map.length = kernel_x_start - start;
@@ -1499,6 +1531,7 @@ static void __init map_lowmem(void)
 				create_mapping(&map);
 			}
 
+			/* 对内核部分创建映射，也即如果该区域与内核地址存在交集，则会将整个内核的区间都建立映射 */
 			map.pfn = __phys_to_pfn(kernel_x_start);
 			map.virtual = __phys_to_virt(kernel_x_start);
 			map.length = kernel_x_end - kernel_x_start;
@@ -1506,6 +1539,10 @@ static void __init map_lowmem(void)
 
 			create_mapping(&map);
 
+			/* 对超出区域建立映射
+			***************|******  region
+			     ********** kernel
+			 */
 			if (kernel_x_end < end) {
 				map.pfn = __phys_to_pfn(kernel_x_end);
 				map.virtual = __phys_to_virt(kernel_x_end);
@@ -1648,13 +1685,22 @@ void __init paging_init(const struct machine_desc *mdesc)
 {
 	void *zero_page;
 
+	/* 准备页表，主要是清除段映射(16K一级页表)，将对应于内核映像下方以及内核空间的页目录项pmd段均清空为0 */
 	prepare_page_table();
+	/* 用于管理低内存区域的映射，特别是在不同的体系结构上，内核如何处理这些低内存区域。 */
 	map_lowmem();
+	/* 真正创建页表，重新建立从物理地址起始点到high_mem的起始点的一一映射s */
 	memblock_set_current_limit(arm_lowmem_limit);
+	/* 建立DMA映射表 */
 	dma_contiguous_remap();
+
 	early_fixmap_shutdown();
+	/* 为设备IO空间和中断向量表创建页表，并刷新TLB和缓存。 */
 	devicemaps_init(mdesc);
+	/* 进行永久内存映射的初始化，存储在pkmap_page_table中，高64K是用来存放中断向量表 */
 	kmap_init();
+	/* TCM初始化，TCM是一个固定大小的RAM，紧密地耦合至处理器内核，提供与cache相当的性能，
+	相比于cache的优点是，程序代码可以精确地控制什么函数和代码放在哪里 */
 	tcm_init();
 
 	top_pmd = pmd_off_k(0xffff0000);
@@ -1662,9 +1708,13 @@ void __init paging_init(const struct machine_desc *mdesc)
 	/* allocate the zero page. */
 	zero_page = early_alloc(PAGE_SIZE);
 
+	/* 初始化内存管理 */
 	bootmem_init();
 
 	empty_zero_page = virt_to_page(zero_page);
+	/* 分配一个0页，该页用于写时复制机制。zero_page是全局变量，刷新D-CAHCE内容进RAM中。
+	empty_zero_page是一个全局的页面数组，主要作用就是只要用户引用一个只读的匿名页面并没有进行写操作，
+	缺页中断处理中内核就不会给用户进程分配新的页面 */
 	__flush_dcache_page(NULL, empty_zero_page);
 }
 
@@ -1674,6 +1724,9 @@ void __init early_mm_init(const struct machine_desc *mdesc)
 	early_paging_init(mdesc);
 }
 
+/**
+ * 在指定的pte中设置entry值
+*/
 void set_pte_at(struct mm_struct *mm, unsigned long addr,
 			      pte_t *ptep, pte_t pteval)
 {

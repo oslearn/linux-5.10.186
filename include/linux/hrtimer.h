@@ -116,9 +116,12 @@ enum hrtimer_restart {
  * The hrtimer structure must be initialized by hrtimer_init()
  */
 struct hrtimer {
+	/* 定时器队列，也即保存阻塞在该定时器的资源 */
 	struct timerqueue_node		node;
 	ktime_t				_softexpires;
+	/* 定时器处理函数 */
 	enum hrtimer_restart		(*function)(struct hrtimer *);
+	/* 该定时器对应的时钟 */
 	struct hrtimer_clock_base	*base;
 	u8				state;
 	u8				is_rel;

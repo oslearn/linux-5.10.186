@@ -353,7 +353,7 @@ bool is_hardlockup(void)
 	return false;
 }
 
-/* 增加看门狗中断技术 */
+/* 增加看门狗中断计数 */
 static void watchdog_interrupt_count(void)
 {
 	__this_cpu_inc(hrtimer_interrupts);

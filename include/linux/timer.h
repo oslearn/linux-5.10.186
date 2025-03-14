@@ -15,7 +15,9 @@ struct timer_list {
 	 */
 	struct hlist_node	entry;
 	unsigned long		expires;
+	/* 定时器处理函数 */
 	void			(*function)(struct timer_list *);
+	/* flags在do_init_timer中包括了cpu信息，低18bit都是用于cpu  */
 	u32			flags;
 
 #ifdef CONFIG_LOCKDEP

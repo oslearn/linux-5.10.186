@@ -576,6 +576,8 @@ config DEBUG_OBJECTS_TIMERS
 	  If you say Y here, additional code will be inserted into the
 	  timer routines to track the life time of timer objects and
 	  validate the timer operations.
+	  #调试定时器
+	  #如果在这里选择 Y，将在定时器例程中插入额外代码以跟踪定时器对象的生命周期并验证定时器操作。
 
 config DEBUG_OBJECTS_WORK
 	bool "Debug work objects"
@@ -1208,6 +1210,11 @@ config PROVE_LOCKING
 
 	 For more details, see Documentation/locking/lockdep-design.rst.
 
+	 #CONFIG_PROVE_LOCKING 相较于CONFIG_LOCKDEP 是一个更为严格的锁验证选项，
+	 #它在编译时对锁的使用进行更严格的检查。启用此选项后，内核会在每次获取锁时进行
+	 #额外的验证，以确保锁的使用符合预期。
+
+
 config PROVE_RAW_LOCK_NESTING
 	bool "Enable raw_spinlock - spinlock nesting checks"
 	depends on PROVE_LOCKING
@@ -1316,6 +1323,9 @@ config LOCKDEP
 	select STACKTRACE
 	select KALLSYMS
 	select KALLSYMS_ALL
+	#CONFIG_LOCKDEP 是内核的锁依赖性检查器，它可以在运行时监测锁的使用情况，
+	#帮助开发者发现潜在的死锁和锁的错误使用。它通过记录锁的获取和释放顺序，
+	#构建一个锁依赖图，从而检测出可能的死锁情况。
 
 config LOCKDEP_SMALL
 	bool

@@ -68,19 +68,27 @@ static inline void __init __late_clear_fixmap(enum fixed_addresses idx)
 }
 #endif
 
+/* 初始ioremap区域的地址   保存的是映射后的各个slot对应的虚拟地址，
+该地址是在slot_virt[i] + 页内偏移 得到的 */
 static void __iomem *prev_map[FIX_BTMAPS_SLOTS] __initdata;
 static unsigned long prev_size[FIX_BTMAPS_SLOTS] __initdata;
+/* 固定映射区域的虚拟地址：对应槽位对应的虚拟地址 */
 static unsigned long slot_virt[FIX_BTMAPS_SLOTS] __initdata;
 
+/* early ioremap初始化函数
+初始化完成后，early_ioremap和early_iounmap就可以使用了 */
 void __init early_ioremap_setup(void)
 {
 	int i;
 
+	/* 初始化时，期望的是所有均为NULL */
 	for (i = 0; i < FIX_BTMAPS_SLOTS; i++)
 		if (WARN_ON(prev_map[i]))
 			break;
 
+	/* 设置每个slot对应的虚拟地址 */
 	for (i = 0; i < FIX_BTMAPS_SLOTS; i++)
+		/* __fix_to_virt：根据slot设置其对应的虚拟地址 */
 		slot_virt[i] = __fix_to_virt(FIX_BTMAP_BEGIN - NR_FIX_BTMAPS*i);
 }
 
@@ -102,6 +110,12 @@ static int __init check_early_ioremap_leak(void)
 }
 late_initcall(check_early_ioremap_leak);
 
+/* 
+phys_addr：要映射的物理地址
+size：要映射的地址空间大小
+prot：映射权限
+ret:映射后的虚拟地址
+ */
 static void __init __iomem *
 __early_ioremap(resource_size_t phys_addr, unsigned long size, pgprot_t prot)
 {
@@ -114,6 +128,7 @@ __early_ioremap(resource_size_t phys_addr, unsigned long size, pgprot_t prot)
 	WARN_ON(system_state >= SYSTEM_RUNNING);
 
 	slot = -1;
+	/* 遍历所有的槽位，找到空的槽位 */
 	for (i = 0; i < FIX_BTMAPS_SLOTS; i++) {
 		if (!prev_map[i]) {
 			slot = i;
@@ -127,21 +142,28 @@ __early_ioremap(resource_size_t phys_addr, unsigned long size, pgprot_t prot)
 
 	/* Don't allow wraparound or zero size */
 	last_addr = phys_addr + size - 1;
+	/* size=0或者越界则返回 */
 	if (WARN_ON(!size || last_addr < phys_addr))
 		return NULL;
 
+	/* 设置槽位信息 */
 	prev_size[slot] = size;
 	/*
 	 * Mappings have to be page-aligned
 	 */
+	/* 计算物理地址在page中的偏移（页内偏移） */
 	offset = offset_in_page(phys_addr);
+	/* 该地址对应的页基地址 */
 	phys_addr &= PAGE_MASK;
+	/* 页对齐后的大小 */
 	size = PAGE_ALIGN(last_addr + 1) - phys_addr;
 
 	/*
 	 * Mappings have to fit in the FIX_BTMAP area.
 	 */
+	/* 计算要映射区间的页数 */
 	nrpages = size >> PAGE_SHIFT;
+	/* 也即最大映射的页为32页 */
 	if (WARN_ON(nrpages > NR_FIX_BTMAPS))
 		return NULL;
 
@@ -153,6 +175,7 @@ __early_ioremap(resource_size_t phys_addr, unsigned long size, pgprot_t prot)
 		if (after_paging_init)
 			__late_set_fixmap(idx, phys_addr, prot);
 		else
+			/* 在页表中设置对应的表项值，建立映射关系 */
 			__early_set_fixmap(idx, phys_addr, prot);
 		phys_addr += PAGE_SIZE;
 		--idx;
@@ -161,6 +184,7 @@ __early_ioremap(resource_size_t phys_addr, unsigned long size, pgprot_t prot)
 	WARN(early_ioremap_debug, "%s(%pa, %08lx) [%d] => %08lx + %08lx\n",
 	     __func__, &phys_addr, size, slot, offset, slot_virt[slot]);
 
+	/* 保存映射后的虚拟基地址 */
 	prev_map[slot] = (void __iomem *)(offset + slot_virt[slot]);
 	return prev_map[slot];
 }
@@ -174,6 +198,7 @@ void __init early_iounmap(void __iomem *addr, unsigned long size)
 	int i, slot;
 
 	slot = -1;
+	/* 遍历槽位，查找指定地址对应的槽位 */
 	for (i = 0; i < FIX_BTMAPS_SLOTS; i++) {
 		if (prev_map[i] == addr) {
 			slot = i;
@@ -197,7 +222,9 @@ void __init early_iounmap(void __iomem *addr, unsigned long size)
 	if (WARN_ON(virt_addr < fix_to_virt(FIX_BTMAP_BEGIN)))
 		return;
 
+	/* 计算页内偏移 */
 	offset = offset_in_page(virt_addr);
+	/* 计算映射的页数 */
 	nrpages = PAGE_ALIGN(offset + size) >> PAGE_SHIFT;
 
 	idx = FIX_BTMAP_BEGIN - NR_FIX_BTMAPS*slot;
@@ -205,6 +232,7 @@ void __init early_iounmap(void __iomem *addr, unsigned long size)
 		if (after_paging_init)
 			__late_clear_fixmap(idx);
 		else
+			/* 清楚映射关系 */
 			__early_set_fixmap(idx, 0, FIXMAP_PAGE_CLEAR);
 		--idx;
 		--nrpages;
@@ -213,6 +241,11 @@ void __init early_iounmap(void __iomem *addr, unsigned long size)
 }
 
 /* Remap an IO device */
+/* 
+phys_addr：要映射的物理地址
+size：要映射的地址空间大小
+ret:映射后的虚拟地址
+ */
 void __init __iomem *
 early_ioremap(resource_size_t phys_addr, unsigned long size)
 {

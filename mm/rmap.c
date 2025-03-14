@@ -180,6 +180,7 @@ static void anon_vma_chain_link(struct vm_area_struct *vma,
  *
  * This must be called with the mmap_lock held for reading.
  */
+/* 为进程地址空间准备struct anon_vma数据结构和struct anon_vma_chain链表 */
 int __anon_vma_prepare(struct vm_area_struct *vma)
 {
 	struct mm_struct *mm = vma->vm_mm;
@@ -188,6 +189,7 @@ int __anon_vma_prepare(struct vm_area_struct *vma)
 
 	might_sleep();
 
+	/* 分配anom_vma_chain链表 */
 	avc = anon_vma_chain_alloc(GFP_KERNEL);
 	if (!avc)
 		goto out_enomem;
@@ -195,6 +197,7 @@ int __anon_vma_prepare(struct vm_area_struct *vma)
 	anon_vma = find_mergeable_anon_vma(vma);
 	allocated = NULL;
 	if (!anon_vma) {
+		/* 分配anon_vma结构体空间 */
 		anon_vma = anon_vma_alloc();
 		if (unlikely(!anon_vma))
 			goto out_enomem_free_avc;

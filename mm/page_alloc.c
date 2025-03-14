@@ -541,6 +541,11 @@ static __always_inline int get_pfnblock_migratetype(struct page *page, unsigned 
  * @pfn: The target page frame number
  * @mask: mask of bits that the caller is interested in
  */
+/* 为一个 pageblock_nr_pages 大小的页面块设置请求的标志组
+@page: 感兴趣的块中的页面  
+@flags: 要设置的标志  
+@pfn: 目标页面框架编号  
+@mask: 调用者感兴趣的位掩码   */
 void set_pfnblock_flags_mask(struct page *page, unsigned long flags,
 					unsigned long pfn,
 					unsigned long mask)
@@ -571,6 +576,7 @@ void set_pfnblock_flags_mask(struct page *page, unsigned long flags,
 	}
 }
 
+/* 设置一个pageblock大小的内存块的组属性 */
 void set_pageblock_migratetype(struct page *page, int migratetype)
 {
 	if (unlikely(page_group_by_mobility_disabled &&
@@ -2123,31 +2129,42 @@ void __init page_alloc_init_late(void)
 
 #ifdef CONFIG_CMA
 /* Free whole pageblock and set its migration type to MIGRATE_CMA. */
+/* 按pageblock进行管理，这里page为pageblock的起始pfn对应的page
+释放整个pageblock，并且设置该pageblock的迁移类型为MIGRATE_CMA
+ */
 void __init init_cma_reserved_pageblock(struct page *page)
 {
 	unsigned i = pageblock_nr_pages;
 	struct page *p = page;
 
+	/* 依次对pageblock中的每个页进行处理 */
 	do {
+		/* 清楚该页面的reserved标识 include/linux/page-flags.h:line:354 */
 		__ClearPageReserved(p);
 		set_page_count(p, 0);
 	} while (++p, --i);
 
+	/* 设置页面的属性为migrate_cma */
 	set_pageblock_migratetype(page, MIGRATE_CMA);
 
+	/* 感觉这里是区分是否支持巨页 */
 	if (pageblock_order >= MAX_ORDER) {
 		i = pageblock_nr_pages;
 		p = page;
+		/* 这里依次按 pageblock_order 大小进行释放到伙伴系统中 */
 		do {
 			set_page_refcounted(p);
 			__free_pages(p, MAX_ORDER - 1);
 			p += MAX_ORDER_NR_PAGES;
 		} while (i -= MAX_ORDER_NR_PAGES);
 	} else {
+		/* 重新设置该内存块的引用计数为1 */
 		set_page_refcounted(page);
+		/* 释放该内存块到伙伴系统，加入到对应的order中 */
 		__free_pages(page, pageblock_order);
 	}
 
+	/* 读系统管理的内存页数进行更新，包括对应zone以及总ram内存 */
 	adjust_managed_page_count(page, pageblock_nr_pages);
 }
 #endif
@@ -7704,7 +7721,9 @@ early_param("movablecore", cmdline_parse_movablecore);
 
 void adjust_managed_page_count(struct page *page, long count)
 {
+	/* 增加该page所在zone的page数 */
 	atomic_long_add(count, &page_zone(page)->managed_pages);
+	/* 增加总内存的page数 */
 	totalram_pages_add(count);
 #ifdef CONFIG_HIGHMEM
 	if (PageHighMem(page))
@@ -8595,6 +8614,20 @@ static int __alloc_contig_migrate_range(struct compact_control *cc,
  * Return: zero on success or negative error code.  On success all
  * pages which PFN is in [start, end) are allocated for the caller and
  * need to be freed with free_contig_range().
+ */
+/* 分配连续内存
+alloc_contig_range() -- 尝试分配给定范围的页面  
+@start: 要分配的起始PFN  
+@end: 要分配的最后一个PFN之后的值  
+@migratetype: 基础页面块的迁移类型（可以是 #MIGRATE_MOVABLE 或 #MIGRATE_CMA）。
+	该范围内的所有页面块必须具有相同的迁移类型，并且必须是上述两者之一。  
+@gfp_mask: 在压缩过程中使用的 GFP 掩码  
+
+PFN 范围不必与页面块或 MAX_ORDER_NR_PAGES 对齐。PFN 范围必须属于单个区。  
+该例程首先尝试对范围内的所有页面块进行 MIGRATE_ISOLATE。一旦隔离，这些页面块就不应被其他操作修改。
+  
+返回值：成功时返回零，或者返回负的错误代码。成功时，所有 PFN 在 [start, end) 范围内的页面将被分配
+给调用者，需要使用 free_contig_range() 释放。
  */
 int alloc_contig_range(unsigned long start, unsigned long end,
 		       unsigned migratetype, gfp_t gfp_mask)

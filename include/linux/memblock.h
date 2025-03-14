@@ -47,8 +47,11 @@ enum memblock_flags {
  * @nid: NUMA node id
  */
 struct memblock_region {
+	/* 内存块基地址 */
 	phys_addr_t base;
+	/* 内存块大小 */
 	phys_addr_t size;
+	/* 内存属性 */
 	enum memblock_flags flags;
 #ifdef CONFIG_NEED_MULTIPLE_NODES
 	int nid;
@@ -63,10 +66,15 @@ struct memblock_region {
  * @regions: array of regions
  * @name: the memory type symbolic name
  */
+/* 管理一个类型的内存区域的集合 */
 struct memblock_type {
+	/* 已管理内存块个数 */
 	unsigned long cnt;
+	/* 当前type可管理的最大内存块个数 */
 	unsigned long max;
+	/* 所有内存块总大小 */
 	phys_addr_t total_size;
+	/* 内存块 */
 	struct memblock_region *regions;
 	char *name;
 };
