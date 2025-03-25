@@ -84,6 +84,8 @@ config FLAT_NODE_MEM_MAP
 # to represent different areas of memory.  This variable allows
 # those dependencies to exist individually.
 #
+#NUMA 代码和 DISCONTIGMEM 都使用 pg_data_t 数组来表示
+#不同的内存区域。这个变量允许这些依赖关系独立存在。
 config NEED_MULTIPLE_NODES
 	def_bool y
 	depends on DISCONTIGMEM || NUMA
@@ -98,6 +100,11 @@ config NEED_MULTIPLE_NODES
 # This option will also potentially produce smaller runtime code
 # with gcc 3.4 and later.
 #
+# SPARSEMEM_EXTREME（默认选项）在调用 sparse_init() 时会进行一些 bootmem 分配。
+# 如果在你的架构上无法进行这些操作，请选择此选项。然而，
+# 静态分配 mem_section[] 数组可能会消耗大量的 .bss，因此需要谨慎。
+#
+# 此选项还可能在 gcc 3.4 及以后的版本中生成更小的运行时代码。
 config SPARSEMEM_STATIC
 	bool
 
@@ -106,6 +113,8 @@ config SPARSEMEM_STATIC
 # must select this option. This is usually for architecture platforms with
 # an extremely sparse physical address space.
 #
+# 需要在 SPARSEMEM 中使用两级 mem_section 的架构平台必须选择此选项。
+# 这通常适用于具有极度稀疏物理地址空间的架构平台
 config SPARSEMEM_EXTREME
 	def_bool y
 	depends on SPARSEMEM && !SPARSEMEM_STATIC
@@ -121,6 +130,9 @@ config SPARSEMEM_VMEMMAP
 	  SPARSEMEM_VMEMMAP uses a virtually mapped memmap to optimise
 	  pfn_to_page and page_to_pfn operations.  This is the most
 	  efficient option when sufficient kernel resources are available.
+	  #稀疏内存虚拟内存映射
+	  #SPARSEMEM_VMEMMAP 使用虚拟映射的内存映射来优化
+      #pfn_to_page 和 page_to_pfn 操作。当有足够的内核资源可用时，这是最有效的选项。
 
 config HAVE_MEMBLOCK_PHYS_MAP
 	bool

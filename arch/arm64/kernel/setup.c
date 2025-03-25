@@ -332,12 +332,15 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	 * earlycon. (Report possible System Errors once we can report this
 	 * occurred).
 	 */
+	/* 在启动可能的 earlycon 后，解除对异步中止和快速中断（fiq）的屏蔽。
+	（一旦我们能够报告发生的系统错误，就报告可能的系统错误）。 */
 	local_daif_restore(DAIF_PROCCTX_NOIRQ);
 
 	/*
 	 * TTBR0 is only used for the identity mapping at this stage. Make it
 	 * point to zero page to avoid speculatively fetching new entries.
 	 */
+	/* 在这个阶段，TTBR0 仅用于身份映射。将其指向零页，以避免推测性地获取新条目。 */
 	cpu_uninstall_idmap();
 
 	xen_early_init();

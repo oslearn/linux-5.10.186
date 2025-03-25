@@ -114,6 +114,7 @@ static struct kmem_cache *sn_cache;
 
 /* Highest zone. An specific allocation for a zone below that is not
    policied. */
+/* 最高区域。对此区域以下的特定分配不受策略限制。 */
 enum zone_type policy_zone = 0;
 
 /*

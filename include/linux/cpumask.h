@@ -14,6 +14,7 @@
 #include <linux/bug.h>
 
 /* Don't assign or return these: may not be this big! */
+/* 也即这个数据可能很大 */
 typedef struct cpumask { DECLARE_BITMAP(bits, NR_CPUS); } cpumask_t;
 
 /**
@@ -737,6 +738,41 @@ static inline unsigned int cpumask_size(void)
  * Please also note that __cpumask_var_read_mostly can be used to declare
  * a cpumask_var_t variable itself (not its content) as read mostly.
  */
+/* 
+* cpumask_var_t: 用于栈使用的 struct cpumask。
+*
+* 哦，我们玩得多么恶毒的游戏！为了让内核编码变得稍微复杂一点，我们将
+* cpumask_var_t 定义为一个数组或指针：对数组使用 &mask 是无操作的，因此它仍然有效。
+*
+* 例如：
+*	cpumask_var_t tmpmask;
+*	if (!alloc_cpumask_var(&tmpmask, GFP_KERNEL))
+*		return -ENOMEM;
+*
+*	  ... 像使用普通的 struct cpumask * 一样使用 'tmpmask' ...
+*
+*	free_cpumask_var(tmpmask);
+*
+* 不过，这里有一个显著的例外。alloc_cpumask_var() 仅分配 nr_cpumask_bits 位（另一方面，
+* 真实的 cpumask_t 始终具有 NR_CPUS 位）。因此你不需要对 cpumask_var_t 进行解引用。
+*
+*	cpumask_var_t tmpmask;
+*	if (!alloc_cpumask_var(&tmpmask, GFP_KERNEL))
+*		return -ENOMEM;
+*
+*	var = *tmpmask;
+*
+* 这段代码会导致 NR_CPUS 长度的内存拷贝，从而造成内存损坏。
+* cpumask_copy() 提供了安全的拷贝功能。
+*
+* 请注意，这里还有另一个恶意点：如果你将 cpumask_var_t 定义为一个每 CPU 变量，
+* 那么获取 cpumask 结构的地址的方式会不同，影响到所需使用的 this_cpu_* 操作。
+* 在这种情况下，请使用 this_cpu_cpumask_var_t。直接使用 this_cpu_ptr() 或
+* this_cpu_read() 将导致配置了其他类型 cpumask_var_t 实现时的失败。
+*
+* 还请注意，__cpumask_var_read_mostly 可以用于声明一个 cpumask_var_t 变量本身
+* （而非其内容）为只读大多数。
+*/
 #ifdef CONFIG_CPUMASK_OFFSTACK
 typedef struct cpumask *cpumask_var_t;
 

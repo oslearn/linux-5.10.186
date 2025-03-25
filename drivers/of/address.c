@@ -863,6 +863,13 @@ static int __of_address_to_resource(struct device_node *dev,
  * pci_address_to_pio(), that is because it's either called too early or it
  * can't be matched to any host bridge IO space
  */
+/* 
+* of_address_to_resource - 转换设备树地址并作为资源返回
+*
+* 请注意，如果您的地址是 PIO 地址，则在物理地址无法通过 
+* pci_address_to_pio() 内部转换为 IO 令牌时，转换将失败。
+* 这可能是因为调用时机过早，或者无法与任何主桥 IO 空间匹配。
+ */
 int of_address_to_resource(struct device_node *dev, int index,
 			   struct resource *r)
 {

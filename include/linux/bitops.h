@@ -291,6 +291,13 @@ static __always_inline void __assign_bit(long nr, volatile unsigned long *addr,
  *
  * Returns the bit number of the last set bit, or size.
  */
+/* 
+* find_last_bit - 在一个内存区域中查找最后一个被设置的位
+* @addr: 开始搜索的地址
+* @size: 要搜索的位数
+*
+* 返回最后一个被设置的位的位号，如果没有找到则返回 size。
+*/
 extern unsigned long find_last_bit(const unsigned long *addr,
 				   unsigned long size);
 #endif

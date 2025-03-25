@@ -152,6 +152,7 @@ static inline void cpu_install_idmap(void)
  * Atomically replaces the active TTBR1_EL1 PGD with a new VA-compatible PGD,
  * avoiding the possibility of conflicting TLB entries being allocated.
  */
+/* 原子性地用新的 VA 兼容 PGD 替换活动的 TTBR1_EL1 PGD，避免分配冲突的 TLB 条目的可能性。 */
 static inline void cpu_replace_ttbr1(pgd_t *pgdp)
 {
 	typedef void (ttbr_replace_func)(phys_addr_t);

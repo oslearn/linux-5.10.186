@@ -401,6 +401,7 @@ void __init dma_contiguous_remap(void)
 {
 	int i;
 	for (i = 0; i < dma_mmu_remap_num; i++) {
+		/* 也即通过dma_contiguous_reserve保留的区域 */
 		phys_addr_t start = dma_mmu_remap[i].base;
 		phys_addr_t end = start + dma_mmu_remap[i].size;
 		struct map_desc map;
@@ -429,9 +430,11 @@ void __init dma_contiguous_remap(void)
 		     addr += PMD_SIZE)
 			pmd_clear(pmd_off_k(addr));
 
+		/* 刷新tlb */
 		flush_tlb_kernel_range(__phys_to_virt(start),
 				       __phys_to_virt(end));
 
+		/* 建立页映射关系，这里调用的是create_mapping，所以也是使用mm_init的页表 */
 		iotable_init(&map, 1);
 	}
 }

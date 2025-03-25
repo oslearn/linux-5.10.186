@@ -133,6 +133,13 @@ config DMA_PERNUMA_CMA
 	  You can set the size of pernuma CMA by specifying "cma_pernuma=size"
 	  on the kernel's command line.
 
+	  #为每个 NUMA 节点启用独立的 DMA 连续内存区域
+
+	  #启用此选项以获取每个 NUMA 节点的 CMA 区域，以便像 ARM64 SMMU 这样的设备可以通过
+	  # DMA 连续 API 获取本地内存。
+
+      #你可以通过在内核命令行中指定 "cma_pernuma=size" 来设置每个 NUMA CMA 的大小。
+
 comment "Default contiguous memory area size:"
 
 config CMA_SIZE_MBYTES

@@ -1879,6 +1879,7 @@ void *vm_map_ram(struct page **pages, unsigned int count, int node)
 }
 EXPORT_SYMBOL(vm_map_ram);
 
+/* 用于对系统启动阶段的vm 虚拟内存区间进行管理，为一个链表 */
 static struct vm_struct *vmlist __initdata;
 
 /**
@@ -1891,6 +1892,11 @@ static struct vm_struct *vmlist __initdata;
  *
  * DO NOT USE THIS FUNCTION UNLESS YOU KNOW WHAT YOU'RE DOING.
  */
+/* 
+vm_area_add_early - 在引导过程中早期添加虚拟映射区域  
+@vm: 要添加的 vm_struct  
+此函数用于在调用 vmalloc_init() 之前，将固定的内核虚拟内存区域添加到 vmlist 中。@vm->addr、@vm->size 和 @vm->flags 应包含正确的值，其他字段应为零。
+*/
 void __init vm_area_add_early(struct vm_struct *vm)
 {
 	struct vm_struct *tmp, **p;

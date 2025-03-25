@@ -444,12 +444,16 @@ static inline unsigned int next_memory_node(int nid)
 	return next_node(nid, node_states[N_MEMORY]);
 }
 
+/* 系统支持的node节点个数，来源于nr_online_nodes的最大bit位 */
 extern unsigned int nr_node_ids;
+/* 在线node节点个数 */
 extern unsigned int nr_online_nodes;
 
 static inline void node_set_online(int nid)
 {
+	/* 在nodemask_t node_states[NR_NODE_STATES] 数组中对应状态的位图中设置对应的nid信息 */
 	node_set_state(nid, N_ONLINE);
+	/* 计算nodemask_t node_states[NR_NODE_STATES]数组中online状态对应的节点个数 */
 	nr_online_nodes = num_node_state(N_ONLINE);
 }
 

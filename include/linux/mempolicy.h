@@ -165,6 +165,9 @@ extern unsigned int mempolicy_slab_node(void);
 
 extern enum zone_type policy_zone;
 
+/* 支持NUMA
+在build_zonerefs_node 函数中进行调用，该函数用于为指定的numa node查找备用zone，在遍历zone的时候进行记录
+*/
 static inline void check_highest_zone(enum zone_type k)
 {
 	if (k > policy_zone && k != ZONE_MOVABLE)
@@ -270,6 +273,7 @@ static inline int do_migrate_pages(struct mm_struct *mm, const nodemask_t *from,
 	return 0;
 }
 
+/* 不支持NUMA */
 static inline void check_highest_zone(int k)
 {
 }

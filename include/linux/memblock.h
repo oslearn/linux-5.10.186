@@ -271,6 +271,16 @@ void __next_mem_pfn_range(int *idx, int nid, unsigned long *out_start_pfn,
  *
  * Walks over configured memory ranges.
  */
+/* 
+* for_each_mem_pfn_range - 早期内存页框范围迭代器
+* @i: 用作循环变量的整数
+* @nid: 节点选择器，%MAX_NUMNODES 表示所有节点
+* @p_start: 指向无符号长整型的指针，用于表示范围的起始页框，可以是 %NULL
+* @p_end: 指向无符号长整型的指针，用于表示范围的结束页框，可以是 %NULL
+* @p_nid: 指向整型的指针，用于表示范围的节点 ID，可以是 %NULL
+*
+* 遍历已配置的内存范围。
+*/
 #define for_each_mem_pfn_range(i, nid, p_start, p_end, p_nid)		\
 	for (i = -1, __next_mem_pfn_range(&i, nid, p_start, p_end, p_nid); \
 	     i >= 0; __next_mem_pfn_range(&i, nid, p_start, p_end, p_nid))
@@ -331,6 +341,18 @@ int __init deferred_page_init_max_threads(const struct cpumask *node_cpumask);
  * Walks over free (memory && !reserved) areas of memblock.  Available as
  * soon as memblock is initialized.
  */
+/* 
+* for_each_free_mem_range - 遍历空闲的 memblock 区域
+* @i: 用作循环变量的 u64
+* @nid: 节点选择器，%NUMA_NO_NODE 表示所有节点
+* @flags: 根据内存属性选择块
+* @p_start: 指向 phys_addr_t 的指针，用于范围的起始地址，可以是 %NULL
+* @p_end: 指向 phys_addr_t 的指针，用于范围的结束地址，可以是 %NULL
+* @p_nid: 指向 int 的指针，用于范围的节点 ID，可以是 %NULL
+*
+* 遍历 memblock 中空闲的（记忆 && !保留）区域。 
+* 一旦 memblock 初始化完成，就可以使用。
+*/
 #define for_each_free_mem_range(i, nid, flags, p_start, p_end, p_nid)	\
 	__for_each_mem_range(i, &memblock.memory, &memblock.reserved,	\
 			     nid, flags, p_start, p_end, p_nid)
@@ -441,6 +463,7 @@ static inline void * __init memblock_alloc_low(phys_addr_t size,
 				      ARCH_LOW_ADDRESS_LIMIT, NUMA_NO_NODE);
 }
 
+/* 从指定的node中分配内存 */
 static inline void * __init memblock_alloc_node(phys_addr_t size,
 						phys_addr_t align, int nid)
 {

@@ -9,6 +9,7 @@
 #define NR_NODE_MEMBLKS		(MAX_NUMNODES * 2)
 
 int __node_distance(int from, int to);
+/* 获取从a节点到b节点的距离 */
 #define node_distance(a, b) __node_distance(a, b)
 
 extern nodemask_t numa_nodes_parsed __initdata;

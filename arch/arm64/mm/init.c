@@ -222,6 +222,10 @@ static phys_addr_t __init max_zone_phys(unsigned int zone_bits)
 	return min(zone_mask, memblock_end_of_DRAM() - 1) + 1;
 }
 
+/**
+ * min：内存最小pfn
+ * max:内存最大pfn
+*/
 static void __init zone_sizes_init(unsigned long min, unsigned long max)
 {
 	unsigned long max_zone_pfns[MAX_NR_ZONES]  = {0};
@@ -460,13 +464,17 @@ void __init arm64_memblock_init(void)
 	high_memory = __va(memblock_end_of_DRAM() - 1) + 1;
 }
 
+/* 启动阶段的内存初始化 */
+/* ？完成了linux物理内存框架的初始化，包括Node, Zone, Page Frame，以及对应的数据结构等 */
 void __init bootmem_init(void)
 {
 	unsigned long min, max;
 
+	/* 获取物理地址的起始地址与结束地址 */
 	min = PFN_UP(memblock_start_of_DRAM());
 	max = PFN_DOWN(memblock_end_of_DRAM());
 
+	/* 内存测试 */
 	early_memtest(min << PAGE_SHIFT, max << PAGE_SHIFT);
 
 	max_pfn = max_low_pfn = max;
@@ -483,12 +491,14 @@ void __init bootmem_init(void)
 	arm64_hugetlb_cma_reserve();
 #endif
 
+	/* 连续内存区域保留 */
 	dma_pernuma_cma_reserve();
 
 	/*
 	 * sparse_init() tries to allocate memory from memblock, so must be
 	 * done after the fixed reservations
 	 */
+	/* sparse_init() 尝试从内存块中分配内存，因此必须在固定区域保留之后进行 */
 	sparse_init();
 	zone_sizes_init(min, max);
 

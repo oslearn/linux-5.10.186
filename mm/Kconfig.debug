@@ -8,6 +8,9 @@ config PAGE_EXTENSION
 	  by not allocating this extra memory according to boottime
 	  configuration.
 
+	  #扩展内存映射以获取关于页面的更多信息。这可以用于调试
+      #需要为每个页面插入额外字段的功能。此扩展使我们能够
+      #通过不根据引导时配置分配这部分额外内存来节省内存。
 config DEBUG_PAGEALLOC
 	bool "Debug page memory allocations"
 	depends on DEBUG_KERNEL

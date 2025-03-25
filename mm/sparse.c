@@ -78,8 +78,13 @@ static noinline struct mem_section __ref *sparse_index_alloc(int nid)
 	return section;
 }
 
+/* 
+section：也即pfn>>section_shift
+nid:该section所属的nid
+*/
 static int __meminit sparse_index_init(unsigned long section_nr, int nid)
 {
+	/* 也即保存该section的struct mem_section结构体所在页的页地址 */
 	unsigned long root = SECTION_NR_TO_ROOT(section_nr);
 	struct mem_section *section;
 
@@ -151,6 +156,7 @@ static inline int sparse_early_nid(struct mem_section *section)
 }
 
 /* Validate the physical addressing limitations of the model */
+/* 验证模型的物理地址限制 */
 void __meminit mminit_validate_memmodel_limits(unsigned long *start_pfn,
 						unsigned long *end_pfn)
 {
@@ -188,11 +194,13 @@ void __meminit mminit_validate_memmodel_limits(unsigned long *start_pfn,
 unsigned long __highest_present_section_nr;
 static void section_mark_present(struct mem_section *ms)
 {
+	/* 也即返回该section的偏移、index */
 	unsigned long section_nr = __section_nr(ms);
 
 	if (section_nr > __highest_present_section_nr)
 		__highest_present_section_nr = section_nr;
 
+	/* 设置状态 */
 	ms->section_mem_map |= SECTION_MARKED_PRESENT;
 }
 
@@ -202,6 +210,7 @@ static void section_mark_present(struct mem_section *ms)
 	      (section_nr <= __highest_present_section_nr));	\
 	     section_nr = next_present_section_nr(section_nr))
 
+		 /* 查找存在的第一个section的nr */
 static inline unsigned long first_present_section_nr(void)
 {
 	return next_present_section_nr(-1);
@@ -249,6 +258,12 @@ void __init subsection_map_init(unsigned long pfn, unsigned long nr_pages)
 #endif
 
 /* Record a memory area against a node. */
+/* 记录与一个节点相关的内存区域
+nid：节点id
+start：起始地址
+end：结束地址
+
+*/
 static void __init memory_present(int nid, unsigned long start, unsigned long end)
 {
 	unsigned long pfn;
@@ -266,17 +281,23 @@ static void __init memory_present(int nid, unsigned long start, unsigned long en
 	}
 #endif
 
+	/* 起始地址按section进行向下对齐 */
 	start &= PAGE_SECTION_MASK;
 	mminit_validate_memmodel_limits(&start, &end);
+	/* 从起始地址按section大小进行处理 */
 	for (pfn = start; pfn < end; pfn += PAGES_PER_SECTION) {
+		/* 获取该pfn对应的section号 */
 		unsigned long section = pfn_to_section_nr(pfn);
 		struct mem_section *ms;
 
+		/* 这里仅对配置了CONFIG_SPARSEMEM_EXTREME的场景进行处理 */
 		sparse_index_init(section, nid);
 		set_section_nid(section, nid);
 
+		/* 获取对应的section结构体 */
 		ms = __nr_to_section(section);
 		if (!ms->section_mem_map) {
+		/* mem_map为空，则设置该section的nid以及状态 */
 			ms->section_mem_map = sparse_encode_early_nid(nid) |
 							SECTION_IS_ONLINE;
 			section_mark_present(ms);
@@ -288,6 +309,10 @@ static void __init memory_present(int nid, unsigned long start, unsigned long en
  * Mark all memblocks as present using memory_present().
  * This is a convenience function that is useful to mark all of the systems
  * memory as present during initialization.
+ */
+/* 
+使用 memory_present() 将所有内存块标记为存在。
+这是一个便利函数，在初始化期间用于将memblock.memory中的所有内存按section标记为存在。
  */
 static void __init memblocks_present(void)
 {
@@ -303,6 +328,9 @@ static void __init memblocks_present(void)
  * the identity pfn - section_mem_map will return the actual
  * physical page frame number.
  */
+/* 
+* 微妙的是，我们将真实的 pfn 编码到 mem_map 中，
+* 这样身份 pfn - section_mem_map 将返回实际的物理页面帧编号。 */
 static unsigned long sparse_encode_mem_map(struct page *mem_map, unsigned long pnum)
 {
 	unsigned long coded_mem_map =
@@ -324,27 +352,34 @@ struct page *sparse_decode_mem_map(unsigned long coded_mem_map, unsigned long pn
 }
 #endif /* CONFIG_MEMORY_HOTPLUG */
 
+/* 
+在mem_section结构体中保存
+*/
 static void __meminit sparse_init_one_section(struct mem_section *ms,
 		unsigned long pnum, struct page *mem_map,
 		struct mem_section_usage *usage, unsigned long flags)
 {
 	ms->section_mem_map &= ~SECTION_MAP_MASK;
+	/* 这里section_mem_map = mem_map - pfn 也即将pfn信息保存在该section_mem_map中的 */
 	ms->section_mem_map |= sparse_encode_mem_map(mem_map, pnum)
 		| SECTION_HAS_MEM_MAP | flags;
 	ms->usage = usage;
 }
 
+/* 位图 */
 static unsigned long usemap_size(void)
 {
 	return BITS_TO_LONGS(SECTION_BLOCKFLAGS_BITS) * sizeof(unsigned long);
 }
 
+/* 计算下一个section的usage位图起始地址 */
 size_t mem_section_usage_size(void)
 {
 	return sizeof(struct mem_section_usage) + usemap_size();
 }
 
 #ifdef CONFIG_MEMORY_HOTREMOVE
+/* 支持内存热迁移 */
 static struct mem_section_usage * __init
 sparse_early_usemaps_alloc_pgdat_section(struct pglist_data *pgdat,
 					 unsigned long size)
@@ -417,6 +452,11 @@ static void __init check_usemap_section_nr(int nid,
 		usemap_snr, pgdat_snr, nid);
 }
 #else
+/* 不支持内存热迁移场景 */
+/* 
+pgdat：节点结构体
+size：要分配的稀疏内存的section对应的位图大小
+*/
 static struct mem_section_usage * __init
 sparse_early_usemaps_alloc_pgdat_section(struct pglist_data *pgdat,
 					 unsigned long size)
@@ -437,21 +477,27 @@ static unsigned long __init section_map_size(void)
 }
 
 #else
+/* 一个section下，用于保存struct page结构体的内存空间大小 */
 static unsigned long __init section_map_size(void)
 {
 	return PAGE_ALIGN(sizeof(struct page) * PAGES_PER_SECTION);
 }
 
+/* 为指定section分配用于保存struct page的空间，由于前面已经进行了预分配，因此这里可以直接通过sparse_buffer_alloc二次分配 */
 struct page __init *__populate_section_memmap(unsigned long pfn,
 		unsigned long nr_pages, int nid, struct vmem_altmap *altmap)
 {
+	/* section中保存struct page结构体的空间大小 */
 	unsigned long size = section_map_size();
+	/* 获取用于该section的section_map空间 */
 	struct page *map = sparse_buffer_alloc(size);
 	phys_addr_t addr = __pa(MAX_DMA_ADDRESS);
 
+	/* 分配的空间不为空，则返回分配的空间起始地址 */
 	if (map)
 		return map;
 
+	/* 到指定的node节点中进行内存分配 */
 	map = memblock_alloc_try_nid_raw(size, size, addr,
 					  MEMBLOCK_ALLOC_ACCESSIBLE, nid);
 	if (!map)
@@ -462,6 +508,7 @@ struct page __init *__populate_section_memmap(unsigned long pfn,
 }
 #endif /* !CONFIG_SPARSEMEM_VMEMMAP */
 
+/* 为初始化特定的node 的 所有 section而分配的连续的struct page空间，后续各section会在这块内存中进行二次分配 */
 static void *sparsemap_buf __meminitdata;
 static void *sparsemap_buf_end __meminitdata;
 
@@ -471,6 +518,10 @@ static inline void __meminit sparse_buffer_free(unsigned long size)
 	memblock_free_early(__pa(sparsemap_buf), size);
 }
 
+/* 
+size：要分配内存的大小
+nid：所属节点
+*/
 static void __init sparse_buffer_init(unsigned long size, int nid)
 {
 	phys_addr_t addr = __pa(MAX_DMA_ADDRESS);
@@ -480,6 +531,10 @@ static void __init sparse_buffer_init(unsigned long size, int nid)
 	 * and we want it to be properly aligned to the section size - this is
 	 * especially the case for VMEMMAP which maps memmap to PMDs
 	 */
+	/* 
+	* 预分配的缓冲区主要由 __populate_section_memmap 使用，
+	* 我们希望它能够正确对齐到节的大小——对于 VMEMMAP 来说尤其如此，
+	* 因为它将 memmap 映射到 PMD。*/
 	sparsemap_buf = memblock_alloc_exact_nid_raw(size, section_map_size(),
 					addr, MEMBLOCK_ALLOC_ACCESSIBLE, nid);
 	sparsemap_buf_end = sparsemap_buf + size;
@@ -494,10 +549,12 @@ static void __init sparse_buffer_fini(void)
 	sparsemap_buf = NULL;
 }
 
+/* 对用于稀疏内存的内存空间进行分配，本质上是从已经分配的连续区间中进行获取 */
 void * __meminit sparse_buffer_alloc(unsigned long size)
 {
 	void *ptr = NULL;
 
+	/* 不为空，也即前面已经进行了内存分配 */
 	if (sparsemap_buf) {
 		ptr = (void *) roundup((unsigned long)sparsemap_buf, size);
 		if (ptr + size > sparsemap_buf_end)
@@ -520,6 +577,12 @@ void __weak __meminit vmemmap_populate_print_last(void)
  * Initialize sparse on a specific node. The node spans [pnum_begin, pnum_end)
  * And number of present sections in this node is map_count.
  */
+/* 
+nid：节点id
+pnum_begin：起始section nr
+pnum_end：结束section nr
+map_count：区间内section 个数
+*/
 static void __init sparse_init_nid(int nid, unsigned long pnum_begin,
 				   unsigned long pnum_end,
 				   unsigned long map_count)
@@ -528,12 +591,14 @@ static void __init sparse_init_nid(int nid, unsigned long pnum_begin,
 	unsigned long pnum;
 	struct page *map;
 
+	/* 从指定的node中为区间内的所有section分配位图，每个section一个位图 */
 	usage = sparse_early_usemaps_alloc_pgdat_section(NODE_DATA(nid),
 			mem_section_usage_size() * map_count);
 	if (!usage) {
 		pr_err("%s: node[%d] usemap allocation failed", __func__, nid);
 		goto failed;
 	}
+	/* 应该是为该node的所有section分配用于保存struct page的内存空间 */
 	sparse_buffer_init(map_count * section_map_size(), nid);
 	for_each_present_section_nr(pnum_begin, pnum) {
 		unsigned long pfn = section_nr_to_pfn(pnum);
@@ -541,6 +606,7 @@ static void __init sparse_init_nid(int nid, unsigned long pnum_begin,
 		if (pnum >= pnum_end)
 			break;
 
+		/* map：为该section分配的保存page结构体的空间 */
 		map = __populate_section_memmap(pfn, PAGES_PER_SECTION,
 				nid, NULL);
 		if (!map) {
@@ -550,9 +616,12 @@ static void __init sparse_init_nid(int nid, unsigned long pnum_begin,
 			sparse_buffer_fini();
 			goto failed;
 		}
+		/* CONFIG_MEMORY_HOTREMOVE 相关 */
 		check_usemap_section_nr(nid, usage);
+		/* 将位图以及mem_map信息保存到section结构体中 */
 		sparse_init_one_section(__nr_to_section(pnum), pnum, map, usage,
 				SECTION_IS_EARLY);
+		/* 计算下一个section的usage位图起始地址 */
 		usage = (void *) usage + mem_section_usage_size();
 	}
 	sparse_buffer_fini();
@@ -573,27 +642,36 @@ failed:
  * Allocate the accumulated non-linear sections, allocate a mem_map
  * for each and record the physical to section mapping.
  */
+/* 分配累积的非线性段，为每个段分配一个 mem_map，并记录物理地址与段的映射关系。 */
 void __init sparse_init(void)
 {
 	unsigned long pnum_end, pnum_begin, map_count = 1;
 	int nid_begin;
 
+	/* 将memblock中的所有memory按section标记为online */
 	memblocks_present();
 
+	/* 获取第一个起始的section number */
 	pnum_begin = first_present_section_nr();
+	/* 获取第一个section对应的节点id */
 	nid_begin = sparse_early_nid(__nr_to_section(pnum_begin));
 
 	/* Setup pageblock_order for HUGETLB_PAGE_SIZE_VARIABLE */
+	/* arm64不涉及 */
 	set_pageblock_order();
 
+	/* 遍历所有的section */
 	for_each_present_section_nr(pnum_begin + 1, pnum_end) {
+		/* 获取其他section的node id */
 		int nid = sparse_early_nid(__nr_to_section(pnum_end));
 
+		/* 只计算与第一个section同node的section */
 		if (nid == nid_begin) {
 			map_count++;
 			continue;
 		}
 		/* Init node with sections in range [pnum_begin, pnum_end) */
+		/* 这里应该是对前面连续的属于同一个nid的所有section进行处理 */
 		sparse_init_nid(nid_begin, pnum_begin, pnum_end, map_count);
 		nid_begin = nid;
 		pnum_begin = pnum_end;

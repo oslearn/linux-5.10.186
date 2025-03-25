@@ -144,6 +144,7 @@ EXPORT_SYMBOL(latent_entropy);
 /*
  * Array of node states.
  */
+/* 节点状态数组，每个成员中保存的都是一个位图，记录了具有该状态的节点id */
 nodemask_t node_states[NR_NODE_STATES] __read_mostly = {
 	[N_POSSIBLE] = NODE_MASK_ALL,
 	[N_ONLINE] = { { [0] = 1UL } },
@@ -366,6 +367,7 @@ static unsigned long nr_kernel_pages __initdata;
 static unsigned long nr_all_pages __initdata;
 static unsigned long dma_reserve __initdata;
 
+/* 保存每个zone的pfn起始与结束地址 */
 static unsigned long arch_zone_lowest_possible_pfn[MAX_NR_ZONES] __initdata;
 static unsigned long arch_zone_highest_possible_pfn[MAX_NR_ZONES] __initdata;
 static unsigned long required_kernelcore __initdata;
@@ -380,7 +382,9 @@ int movable_zone;
 EXPORT_SYMBOL(movable_zone);
 
 #if MAX_NUMNODES > 1
+/* 系统支持的node节点个数，来源于nr_online_nodes的最大bit位 */
 unsigned int nr_node_ids __read_mostly = MAX_NUMNODES;
+/* 在线节点个数，在numa_register_nodes函数中进行的更新设置 */
 unsigned int nr_online_nodes __read_mostly = 1;
 EXPORT_SYMBOL(nr_node_ids);
 EXPORT_SYMBOL(nr_online_nodes);
@@ -1572,6 +1576,7 @@ void __free_pages_core(struct page *page, unsigned int order)
 
 #ifdef CONFIG_NEED_MULTIPLE_NODES
 
+/* 这里用于缓存上次的查找结果 */
 static struct mminit_pfnnid_cache early_pfnnid_cache __meminitdata;
 
 #ifndef CONFIG_HAVE_ARCH_EARLY_PFN_TO_NID
@@ -1585,9 +1590,11 @@ int __meminit __early_pfn_to_nid(unsigned long pfn,
 	unsigned long start_pfn, end_pfn;
 	int nid;
 
+	/* 缓存中查找是否匹配 */
 	if (state->last_start <= pfn && pfn < state->last_end)
 		return state->last_nid;
 
+	/* 到memblock中查找 */
 	nid = memblock_search_pfn_nid(pfn, &start_pfn, &end_pfn);
 	if (nid != NUMA_NO_NODE) {
 		state->last_start = start_pfn;
@@ -1599,6 +1606,7 @@ int __meminit __early_pfn_to_nid(unsigned long pfn,
 }
 #endif /* CONFIG_HAVE_ARCH_EARLY_PFN_TO_NID */
 
+/* 感觉pfn，返回该页框对应的node */
 int __meminit early_pfn_to_nid(unsigned long pfn)
 {
 	static DEFINE_SPINLOCK(early_pfn_lock);
@@ -5739,6 +5747,13 @@ static void zoneref_set_zone(struct zone *zone, struct zoneref *zoneref)
  *
  * Add all populated zones of a node to the zonelist.
  */
+/* 
+- 在zonerefs 中依次保存该pgdat 中的zone（按type从大到小）
+pgdat：待查询的节点结构体指针
+zonerefs：数组，将从pgdat中查找到的zone指针依次保存到该zonerefs中，作为某node的备用zone
+
+ret：返回保存的zone个数
+*/
 static int build_zonerefs_node(pg_data_t *pgdat, struct zoneref *zonerefs)
 {
 	struct zone *zone;
@@ -5747,9 +5762,12 @@ static int build_zonerefs_node(pg_data_t *pgdat, struct zoneref *zonerefs)
 
 	do {
 		zone_type--;
+		/* 获取该节点下对应类型的zone结构体 */
 		zone = pgdat->node_zones + zone_type;
 		if (populated_zone(zone)) {
+			/* 在备用list中保存该zone信息 */
 			zoneref_set_zone(zone, &zonerefs[nr_zones++]);
+			/* 更新系统的最高type类型 */
 			check_highest_zone(zone_type);
 		}
 	} while (zone_type);
@@ -5789,6 +5807,7 @@ int numa_zonelist_order_handler(struct ctl_table *table, int write,
 
 
 #define MAX_NODE_LOAD (nr_online_nodes)
+/* 在计算距离的时候会使用到 但是其具体作用没有太理解到 */
 static int node_load[MAX_NUMNODES];
 
 /**
@@ -5806,6 +5825,19 @@ static int node_load[MAX_NUMNODES];
  *
  * Return: node id of the found node or %NUMA_NO_NODE if no node is found.
  */
+ /* 
+ * find_next_best_node - 找到在给定节点的备用列表中应出现的下一个节点
+* @node: 我们正在附加备用列表的节点
+* @used_node_mask: 已使用节点的 nodemask_t
+*
+* 我们使用多个因素来确定在给定节点的备用列表中应该出现的下一个节点。
+* 该节点不应已出现在 @node 的备用列表中，并且应根据距离数组（该数组包含
+* 从系统中每个节点到每个节点的任意距离值）确定下一个最接近的节点，
+* 同时应优先选择没有 CPU 的节点，因为可以推测这类节点的分配压力会很小。
+*
+* 返回：找到的节点 ID，或在未找到节点时返回 %NUMA_NO_NODE。
+ */
+/* 根据传入节点查找 used_node_mask掩码 之外的最优备用node */
 static int find_next_best_node(int node, nodemask_t *used_node_mask)
 {
 	int n, val;
@@ -5813,6 +5845,7 @@ static int find_next_best_node(int node, nodemask_t *used_node_mask)
 	int best_node = NUMA_NO_NODE;
 
 	/* Use the local node if we haven't already */
+	/* 首先返回当前节点 */
 	if (!node_isset(node, *used_node_mask)) {
 		node_set(node, *used_node_mask);
 		return node;
@@ -5821,10 +5854,12 @@ static int find_next_best_node(int node, nodemask_t *used_node_mask)
 	for_each_node_state(n, N_MEMORY) {
 
 		/* Don't want a node to appear more than once */
+		/* 已经返回过了 */
 		if (node_isset(n, *used_node_mask))
 			continue;
 
 		/* Use the distance array to find the distance */
+		/* 获取节点node到节点n的距离 */
 		val = node_distance(node, n);
 
 		/* Penalize nodes under us ("prefer the next node") */
@@ -5856,22 +5891,37 @@ static int find_next_best_node(int node, nodemask_t *used_node_mask)
  * This results in maximum locality--normal zone overflows into local
  * DMA zone, if any--but risks exhausting DMA zone.
  */
+/* 
+* 按照节点和节点内zone的顺序构建zonelists。
+* 这会导致最大的位置局部性——普通区域溢出到本地 DMA 区域（如果有的话）——
+* 但有可能耗尽 DMA 区域的资源。
+*/
+/* 
+pgdat：结构体
+node_order：节点距离列表
+nr_nodes:list中的节点个数
+*/
 static void build_zonelists_in_node_order(pg_data_t *pgdat, int *node_order,
 		unsigned nr_nodes)
 {
 	struct zoneref *zonerefs;
 	int i;
 
+	/* 获取该node对应的备用list数组 */
 	zonerefs = pgdat->node_zonelists[ZONELIST_FALLBACK]._zonerefs;
 
+	/* 依次获取列表中的每个节点，这里是根据到该节点的距离来的 */
 	for (i = 0; i < nr_nodes; i++) {
 		int nr_zones;
 
+		/* 获取对应的节点结构体 */
 		pg_data_t *node = NODE_DATA(node_order[i]);
 
+		/* nr_zones：保存的zone个数 */
 		nr_zones = build_zonerefs_node(node, zonerefs);
 		zonerefs += nr_zones;
 	}
+	/* 可以看到最后一个都会设置为NULL，idx为0 */
 	zonerefs->zone = NULL;
 	zonerefs->zone_idx = 0;
 }
@@ -5898,6 +5948,9 @@ static void build_thisnode_zonelists(pg_data_t *pgdat)
  * may still exist in local DMA zone.
  */
 
+/* 按zone和zone中的节点的顺序构建zonelist。
+   这会导致在所有正常内存用尽之前，保留 DMA 区域，但会导致溢出到远程节点，而此时本地 DMA 区域可能仍然有可用内存。 */
+/* 支持NUMA */
 static void build_zonelists(pg_data_t *pgdat)
 {
 	static int node_order[MAX_NUMNODES];
@@ -5911,14 +5964,19 @@ static void build_zonelists(pg_data_t *pgdat)
 	prev_node = local_node;
 
 	memset(node_order, 0, sizeof(node_order));
+	/* 依次查找备用节点 */
 	while ((node = find_next_best_node(local_node, &used_mask)) >= 0) {
 		/*
 		 * We don't want to pressure a particular node.
 		 * So adding penalty to the first node in same
 		 * distance group to make it round-robin.
 		 */
+		/* 
+		* 我们不想给某个特定节点施加压力。
+		* 因此，对同一距离组中的第一个节点添加惩罚，以实现轮询调度。 */
 		if (node_distance(local_node, node) !=
 		    node_distance(local_node, prev_node))
+			/* 用于计算距离的时候使用 也即 find_next_best_node 中会使用 */
 			node_load[node] = load;
 
 		node_order[nr_nodes++] = node;
@@ -5926,6 +5984,7 @@ static void build_zonelists(pg_data_t *pgdat)
 		load--;
 	}
 
+	/* 遍历node_order节点，依次将节点的zone信息保存到当前node的备用zone列表中 */
 	build_zonelists_in_node_order(pgdat, node_order, nr_nodes);
 	build_thisnode_zonelists(pgdat);
 }
@@ -5952,6 +6011,7 @@ static void setup_min_unmapped_ratio(void);
 static void setup_min_slab_ratio(void);
 #else	/* CONFIG_NUMA */
 
+/* 不支持NUMA场景下 */
 static void build_zonelists(pg_data_t *pgdat)
 {
 	int node, local_node;
@@ -6010,6 +6070,9 @@ static void setup_pageset(struct per_cpu_pageset *p, unsigned long batch);
 static DEFINE_PER_CPU(struct per_cpu_pageset, boot_pageset);
 static DEFINE_PER_CPU(struct per_cpu_nodestat, boot_nodestats);
 
+/* 
+
+*/
 static void __build_all_zonelists(void *data)
 {
 	int nid;
@@ -6029,6 +6092,11 @@ static void __build_all_zonelists(void *data)
 	 * tty_insert_flip_string_and_push_buffer() on other CPU might be
 	 * calling kmalloc(GFP_ATOMIC | __GFP_NOWARN) with port->lock held.
 	 */
+	/* 
+	* 在获取 seqlock 之前，显式禁用该 CPU 的同步 printk()，以防止任何 printk() 尝试持有 port->lock，
+	* 因为其他 CPU 上的 tty_insert_flip_string_and_push_buffer() 可能会在持有 port->lock 的情况下
+	* 调用 kmalloc(GFP_ATOMIC | __GFP_NOWARN)。
+	*/
 	printk_deferred_enter();
 	write_seqlock(&zonelist_update_seq);
 
@@ -6040,9 +6108,12 @@ static void __build_all_zonelists(void *data)
 	 * This node is hotadded and no memory is yet present.   So just
 	 * building zonelists is fine - no need to touch other nodes.
 	 */
+	/* 此节点已热添加，但尚未存在内存。因此，仅构建区域列表即可——无需触及其他节点。 */
 	if (self && !node_online(self->node_id)) {
 		build_zonelists(self);
 	} else {
+	/* 初始化流程中走该流程 */
+		/* 遍历所有的节点 */
 		for_each_online_node(nid) {
 			pg_data_t *pgdat = NODE_DATA(nid);
 
@@ -6073,6 +6144,7 @@ build_all_zonelists_init(void)
 {
 	int cpu;
 
+	/* 构建备用列表的主要工作是在__build_all_zonelists函数中实现的，其主要是遍历每一个节点，然后调用build_zonelists */
 	__build_all_zonelists(NULL);
 
 	/*
@@ -6101,10 +6173,19 @@ build_all_zonelists_init(void)
  * __ref due to call of __init annotated helper build_all_zonelists_init
  * [protected by SYSTEM_BOOTING].
  */
+/* 
+* 除非系统状态为 SYSTEM_BOOTING。
+*
+* __ref 是由于调用了 __init 注释的辅助函数 build_all_zonelists_init
+* [受 SYSTEM_BOOTING 保护]。
+ */
 void __ref build_all_zonelists(pg_data_t *pgdat)
 {
 	unsigned long vm_total_pages;
 
+	/* 不同的系统状态调用的函数不同，系统状态为启动阶段时(SYSTEM_BOOTING)时，就调用build_all_zonelists_init函数，
+	其他状态就调用stop_machine函数。让系统的所有CPU执行停止函数。 */
+	/* 系统支持的状态见：extern enum system_states { */
 	if (system_state == SYSTEM_BOOTING) {
 		build_all_zonelists_init();
 	} else {
@@ -6112,6 +6193,7 @@ void __ref build_all_zonelists(pg_data_t *pgdat)
 		/* cpuset refresh routine should be here */
 	}
 	/* Get the number of free pages beyond high watermark in all zones. */
+	/* 该函数求出可处理的空页数 */
 	vm_total_pages = nr_free_zone_pages(gfp_zone(GFP_HIGHUSER_MOVABLE));
 	/*
 	 * Disable grouping by mobility if the number of pages in the
@@ -6120,11 +6202,17 @@ void __ref build_all_zonelists(pg_data_t *pgdat)
 	 * made on memory-hotadd so a system can start with mobility
 	 * disabled and enable it later
 	 */
+	/* 如果系统中的页数太少，无法让机制正常工作，则禁用按流动性分组。虽然这样检查每个区域会更准确，
+	但代价较高。这个检查是在内存热添加时进行的，这样系统可以在初始时禁用流动性，之后再启用。 */
+	/* vm_total_pages和页移动性比较，决定是否激活grouping */
 	if (vm_total_pages < (pageblock_nr_pages * MIGRATE_TYPES))
 		page_group_by_mobility_disabled = 1;
 	else
 		page_group_by_mobility_disabled = 0;
 
+	/* 打印到控制台，打印的信息输出内容为online node、zone列表顺序，是否根据移动性对页面执行集合(grouping)、
+	vm_total_pages、NUMA时输出policy zone */
+	/* Built 1 zonelists, mobility grouping on.  Total pages: 1032192 */
 	pr_info("Built %u zonelists, mobility grouping %s.  Total pages: %ld\n",
 		nr_online_nodes,
 		page_group_by_mobility_disabled ? "off" : "on",
@@ -6644,6 +6732,15 @@ void __meminit init_currently_empty_zone(struct zone *zone,
  * with no available memory, a warning is printed and the start and end
  * PFNs will be 0.
  */
+/* 
+* get_pfn_range_for_nid - 返回一个节点的起始和结束页框
+* @nid: 要返回范围的节点 ID。如果是 MAX_NUMNODES，将返回最小和最大 PFN。
+* @start_pfn: 通过引用传递。返回时，将包含节点的 start_pfn。
+* @end_pfn: 通过引用传递。返回时，将包含节点的 end_pfn。
+*
+* 它根据 memblock_set_node() 提供的信息返回节点的起始和结束页框。
+* 如果调用时所指节点没有可用内存，会打印警告，并且起始和结束 PFN 将为 0
+*/
 void __init get_pfn_range_for_nid(unsigned int nid,
 			unsigned long *start_pfn, unsigned long *end_pfn)
 {
@@ -6653,6 +6750,7 @@ void __init get_pfn_range_for_nid(unsigned int nid,
 	*start_pfn = -1UL;
 	*end_pfn = 0;
 
+	/* 遍历memblock中所有的memory内存region，获取指定nid对应的地址范围 */
 	for_each_mem_pfn_range(i, nid, &this_start_pfn, &this_end_pfn, NULL) {
 		*start_pfn = min(*start_pfn, this_start_pfn);
 		*end_pfn = max(*end_pfn, this_end_pfn);
@@ -6928,6 +7026,7 @@ static inline void setup_usemap(struct pglist_data *pgdat, struct zone *zone,
 #ifdef CONFIG_HUGETLB_PAGE_SIZE_VARIABLE
 
 /* Initialise the number of pages represented by NR_PAGEBLOCK_BITS */
+仅ia64和ppc架构支持
 void __init set_pageblock_order(void)
 {
 	unsigned int order;
@@ -7191,6 +7290,11 @@ static inline void pgdat_set_deferred_range(pg_data_t *pgdat) {}
 
 static void __init free_area_init_node(int nid)
 {
+	/* 在NUMA有多个节点，而每个节点内，访问内存的时间是相同的，不同的节点，
+	访问内存的时间可以不同。而对于UMA，只有一个节点，取得该node的pg_data_t
+	数据结构变量，每个node都有一个pg_data_t变量描述，进行初始化工作。
+	node_id=0，node_start_fn = 0x80000, start_fn = 0x80000 */
+
 	pg_data_t *pgdat = NODE_DATA(nid);
 	unsigned long start_pfn = 0;
 	unsigned long end_pfn = 0;
@@ -7207,11 +7311,19 @@ static void __init free_area_init_node(int nid)
 	pr_info("Initmem setup node %d [mem %#018Lx-%#018Lx]\n", nid,
 		(u64)start_pfn << PAGE_SHIFT,
 		end_pfn ? ((u64)end_pfn << PAGE_SHIFT) - 1 : 0);
+	/* 对节点长度和节点总可用页面数进行初始化。calculate_node_totalpages函数是通过调用
+	zone_spanned_pages_in_node和zone_absent_pages_in_node函数实现的，主要是为pgdat的
+	成员变量(包括空洞在内的总页数(node_spanned_pages))和除空洞外的页数(node_present_pages)设置值 */
 	calculate_node_totalpages(pgdat, start_pfn, end_pfn);
 
+	/* 初始化节点的局部映射地址，即pg_data_t->node_mem_map。在NUMA中，全局mem_map指向系统
+	第一个节点的地址，系统中每个节点的起始地址，都对应在全局mem_map的某个位置。在UMA中，
+	全局mem_map就是节点的node_mem_map */
 	alloc_node_mem_map(pgdat);
+	/* 由于CONFIG_DEFERRED_STRUCT_PAGE_INIT未定义，该函数为空 */
 	pgdat_set_deferred_range(pgdat);
 
+	/* 调用free_area_init_core()来真正初始化每个struct zone中的成员，填充pgdat的ZONE结构体 */
 	free_area_init_core(pgdat);
 }
 
@@ -7224,6 +7336,7 @@ void __init free_area_init_memoryless_node(int nid)
 /*
  * Figure out the number of possible node ids.
  */
+/* 获取possible位图中获取 node的数量 */
 void __init setup_nr_node_ids(void)
 {
 	unsigned int highest;
@@ -7574,6 +7687,9 @@ bool __weak arch_has_descending_max_zone_pfns(void)
  * starts where the previous one ended. For example, ZONE_DMA32 starts
  * at arch_max_dma_pfn.
  */
+/* 
+max_zone_pfn：保存了支持的每个zone的最大pfn的值
+ */
 void __init free_area_init(unsigned long *max_zone_pfn)
 {
 	unsigned long start_pfn, end_pfn;
@@ -7589,6 +7705,7 @@ void __init free_area_init(unsigned long *max_zone_pfn)
 	start_pfn = find_min_pfn_with_active_regions();
 	descending = arch_has_descending_max_zone_pfns();
 
+	/* 依次遍历每个zone */
 	for (i = 0; i < MAX_NR_ZONES; i++) {
 		if (descending)
 			zone = MAX_NR_ZONES - i - 1;
@@ -7652,6 +7769,7 @@ void __init free_area_init(unsigned long *max_zone_pfn)
 	setup_nr_node_ids();
 	for_each_online_node(nid) {
 		pg_data_t *pgdat = NODE_DATA(nid);
+		/* 用来针对特定的节点进行初始化 */
 		free_area_init_node(nid);
 
 		/* Any memory on that node */

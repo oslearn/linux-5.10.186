@@ -80,10 +80,12 @@ extern int __read_mostly node_reclaim_distance;
 #endif
 
 #ifdef CONFIG_USE_PERCPU_NUMA_NODE_ID
+/*  */
 DECLARE_PER_CPU(int, numa_node);
 
 #ifndef numa_node_id
 /* Returns the number of the current Node. */
+/* 也即通过 每cpu变量直接获取的当前cpu对应的nume node id */
 static inline int numa_node_id(void)
 {
 	return raw_cpu_read(numa_node);
@@ -93,6 +95,7 @@ static inline int numa_node_id(void)
 #ifndef cpu_to_node
 static inline int cpu_to_node(int cpu)
 {
+	/* 获取指定cpu对应的节点id */
 	return per_cpu(numa_node, cpu);
 }
 #endif

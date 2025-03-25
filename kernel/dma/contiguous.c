@@ -180,6 +180,7 @@ setup_arch
 	bootmem_init
 		dma_contiguous_reserve
  */
+/* 本质上也就是对命令行参数或者宏配置的连续内存区域进行保留内存 */
 void __init dma_contiguous_reserve(phys_addr_t limit)
 {
 	phys_addr_t selected_size = 0;

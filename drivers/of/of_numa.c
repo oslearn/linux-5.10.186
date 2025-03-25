@@ -20,6 +20,7 @@
  * Even though we connect cpus to numa domains later in SMP
  * init, we need to know the node ids now for all cpus.
 */
+/* 从设备树中的CPU节点获取NUMA节点的信息 */
 static void __init of_numa_parse_cpu_nodes(void)
 {
 	u32 nid;
@@ -39,6 +40,7 @@ static void __init of_numa_parse_cpu_nodes(void)
 	}
 }
 
+/* 从内存节点中获取NUMA信息 */
 static int __init of_numa_parse_memory_nodes(void)
 {
 	struct device_node *np = NULL;
@@ -47,6 +49,7 @@ static int __init of_numa_parse_memory_nodes(void)
 	int i, r;
 
 	for_each_node_by_type(np, "memory") {
+		/* 获取节点id */
 		r = of_property_read_u32(np, "numa-node-id", &nid);
 		if (r == -EINVAL)
 			/*
@@ -61,10 +64,13 @@ static int __init of_numa_parse_memory_nodes(void)
 			r = -EINVAL;
 		}
 
+		/* 通过设备树节点np读取该节点的地址信息 */
 		for (i = 0; !r && !of_address_to_resource(np, i, &rsrc); i++)
 			r = numa_add_memblk(nid, rsrc.start, rsrc.end + 1);
 
+		/* 也即内存节点中没有配置地址信息，或者 */
 		if (!i || r) {
+			/* 释放节点 */
 			of_node_put(np);
 			pr_err("bad property in memory node\n");
 			return r ? : -EINVAL;
@@ -88,12 +94,14 @@ static int __init of_numa_parse_distance_map_v1(struct device_node *map)
 		return -EINVAL;
 	}
 
+	/* 读取节点个数 */
 	entry_count = of_property_count_u32_elems(map, "distance-matrix");
 	if (entry_count <= 0) {
 		pr_err("Invalid distance-matrix\n");
 		return -EINVAL;
 	}
 
+	/* 遍历节点 */
 	for (i = 0; i + 2 < entry_count; i += 3) {
 		u32 nodea, nodeb, distance;
 
@@ -111,6 +119,7 @@ static int __init of_numa_parse_distance_map_v1(struct device_node *map)
 			return -EINVAL;
 		}
 
+		/* 设置节点距离 */
 		numa_set_distance(nodea, nodeb, distance);
 
 		/* Set default distance of node B->A same as A->B */
@@ -121,6 +130,7 @@ static int __init of_numa_parse_distance_map_v1(struct device_node *map)
 	return 0;
 }
 
+/* 对设备树中的 numa-distance-map-v1 节点进行解析 */
 static int __init of_numa_parse_distance_map(void)
 {
 	int ret = 0;
@@ -176,6 +186,7 @@ int __init of_numa_init(void)
 {
 	int r;
 
+	/* 获取NUMA节点信息 */
 	of_numa_parse_cpu_nodes();
 	r = of_numa_parse_memory_nodes();
 	if (r)

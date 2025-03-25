@@ -59,6 +59,10 @@
  * Note: section's mem_map is encoded to reflect its start_pfn.
  * section[i].section_mem_map == mem_map's address - start_pfn;
  */
+/* 
+注意：section 的 mem_map 被编码以反映其 start_pfn。
+section[i].section_mem_map == mem_map 的地址 - start_pfn；
+*/
 #define __page_to_pfn(pg)					\
 ({	const struct page *__pg = (pg);				\
 	int __sec = page_to_section(__pg);			\

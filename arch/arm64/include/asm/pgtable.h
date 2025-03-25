@@ -711,9 +711,11 @@ static inline unsigned long p4d_page_vaddr(p4d_t p4d)
 }
 
 /* Find an entry in the frst-level page table. */
+/* 也即获取该pud在pgd中index的位置 */
 #define pud_offset_phys(dir, addr)	(p4d_page_paddr(READ_ONCE(*(dir))) + pud_index(addr) * sizeof(pud_t))
 
 #define pud_set_fixmap(addr)		((pud_t *)set_fixmap_offset(FIX_PUD, addr))
+/*  */
 #define pud_set_fixmap_offset(p4d, addr)	pud_set_fixmap(pud_offset_phys(p4d, addr))
 #define pud_clear_fixmap()		clear_fixmap(FIX_PUD)
 

@@ -32,6 +32,7 @@
 /* Other architectures wishing to use this simple topology API should fill
    in the below functions as appropriate in their own <asm/topology.h> file. */
 #ifndef cpu_to_node
+/* 默认定义：static inline int cpu_to_node(int cpu)  根据指定的cpu获取该cpu对应的node的idx */
 #define cpu_to_node(cpu)	((void)(cpu),0)
 #endif
 #ifndef set_numa_node

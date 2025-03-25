@@ -429,6 +429,7 @@ struct zone {
 	/* Read-mostly fields */
 
 	/* zone watermarks, access with *_wmark_pages(zone) macros */
+	/* 内存区域可用内存量的低、中、高水位 */
 	unsigned long _watermark[NR_WMARK];
 	unsigned long watermark_boost;
 
@@ -443,11 +444,13 @@ struct zone {
 	 * recalculated at runtime if the sysctl_lowmem_reserve_ratio sysctl
 	 * changes.
 	 */
+	/* 保留低内存的数组，在低内存条件下防止内存分配失败 */
 	long lowmem_reserve[MAX_NR_ZONES];
 
 #ifdef CONFIG_NEED_MULTIPLE_NODES
 	int node;
 #endif
+	/* 指向该内存区域的 NUMA 节点内存描述符 */
 	struct pglist_data	*zone_pgdat;
 	/* order==1的单物理页面链表，快速分配 */
 	struct per_cpu_pageset __percpu *pageset;
@@ -462,6 +465,7 @@ struct zone {
 #endif /* CONFIG_SPARSEMEM */
 
 	/* zone_start_pfn == zone_start_paddr >> PAGE_SHIFT */
+	/* 内存区域的起始pfn */
 	unsigned long		zone_start_pfn;
 
 	/*
@@ -499,8 +503,11 @@ struct zone {
 	 * mem_hotplug_begin/end(). Any reader who can't tolerant drift of
 	 * present_pages should get_online_mems() to get a stable value.
 	 */
+	/* 已管理的页面数 */
 	atomic_long_t		managed_pages;
+	/* 表示当前内存区域覆盖的物理页面数量，包括未被分配或未使用的内存页 */
 	unsigned long		spanned_pages;
+	/* 表示当前内存区域内实际存在并可用的物理页面数量。这些页面是经过初始化且可以访问的页面 */
 	unsigned long		present_pages;
 
 	const char		*name;
@@ -646,12 +653,14 @@ static inline bool zone_intersects(struct zone *zone,
 #define MAX_ZONES_PER_ZONELIST (MAX_NUMNODES * MAX_NR_ZONES)
 
 enum {
+	/* fallback  备用 */
 	ZONELIST_FALLBACK,	/* zonelist with fallback */
 #ifdef CONFIG_NUMA
 	/*
 	 * The NUMA zonelists are doubled because we need zonelists that
 	 * restrict the allocations to a single node for __GFP_THISNODE.
 	 */
+	/* NUMA 区域列表被加倍，因为我们需要限制分配到单个节点的区域列表以支持 __GFP_THISNODE */
 	ZONELIST_NOFALLBACK,	/* zonelist without fallback (__GFP_THISNODE) */
 #endif
 	MAX_ZONELISTS
@@ -661,6 +670,7 @@ enum {
  * This struct contains information about a zone in a zonelist. It is stored
  * here to avoid dereferences into large structures and lookups of tables
  */
+/* 该结构体包含了zonelist中一个zone的信息。将其存储在这里是为了避免对大型结构的解引用和表的查找。 */
 struct zoneref {
 	struct zone *zone;	/* Pointer to actual zone */
 	int zone_idx;		/* zone_idx(zoneref->zone) */
@@ -680,7 +690,19 @@ struct zoneref {
  * zonelist_zone_idx()	- Return the index of the zone for an entry
  * zonelist_node_idx()	- Return the index of the node for an entry
  */
+/* 
+* 一个分配请求在一个区域列表上操作。区域列表是一个区域的列表，第一个区域是分配的“目标”，其他区域是优先级降低的备用区域。
+*
+* 为了加快区域列表的读取，zonerefs 包含被读取条目的区域索引。用来根据 struct zoneref 访问信息的辅助函数包括：
+*
+* zonelist_zone()    - 返回 _zonerefs 中条目的 struct zone *
+* zonelist_zone_idx() - 返回条目的区域索引
+* zonelist_node_idx() - 返回条目的节点索引
+ */
+/* 该数组的大小为 MAX_NUMNODES * MAX_NR_ZONES+1 这里在支持NUMA的场景下应该是是用不完的，因为该node的zone和备用zone分该是分开的zonelist */
 struct zonelist {
+	/* 这里每个zoneref指向一个zone */
+	/* 以zone=NULL，idx=0 的节点结尾 */
 	struct zoneref _zonerefs[MAX_ZONES_PER_ZONELIST + 1];
 };
 
@@ -712,7 +734,7 @@ typedef struct pglist_data {
 	 * zones may be populated, but it is the full list. It is referenced by
 	 * this node's node_zonelists as well as other node's node_zonelists.
 	 */
-	/* 该NUMA节点下的zone */
+	/* 该NUMA节点下的zone  可以看到在一个node中，每种type的zone最多一个 */
 	struct zone node_zones[MAX_NR_ZONES];
 
 	/*
@@ -720,9 +742,10 @@ typedef struct pglist_data {
 	 * Generally the first zones will be references to this node's
 	 * node_zones.
 	 */
-	/* 该NUMA节点的备用zone节点，按距离远近进行排列 */
+	/* 该NUMA节点以及其备用zone节点，按距离远近进行排列 */
 	struct zonelist node_zonelists[MAX_ZONELISTS];
 
+	/* 该节点内存区域数量 */
 	int nr_zones; /* number of populated zones in this node */
 #ifdef CONFIG_FLAT_NODE_MEM_MAP	/* means !SPARSEMEM */
 	/* 节点内管理的所有物理页数组 */
@@ -751,10 +774,11 @@ typedef struct pglist_data {
 	unsigned long node_start_pfn;
 	/* 总的可用物理页个数 */
 	unsigned long node_present_pages; /* total number of physical pages */
-	/* 总物理页个数，包括空洞页 */
+	/* 总物理页个数，包括空洞页，该值在setup_node_data函数中对齐进行的设置 */
 	unsigned long node_spanned_pages; /* total size of physical page
 					     range, including holes */
 	/* NUMA id */
+	/* 对应的NUMA id */
 	int node_id;
 /* 
 分配内存路径上的唤醒函数wakeup_kswapd()把 kswapd_max_order
@@ -912,6 +936,7 @@ static inline bool managed_zone(struct zone *zone)
 }
 
 /* Returns true if a zone has memory */
+/* 返回该zone目前是否已经存在了memory信息 */
 static inline bool populated_zone(struct zone *zone)
 {
 	return zone->present_pages;
@@ -1166,10 +1191,12 @@ static inline struct zoneref *first_zones_zonelist(struct zonelist *zonelist,
  * PFN_SECTION_SHIFT		pfn to/from section number
  */
 #define PA_SECTION_SHIFT	(SECTION_SIZE_BITS)
+/* arm64 30-12 */
 #define PFN_SECTION_SHIFT	(SECTION_SIZE_BITS - PAGE_SHIFT)
 
 #define NR_MEM_SECTIONS		(1UL << SECTIONS_SHIFT)
 
+/* 一个section中管理的page个数 */
 #define PAGES_PER_SECTION       (1UL << PFN_SECTION_SHIFT)
 #define PAGE_SECTION_MASK	(~(PAGES_PER_SECTION-1))
 
@@ -1220,6 +1247,7 @@ void subsection_map_init(unsigned long pfn, unsigned long nr_pages);
 
 struct page;
 struct page_ext;
+/* 在稀疏内存中会使用 section结构体 */
 struct mem_section {
 	/*
 	 * This is, logically, a pointer to an array of struct
@@ -1233,14 +1261,27 @@ struct mem_section {
 	 * Making it a UL at least makes someone do a cast
 	 * before using it wrong.
 	 */
+/* 
+这在逻辑上是指向一个 struct pages 数组的指针。然而，它是以一些其他特殊方式存储的。
+（请参阅 sparse.c::sparse_init_one_section()）
+
+此外，在早期引导期间，我们在此编码了该区域的位置的节点 ID 以指导分配。
+（请参阅 sparse.c::memory_present()）
+
+将其定义为 UL 至少需要在错误使用之前进行类型转换。
+*/
+	/* 在memory_present函数中设置nid以及online */
 	unsigned long section_mem_map;
 
+	/* 该section的位图 */
 	struct mem_section_usage *usage;
 #ifdef CONFIG_PAGE_EXTENSION
 	/*
 	 * If SPARSEMEM, pgdat doesn't have page_ext pointer. We use
 	 * section. (see page_ext.h about this.)
 	 */
+	/* 如果启用了 SPARSEMEM，pgdat 不会有 page_ext 指针。我们使用 section。
+（有关此内容，请参见 page_ext.h。） */
 	struct page_ext *page_ext;
 	unsigned long pad;
 #endif
@@ -1248,6 +1289,7 @@ struct mem_section {
 	 * WARNING: mem_section must be a power-of-2 in size for the
 	 * calculation and use of SECTION_ROOT_MASK to make sense.
 	 */
+	/* 警告：mem_section 的大小必须是 2 的幂，以便 SECTION_ROOT_MASK 的计算和使用才有意义 */
 };
 
 #ifdef CONFIG_SPARSEMEM_EXTREME
@@ -1271,8 +1313,11 @@ static inline unsigned long *section_to_usemap(struct mem_section *ms)
 	return ms->usage->pageblock_flags;
 }
 
+/* 根据pfn对应的section number，返回对应的section结构体 */
 static inline struct mem_section *__nr_to_section(unsigned long nr)
 {
+	/* 在使能CONFIG_SPARSEMEM_EXTREME 的场景下，获取root section
+	未使能场景就是该nr本身 */
 	unsigned long root = SECTION_NR_TO_ROOT(nr);
 
 	if (unlikely(root >= NR_SECTION_ROOTS))
@@ -1282,6 +1327,7 @@ static inline struct mem_section *__nr_to_section(unsigned long nr)
 	if (!mem_section || !mem_section[root])
 		return NULL;
 #endif
+	/* 根据nr获取对应的section结构体 */
 	return &mem_section[root][nr & SECTION_ROOT_MASK];
 }
 extern unsigned long __section_nr(struct mem_section *ms);
@@ -1304,6 +1350,7 @@ extern size_t mem_section_usage_size(void);
 #define SECTION_HAS_MEM_MAP	(1UL<<1)
 #define SECTION_IS_ONLINE	(1UL<<2)
 #define SECTION_IS_EARLY	(1UL<<3)
+/* 也即map掩码只使用拿到了低4位 */
 #define SECTION_MAP_LAST_BIT	(1UL<<4)
 #define SECTION_MAP_MASK	(~(SECTION_MAP_LAST_BIT-1))
 #define SECTION_NID_SHIFT	3
@@ -1446,6 +1493,11 @@ void sparse_init(void);
  * this caches recent lookups. The implementation of __early_pfn_to_nid
  * may treat start/end as pfns or sections.
  */
+/* 
+* 在内存初始化期间，memblock 将页帧号（pfns）映射到节点 ID（nids）。搜索过程成本较高，
+* 因此此操作会缓存最近的查找结果。__early_pfn_to_nid 的实现
+* 可能将起始和结束视为页帧号（pfns）或内存区段（sections）。
+*/
 struct mminit_pfnnid_cache {
 	unsigned long last_start;
 	unsigned long last_end;

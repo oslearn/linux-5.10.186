@@ -1365,16 +1365,20 @@ static void __init devicemaps_init(const struct machine_desc *mdesc)
 	/*
 	 * Allocate the vector page early.
 	 */
+	/* 分配两个页 */
 	vectors = early_alloc(PAGE_SIZE * 2);
 
+	/* 初始化异常向量表 */
 	early_trap_init(vectors);
 
 	/*
 	 * Clear page table except top pmd used by early fixmaps
 	 */
+	/* 清除vmalloc区的相应页表项 */
 	for (addr = VMALLOC_START; addr < (FIXADDR_TOP & PMD_MASK); addr += PMD_SIZE)
 		pmd_clear(pmd_off_k(addr));
 
+	/* 创建设备树页表 */
 	if (__atags_pointer) {
 		/* create a read-only mapping of the device tree */
 		map.pfn = __phys_to_pfn(__atags_pointer & SECTION_MASK);
@@ -1399,6 +1403,7 @@ static void __init devicemaps_init(const struct machine_desc *mdesc)
 	/*
 	 * Map the cache flushing regions.
 	 */
+	/*  */
 #ifdef FLUSH_BASE
 	map.pfn = __phys_to_pfn(FLUSH_BASE_PHYS);
 	map.virtual = FLUSH_BASE;

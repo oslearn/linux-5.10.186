@@ -61,6 +61,7 @@ unsigned long empty_zero_page[PAGE_SIZE / sizeof(unsigned long)] __page_aligned_
 EXPORT_SYMBOL(empty_zero_page);
 
 /* bm_pud/bm_pmd/bm_pte是三个全局数组，相当于是中间的页表，存放各级页表的entry */
+/* LQ：这几个表具体的功能不是很清楚 */
 /* 同样与实际的地址空间大小相关 */
 static pte_t bm_pte[PTRS_PER_PTE] __page_aligned_bss;
 /* 同样与实际的地址空间大小有关 */
@@ -323,6 +324,7 @@ static void alloc_init_pud(pgd_t *pgdp, unsigned long addr, unsigned long end,
 	p4d_t *p4dp = p4d_offset(pgdp, addr);
 	p4d_t p4d = READ_ONCE(*p4dp);
 
+/* 分配pud页表空间、并将pud页表地址填充到pgd中 */
 	/* 该表项是否为NULL */
 	if (p4d_none(p4d)) {
 		phys_addr_t pud_phys;
@@ -384,8 +386,7 @@ virt：虚拟地址地址
 prot：权限
 pgtable_alloc：页表分配函数
 
-
-以pgd大小对[virt，virt+size]区间进行遍历，并调用alloc_init_pud初始化PGD页表项内容和pud */
+这里也即对指定的地址区间子啊pgdir中建立页表映射 */
 static void __create_pgd_mapping(pgd_t *pgdir, phys_addr_t phys,
 				 unsigned long virt, phys_addr_t size,
 				 pgprot_t prot,
@@ -393,7 +394,7 @@ static void __create_pgd_mapping(pgd_t *pgdir, phys_addr_t phys,
 				 int flags)
 {
 	unsigned long addr, end, next;
-	/* 获取virt的偏移index */
+	/* 获取virt的偏移index之后的页表项 */
 	pgd_t *pgdp = pgd_offset_pgd(pgdir, virt);
 
 	/*
@@ -565,6 +566,7 @@ static void __init map_mem(pgd_t *pgdp)
 #endif
 
 	/* map all the memory banks */
+	/* 对memblock区间的内容在pgd_clear_fixmap()中进行映射 */
 	for_each_mem_range(i, &start, &end) {
 		if (start >= end)
 			break;
@@ -587,6 +589,10 @@ static void __init map_mem(pgd_t *pgdp)
 	 * Note that contiguous mappings cannot be remapped in this way,
 	 * so we should avoid them here.
 	 */
+	/* 现在将 [_text, __init_begin) 区间的线性别名映射为不可执行，并在下面的
+	 mark_linear_text_alias_ro() 中移除写权限（该函数将在替代补丁完成后调用）。
+	 这使得该区域的内容对诸如休眠等子系统可访问，但保护其免受意外修改或执行。
+	 请注意，连续映射不能以这种方式重新映射，因此我们应该在这里避免使用它们。 */
 	__map_memblock(pgdp, kernel_start, kernel_end,
 		       PAGE_KERNEL, NO_CONT_MAPPINGS);
 	memblock_clear_nomap(kernel_start, kernel_end - kernel_start);
@@ -626,6 +632,7 @@ void mark_rodata_ro(void)
 	debug_checkwx();
 }
 
+/* 在指定的页表pgdp中对[va_start,va_end]区间建立映射 */
 static void __init map_kernel_segment(pgd_t *pgdp, void *va_start, void *va_end,
 				      pgprot_t prot, struct vm_struct *vma,
 				      int flags, unsigned long vm_flags)
@@ -642,6 +649,7 @@ static void __init map_kernel_segment(pgd_t *pgdp, void *va_start, void *va_end,
 	if (!(vm_flags & VM_NO_GUARD))
 		size += PAGE_SIZE;
 
+	/* 更新虚拟地址与物理地址映射关系 */
 	vma->addr	= va_start;
 	vma->phys_addr	= pa_start;
 	vma->size	= size;
@@ -757,12 +765,20 @@ static void __init map_kernel(pgd_t *pgdp)
 			   &vmlinux_initdata, 0, VM_NO_GUARD);
 	map_kernel_segment(pgdp, _data, _end, PAGE_KERNEL, &vmlinux_data, 0, 0);
 
+	/* 如果传入的页表的页表中的固定映射区域还没有初始化过，则这里直接进行设置 */
 	if (!READ_ONCE(pgd_val(*pgd_offset_pgd(pgdp, FIXADDR_START)))) {
 		/*
 		 * The fixmap falls in a separate pgd to the kernel, and doesn't
 		 * live in the carveout for the swapper_pg_dir. We can simply
 		 * re-use the existing dir for the fixmap.
 		 */
+		/* fixmap 位于与内核不同的 pgd 中，并不位于 swapper_pg_dir 的划分区域中。
+		我们可以简单地重新使用现有的目录来用于 fixmap。 */
+		/* 
+		也即将init_mm的页表中的该地址在页表项中的值直接设置到传入的页表中
+		pgd_offset_pgd(pgdp, FIXADDR_START)：获取对应的pgd项
+		READ_ONCE(*pgd_offset_k(FIXADDR_START))：获取该FIXADDR_START地址在init_mm的pgd页表项中的值
+		*/
 		set_pgd(pgd_offset_pgd(pgdp, FIXADDR_START),
 			READ_ONCE(*pgd_offset_k(FIXADDR_START)));
 	} else if (CONFIG_PGTABLE_LEVELS > 3) {
@@ -775,10 +791,13 @@ static void __init map_kernel(pgd_t *pgdp)
 		 * with 16k/4 levels, so we can simply reuse the pud level
 		 * entry instead.
 		 */
+		/* fixmap 与内核映射共享其顶级 pgd 条目。这仅在我们使用 16k/4 级别
+		运行时才会发生，因此我们可以简单地重用 pud 级别条目。 */
 		BUG_ON(!IS_ENABLED(CONFIG_ARM64_16K_PAGES));
 		bm_pgdp = pgd_offset_pgd(pgdp, FIXADDR_START);
 		bm_p4dp = p4d_offset(bm_pgdp, FIXADDR_START);
 		bm_pudp = pud_set_fixmap_offset(bm_p4dp, FIXADDR_START);
+		/* 在init_mm的页表中填充固定映射区域的pud表 */
 		pud_populate(&init_mm, bm_pudp, lm_alias(bm_pmd));
 		pud_clear_fixmap();
 	} else {
@@ -790,13 +809,15 @@ static void __init map_kernel(pgd_t *pgdp)
 
 void __init paging_init(void)
 {
-	/* 获得进行固定地址映射后的pgd表 */
+	/* 获得进行固定地址映射后的pgd表 也即对swapper_pg_dir进行固定地址映射 */
 	pgd_t *pgdp = pgd_set_fixmap(__pa_symbol(swapper_pg_dir));
 
 	/* 建立内核映射？ */
 	map_kernel(pgdp);
+	/* 对memblock的内存区域在swapper_pg_dir中建立映射 */
 	map_mem(pgdp);
 
+	/* 从init_mm中清除固定映射区域 */
 	pgd_clear_fixmap();
 
 	cpu_replace_ttbr1(lm_alias(swapper_pg_dir));
@@ -1266,6 +1287,7 @@ static inline pmd_t * fixmap_pmd(unsigned long addr)
 	return pmd_offset_kimg(pudp, addr);
 }
 
+/* LQ： */
 static inline pte_t * fixmap_pte(unsigned long addr)
 {
 	return &bm_pte[pte_index(addr)];
@@ -1353,6 +1375,10 @@ void __init early_fixmap_init(void)
  * Unusually, this is also called in IRQ context (ghes_iounmap_irq) so if we
  * ever need to use IPIs for TLB broadcasting, then we're in trouble here.
  */
+/* 
+不寻常的是，这在 IRQ 上下文中也被调用（ghes_iounmap_irq），因此如果我们将来需要使用 IPI 进行 TLB 广播，那么我们在这里可能会遇到问题。
+这里应该是针对的启动阶段的固定地址映射区间的设置
+*/
 void __set_fixmap(enum fixed_addresses idx,
 			       phys_addr_t phys, pgprot_t flags)
 {

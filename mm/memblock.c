@@ -156,6 +156,7 @@ static __refdata struct memblock_type *memblock_memory = &memblock.memory;
 
 static int memblock_debug __initdata_memblock;
 static bool system_has_some_mirror __initdata_memblock = false;
+/* 在我们了解不适合分配的保留内存区域之前，不允许调整大小 */
 static int memblock_can_resize __initdata_memblock;
 static int memblock_memory_in_slab __initdata_memblock = 0;
 static int memblock_reserved_in_slab __initdata_memblock = 0;
@@ -209,6 +210,7 @@ bool __init_memblock memblock_overlaps_region(struct memblock_type *type,
  * Return:
  * Found address on success, 0 on failure.
  */
+/* 从指定的node中查找内存 */
 static phys_addr_t __init_memblock
 __memblock_find_range_bottom_up(phys_addr_t start, phys_addr_t end,
 				phys_addr_t size, phys_addr_t align, int nid,
@@ -417,6 +419,7 @@ static int __init_memblock memblock_double_array(struct memblock_type *type,
 	/* We don't allow resizing until we know about the reserved regions
 	 * of memory that aren't suitable for allocation
 	 */
+	/* 在我们了解不适合分配的保留内存区域之前，不允许调整大小 */
 	if (!memblock_can_resize)
 		return -1;
 
@@ -1180,6 +1183,12 @@ void __init_memblock __next_mem_range_rev(u64 *idx, int nid,
 /*
  * Common iterator interface used to define for_each_mem_pfn_range().
  */
+/* 在memblock的执行类型中查找所属node对应的region的地址范围
+nid：指定节点类型
+out_start_pfn：region起始地址向上对齐的地址
+out_end_pfn：region结束地址向下对齐的地址    也即标识的这段区域是肯定在该region内的
+out_nid：所遍历的节点的node id
+ */
 void __init_memblock __next_mem_pfn_range(int *idx, int nid,
 				unsigned long *out_start_pfn,
 				unsigned long *out_end_pfn, int *out_nid)
@@ -1188,12 +1197,15 @@ void __init_memblock __next_mem_pfn_range(int *idx, int nid,
 	struct memblock_region *r;
 	int r_nid;
 
+	/* 遍历memory类型下的所有region */
 	while (++*idx < type->cnt) {
 		r = &type->regions[*idx];
+		/* 获取该region对应的node */
 		r_nid = memblock_get_region_node(r);
 
 		if (PFN_UP(r->base) >= PFN_DOWN(r->base + r->size))
 			continue;
+		/* 遍历属于nid的所有region */
 		if (nid == MAX_NUMNODES || nid == r_nid)
 			break;
 	}
@@ -1223,6 +1235,19 @@ void __init_memblock __next_mem_pfn_range(int *idx, int nid,
  * Return:
  * 0 on success, -errno on failure.
  */
+/* 
+* memblock_set_node - 设置内存块区域的节点 ID
+* @base: 要设置节点 ID 的区域的基址
+* @size: 要设置节点 ID 的区域的大小
+* @type: 要设置节点 ID 的内存块类型
+* @nid: 要设置的节点 ID
+*
+* 将 [@base, @base + @size) 范围内的 @type 类型的内存块的 nid 设置为 @nid。
+* 跨越区域边界的区域会根据需要进行拆分。
+*
+* 返回值：
+* 成功时返回 0，失败时返回 -errno。
+*/
 int __init_memblock memblock_set_node(phys_addr_t base, phys_addr_t size,
 				      struct memblock_type *type, int nid)
 {
@@ -1332,6 +1357,30 @@ __next_mem_pfn_range_in_zone(u64 *idx, struct zone *zone,
  * Return:
  * Physical address of allocated memory block on success, %0 on failure.
  */
+/* 
+* memblock_alloc_range_nid - 分配启动内存块
+* @size: 要分配的内存块大小，单位为字节
+* @align: 区域的对齐和块的大小
+* @start: 要分配的内存区域的下界（物理地址）
+* @end: 要分配的内存区域的上界（物理地址）
+* @nid: 要查找的空闲区的节点 ID，%NUMA_NO_NODE 表示任何节点
+* @exact_nid: 控制是否严格按照节点进行分配
+*
+* 如果 @end == %MEMBLOCK_ALLOC_ACCESSIBLE，分配将在
+* memblock.current_limit 限制的内存区域中执行。
+*
+* 如果指定的节点无法容纳请求的内存且 @exact_nid
+* 为 false，则分配会回退到系统中的任何节点。
+*
+* 对于具有内存镜像的系统，首先会尝试从启用镜像的区域进行分配，
+* 然后再从任何内存区域重试分配。
+*
+* 此外，函数使用 kmemleak_alloc_phys 将已分配的启动内存块的
+* min_count 设置为 0，以确保它不会被报告为内存泄漏。
+*
+* 返回值：
+* 成功时返回分配的内存块的物理地址，失败时返回 %0。
+*/
 phys_addr_t __init memblock_alloc_range_nid(phys_addr_t size,
 					phys_addr_t align, phys_addr_t start,
 					phys_addr_t end, int nid,
@@ -1350,6 +1399,7 @@ phys_addr_t __init memblock_alloc_range_nid(phys_addr_t size,
 	}
 
 again:
+	/* 从指定的node中查找内存 */
 	found = memblock_find_in_range_node(size, align, start, end, nid,
 					    flags);
 	if (found && !memblock_reserve(found, size))
@@ -1381,6 +1431,10 @@ done:
 		 * of these blocks are only referred via the physical
 		 * address which is not looked up by kmemleak.
 		 */
+		/* 
+		* min_count 被设置为 0，这样 memblock 分配的块就永远不会被报告为泄漏。
+		* 这是因为这些块中的许多仅通过物理地址进行引用，而在 kmemleak 中不会对其进行查找
+		*/
 		kmemleak_alloc_phys(found, size, 0, 0);
 
 	return found;
@@ -1420,6 +1474,17 @@ phys_addr_t __init memblock_phys_alloc_range(phys_addr_t size,
  * Return: physical address of the allocated memory block on success,
  * %0 on failure.
  */
+/* 
+* memblock_phys_alloc_try_nid - 从指定的 NUMA 节点分配一个内存块
+* @size: 要分配的内存块大小，单位为字节
+* @align: 区域的对齐和块的大小
+* @nid: 要查找的空闲区的节点 ID，%NUMA_NO_NODE 表示任何节点
+*
+* 从指定的 NUMA 节点分配内存块。如果该节点没有可用内存，
+* 则尝试从系统中的任何节点进行分配。
+*
+* 返回值：成功时返回分配的内存块的物理地址，失败时返回 %0。
+*/
 phys_addr_t __init memblock_phys_alloc_try_nid(phys_addr_t size, phys_addr_t align, int nid)
 {
 	return memblock_alloc_range_nid(size, align, 0,
@@ -1496,6 +1561,21 @@ static void * __init memblock_alloc_internal(
  * Return:
  * Virtual address of allocated memory block on success, NULL on failure.
  */
+/* 
+* memblock_alloc_exact_nid_raw - 在特定节点上分配引导内存块
+* 不会将内存置为零
+* @size: 要分配的内存块大小（以字节为单位）
+* @align: 区域和块大小的对齐方式
+* @min_addr: 优先分配的内存区域的下限（物理地址）
+* @max_addr: 优先分配的内存区域的上限（物理地址），或者使用 %MEMBLOCK_ALLOC_ACCESSIBLE 
+*	      仅从受 memblock.current_limit 限制的内存中分配
+* @nid: 要查找的空闲区域的 nid，%NUMA_NO_NODE 表示任意节点
+*
+* 公共函数，如果启用了，提供额外的调试信息（包括调用者信息）。不会将分配的内存置为零。
+*
+* 返回：
+* 成功时返回分配的内存块的虚拟地址，失败时返回 NULL。
+*/
 void * __init memblock_alloc_exact_nid_raw(
 			phys_addr_t size, phys_addr_t align,
 			phys_addr_t min_addr, phys_addr_t max_addr,
@@ -1507,6 +1587,7 @@ void * __init memblock_alloc_exact_nid_raw(
 		     __func__, (u64)size, (u64)align, nid, &min_addr,
 		     &max_addr, (void *)_RET_IP_);
 
+	/* 内存分配 */
 	ptr = memblock_alloc_internal(size, align,
 					   min_addr, max_addr, nid, true);
 	if (ptr && size > 0)
@@ -1570,6 +1651,20 @@ void * __init memblock_alloc_try_nid_raw(
  * Return:
  * Virtual address of allocated memory block on success, NULL on failure.
  */
+/* 
+* memblock_alloc_try_nid - 分配引导内存块
+* @size: 要分配的内存块大小（以字节为单位）
+* @align: 区域和块大小的对齐方式
+* @min_addr: 优先分配的内存区域的下限（物理地址）
+* @max_addr: 优先分配的内存区域的上限（物理地址），或者使用 %MEMBLOCK_ALLOC_ACCESSIBLE 
+*	      仅从受 memblock.current_limit 限制的内存中分配
+* @nid: 要查找的空闲区域的 nid，%NUMA_NO_NODE 表示任意节点
+*
+* 公共函数，如果启用了，提供额外的调试信息（包括调用者信息）。此函数会将分配的内存置为零。
+*
+* 返回：
+* 成功时返回分配的内存块的虚拟地址，失败时返回 NULL。
+*/
 void * __init memblock_alloc_try_nid(
 			phys_addr_t size, phys_addr_t align,
 			phys_addr_t min_addr, phys_addr_t max_addr,
@@ -1580,6 +1675,7 @@ void * __init memblock_alloc_try_nid(
 	memblock_dbg("%s: %llu bytes align=0x%llx nid=%d from=%pa max_addr=%pa %pS\n",
 		     __func__, (u64)size, (u64)align, nid, &min_addr,
 		     &max_addr, (void *)_RET_IP_);
+	/* 从指定node中分配内存 */
 	ptr = memblock_alloc_internal(size, align,
 					   min_addr, max_addr, nid, false);
 	if (ptr)

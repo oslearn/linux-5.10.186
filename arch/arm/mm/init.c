@@ -109,6 +109,7 @@ void __init setup_dma_zone(const struct machine_desc *mdesc)
 static void __init zone_sizes_init(unsigned long min, unsigned long max_low,
 	unsigned long max_high)
 {
+	/* 保存了每个zone的最大pfn的值 */
 	unsigned long max_zone_pfn[MAX_NR_ZONES] = { 0 };
 
 #ifdef CONFIG_ZONE_DMA
@@ -246,8 +247,10 @@ void __init arm_memblock_init(const struct machine_desc *mdesc)
 
 void __init bootmem_init(void)
 {
+	
 	memblock_allow_resize();
 
+	/* 获取物理内存区间大小 */
 	find_limits(&min_low_pfn, &max_low_pfn, &max_pfn);
 
 	early_memtest((phys_addr_t)min_low_pfn << PAGE_SHIFT,
@@ -257,6 +260,9 @@ void __init bootmem_init(void)
 	 * sparse_init() tries to allocate memory from memblock, so must be
 	 * done after the fixed reservations
 	 */
+	/* 稀疏内存初始化 */
+	/* 启动并运行bootmem分配器，对于ARM32位系统，该功能不支持，几乎没有做什么
+	LQ：具体不清楚，这里也暂时跳过 */
 	sparse_init();
 
 	/*
@@ -264,6 +270,10 @@ void __init bootmem_init(void)
 	 * the sparse mem_map arrays initialized by sparse_init()
 	 * for memmap_init_zone(), otherwise all PFNs are invalid.
 	 */
+	/* 现在释放内存 - free_area_init 需要通过 sparse_init() 初始化的稀疏 mem_map 数组 
+		以便 memmap_init_zone() 使用，否则所有 PFN 都是无效的。 */
+	/* 初始化节点和管理区的一些数据项, 其中关键的是初始化了系统中各个内存域的页帧边界，
+	保存在max_zone_pfn数组，从min_low_pfn到max_low_pfn是ZONE_NORMAL，max_low_pfn到max_pfn是ZONE_HIGHMEM */
 	zone_sizes_init(min_low_pfn, max_low_pfn, max_pfn);
 }
 
