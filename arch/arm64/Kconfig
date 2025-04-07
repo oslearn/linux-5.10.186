@@ -1035,6 +1035,7 @@ config NUMA
 	  local memory of the CPU and add some more
 	  NUMA awareness to the kernel.
 
+#也即支持的node的个数、2^n 这里默认支持16个
 config NODES_SHIFT
 	int "Maximum NUMA Nodes (as a power of 2)"
 	range 1 10
@@ -1205,6 +1206,14 @@ config FORCE_MAX_ZONEORDER
 
 	  However for 4K, we choose a higher default value, 11 as opposed to 10, giving us
 	  4M allocations matching the default size used by generic code.
+	  #内核内存分配器将物理连续的内存块分为“zones”,每个区域是一个以二为底的幂次页数。此选项选择
+	  #内核在内存分配器中保持的最大二次幂。如果您需要分配非常大的物理连续内存块，则可能需要增加此值。
+
+	  #此配置选项实际上是最大阶数加一。例如，值为 11 意味着最大的空闲内存块是 2^10 页。
+
+	  #我们确保可以为每种配置分配到一个巨型页的大小。因此我们有：
+		#MAX_ORDER = (PMD_SHIFT - PAGE_SHIFT) + 1 => PAGE_SHIFT - 2
+	  #但是，对于 4K,我们选择一个更高的默认值 11,而不是 10,这样可以得到与通用代码使用的默认大小匹配的 4M 分配。
 
 config UNMAP_KERNEL_AT_EL0
 	bool "Unmap kernel when running in userspace (aka \"KAISER\")" if EXPERT

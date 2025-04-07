@@ -63,6 +63,7 @@ static inline struct page_ext *page_ext_next(struct page_ext *curr)
 #else /* !CONFIG_PAGE_EXTENSION */
 struct page_ext;
 
+/* 没有定义CONFIG_PAGE_EXTENSION场景 */
 static inline void pgdat_page_ext_init(struct pglist_data *pgdat)
 {
 }

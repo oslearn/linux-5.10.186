@@ -640,6 +640,11 @@ static inline void smp_prepare_cpus(unsigned int maxcpus) { }
  * parsing is performed in place, and we should allow a component to
  * store reference of name/value for future reference.
  */
+/* 
+我们需要存储未修改的命令行以供将来参考。
+我们还需要存储已修改的命令行，因为参数解析是在原地进行的，并且我们应该允许组件存储名称/值的引用以供将来参考。
+*/
+/* 对命令行参数进行备份 */
 static void __init setup_command_line(char *command_line)
 {
 	size_t len, xlen = 0, ilen = 0;
@@ -750,6 +755,8 @@ noinline void __ref rest_init(void)
 }
 
 /* Check for early params. */
+/* parse_args("early options", cmdline, NULL, 0, 0, 0, NULL, do_early_param)
+也即会遍历命令行参数，并分别调用do_early_param进行解析 */
 static int __init do_early_param(char *param, char *val,
 				 const char *unused, void *arg)
 {
@@ -822,6 +829,7 @@ static inline void initcall_debug_enable(void)
 #endif
 
 /* Report memory auto-initialization states for this boot. */
+/* 报告本次启动的内存自动初始化状态。 */
 static void __init report_meminit(void)
 {
 	const char *stack;
@@ -849,12 +857,14 @@ static void __init report_meminit(void)
 /*
  * Set up kernel memory allocators
  */
+/* 设置内核内存分配器 */
 static void __init mm_init(void)
 {
 	/*
 	 * page_ext requires contiguous pages,
 	 * bigger than MAX_ORDER unless SPARSEMEM.
 	 */
+	/* page_ext 需要连续的页面，大小超过 MAX_ORDER，除非使用 SPARSEMEM。 */
 	page_ext_init_flatmem();
 	init_debug_pagealloc();
 	report_meminit();

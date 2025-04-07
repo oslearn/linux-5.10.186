@@ -253,6 +253,7 @@ static inline void log_buf_vmcoreinfo_setup(void)
 {
 }
 
+/* 没有定义CONFIG_PRINTK的情况下，才为NULL */
 static inline void setup_log_buf(int early)
 {
 }

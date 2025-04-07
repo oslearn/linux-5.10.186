@@ -107,6 +107,13 @@
  * Rounds @x up to next multiple of @y. If @y will always be a power
  * of 2, consider using the faster round_up().
  */
+/* 
+roundup - 向上取整到下一个指定的倍数
+@x: 要向上取整的值
+@y: 要取整到的倍数
+
+将 @x 向上取整到下一个 @y 的倍数。如果 @y 始终是 2 的幂，考虑使用更快的 round_up()。
+*/
 #define roundup(x, y) (					\
 {							\
 	typeof(y) __y = y;				\

@@ -40,6 +40,21 @@ config DEBUG_PAGEALLOC
 	  architectures. Even bigger overhead comes when the debugging is
 	  enabled by DEBUG_PAGEALLOC_ENABLE_DEFAULT or the debug_pagealloc
 	  command line parameter.
+	  #在调用 free_pages() 后，从内核线性映射中取消映射页面。
+
+      #具体的运行时启用情况会导致小幅或大幅的性能下降，但有助于发现某些类型的内存损坏。
+
+      #此外，随着页面的分配和释放，页面跟踪结构的状态将更频繁地检查，因为意外的状态变化通
+	  #常与内存损坏有相同原因（例如，双重释放、释放后使用）。这些检查的错误报告可以通过最后
+	  #一次分配和释放页面的堆栈跟踪进行增强，当同时选择并在启动时启用 PAGE_OWNER 时。
+
+      #对于不启用 ARCH_SUPPORTS_DEBUG_PAGEALLOC 的架构，在调用 free_pages() 后用毒性
+	  #模式填充页面，并在调用 alloc_pages() 前验证这些模式。此外，此选项无法与休眠功能一起
+	  #启用，因为这将导致在恢复后错误地发出内存损坏的警告，因为释放的页面并未保存到挂起图像中。
+
+      #默认情况下，此选项会带来小的开销，例如，在某些架构上不允许内核映射由大页面支持。
+	  #当通过 DEBUG_PAGEALLOC_ENABLE_DEFAULT 或 debug_pagealloc 命令行参数启用调试时，会带来更大的开销。
+
 
 config DEBUG_PAGEALLOC_ENABLE_DEFAULT
 	bool "Enable debug page memory allocations by default?"
@@ -64,6 +79,8 @@ config PAGE_OWNER
 	  for user-space helper.
 
 	  If unsure, say N.
+	  #该选项跟踪页面的所有者调用链，有助于查找 bare alloc_page() 的内存泄漏。
+	  #即使您在构建中包含此功能，默认情况下也是禁用的。您应该将 "page_owner=on" 作为启动参数传递以启用它。如果启用，将消耗相当多的内存。请参阅 tools/vm/page_owner_sort.c 以获取用户空间工具。
 
 config PAGE_POISONING
 	bool "Poison pages after freeing"

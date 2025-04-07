@@ -290,6 +290,15 @@ static void __free_pages_ok(struct page *page, unsigned int order,
  * TBD: should special case ZONE_DMA32 machines here - in those we normally
  * don't need any ZONE_NORMAL reservation
  */
+/* 
+在 lowmem_reserve sysctl 中设置为 256 和 32 的结果：
+1G 机器 -> （16M dma，800M-16M normal，1G-800M high）
+1G 机器 -> （16M dma，784M normal，224M high）
+NORMAL 分配将保留 784M/256 的 RAM 在 ZONE_DMA 中
+HIGHMEM 分配将保留 224M/32 的 RAM 在 ZONE_NORMAL 中
+HIGHMEM 分配将保留 (224M+784M)/256 的 RAM 在 ZONE_DMA 中
+待定：应该在这里特殊处理 ZONE_DMA32 机器 - 在这些机器上，我们通常不需要任何 ZONE_NORMAL 的保留。
+*/
 int sysctl_lowmem_reserve_ratio[MAX_NR_ZONES] = {
 #ifdef CONFIG_ZONE_DMA
 	[ZONE_DMA] = 256,
@@ -363,17 +372,22 @@ int watermark_boost_factor __read_mostly = 15000;
 #endif
 int watermark_scale_factor = 10;
 
+/* 不含高端内存的所有zone中可用内存页大小？ */
 static unsigned long nr_kernel_pages __initdata;
+/* 所有zone中可用内存的总大小 */
 static unsigned long nr_all_pages __initdata;
+/* DMA保留内存区域大小 */
 static unsigned long dma_reserve __initdata;
 
 /* 保存每个zone的pfn起始与结束地址 */
 static unsigned long arch_zone_lowest_possible_pfn[MAX_NR_ZONES] __initdata;
 static unsigned long arch_zone_highest_possible_pfn[MAX_NR_ZONES] __initdata;
+/*  */
 static unsigned long required_kernelcore __initdata;
 static unsigned long required_kernelcore_percent __initdata;
 static unsigned long required_movablecore __initdata;
 static unsigned long required_movablecore_percent __initdata;
+/* 记录每个node节点的可移动空间的起始pfn */
 static unsigned long zone_movable_pfn[MAX_NUMNODES] __initdata;
 static bool mirrored_kernelcore __meminitdata;
 
@@ -434,6 +448,7 @@ static inline bool __meminit early_page_uninitialised(unsigned long pfn)
  * Returns true when the remaining initialisation should be deferred until
  * later in the boot cycle when it can be parallelised.
  */
+/* 当剩余的初始化应该推迟到引导周期稍后时（以便可以并行化）时返回 true。 */
 static bool __meminit
 defer_init(int nid, unsigned long pfn, unsigned long end_pfn)
 {
@@ -481,23 +496,30 @@ static inline bool defer_init(int nid, unsigned long pfn, unsigned long end_pfn)
 #endif
 
 /* Return a pointer to the bitmap storing bits affecting a block of pages */
+/* 获取该page对应的section中保存的usemap空间指针 */
 static inline unsigned long *get_pageblock_bitmap(struct page *page,
 							unsigned long pfn)
 {
 #ifdef CONFIG_SPARSEMEM
+	/* mem_section->usage->pageblock_flags */
 	return section_to_usemap(__pfn_to_section(pfn));
 #else
 	return page_zone(page)->pageblock_flags;
 #endif /* CONFIG_SPARSEMEM */
 }
 
+/* 获取该pfn在pageblock位图中的偏移 */
 static inline int pfn_to_bitidx(struct page *page, unsigned long pfn)
 {
 #ifdef CONFIG_SPARSEMEM
+	/* 获取该pfn在该section中的idx */
 	pfn &= (PAGES_PER_SECTION-1);
 #else
+	/* 感觉像是如果没有使能稀疏内存，则才使用的pageblock
+	如果使能了稀疏内存，则pageblock和pageblock大小一致？？？？ */
 	pfn = pfn - round_down(page_zone(page)->zone_start_pfn, pageblock_nr_pages);
 #endif /* CONFIG_SPARSEMEM */
+	/* 获取该pfn在pageblock位图中的偏移 */
 	return (pfn >> pageblock_order) * NR_PAGEBLOCK_BITS;
 }
 
@@ -509,6 +531,14 @@ static inline int pfn_to_bitidx(struct page *page, unsigned long pfn)
  *
  * Return: pageblock_bits flags
  */
+/* 
+* get_pfnblock_flags_mask - 返回所请求的页面块（pageblock_nr_pages）页面组的标志
+ * @page: 关注的页面在块中的位置
+ * @pfn: 目标页面帧号
+ * @mask: 调用者感兴趣的位掩码
+ *
+ * 返回：页面块相关的标志位
+*/
 static __always_inline
 unsigned long __get_pfnblock_flags_mask(struct page *page,
 					unsigned long pfn,
@@ -545,11 +575,12 @@ static __always_inline int get_pfnblock_migratetype(struct page *page, unsigned 
  * @pfn: The target page frame number
  * @mask: mask of bits that the caller is interested in
  */
+/* 也即将该page对应的section中保存的usemap位图中的该pfn对应的位图设置为flags */
 /* 为一个 pageblock_nr_pages 大小的页面块设置请求的标志组
 @page: 感兴趣的块中的页面  
 @flags: 要设置的标志  
-@pfn: 目标页面框架编号  
-@mask: 调用者感兴趣的位掩码   */
+@pfn: 目标页面page对应的pfn  
+@mask: 每个成员对应的bit位掩码，也即每个成员占用的bit位数   */
 void set_pfnblock_flags_mask(struct page *page, unsigned long flags,
 					unsigned long pfn,
 					unsigned long mask)
@@ -558,20 +589,30 @@ void set_pfnblock_flags_mask(struct page *page, unsigned long flags,
 	unsigned long bitidx, word_bitidx;
 	unsigned long old_word, word;
 
+	/* 也即pageblock_bits的比特位宽为4bit */
 	BUILD_BUG_ON(NR_PAGEBLOCK_BITS != 4);
 	BUILD_BUG_ON(MIGRATE_TYPES > (1 << PB_migratetype_bits));
 
+	/* 获取该page对应的section中保存的usemap空间指针 该usemap就是按pageblock分配的位图 */
 	bitmap = get_pageblock_bitmap(page, pfn);
+	/* 获取该pfn在pageblock位图中的偏移 */
 	bitidx = pfn_to_bitidx(page, pfn);
+	/* long的偏移 */
 	word_bitidx = bitidx / BITS_PER_LONG;
+	/* 计算该pfn在指定long长度的bit位图中的偏移 */
 	bitidx &= (BITS_PER_LONG-1);
 
+	/* page_zone：获取该page所属的zone的结构体
+	   zone_spans_pfn：判断该pfn是否属于该zone区间内
+	*/
 	VM_BUG_ON_PAGE(!zone_spans_pfn(page_zone(page), pfn), page);
 
 	mask <<= bitidx;
 	flags <<= bitidx;
 
+	/* 获取该位图 */
 	word = READ_ONCE(bitmap[word_bitidx]);
+	/* 循环设置 */
 	for (;;) {
 		old_word = cmpxchg(&bitmap[word_bitidx], word, (word & ~mask) | flags);
 		if (word == old_word)
@@ -580,13 +621,14 @@ void set_pfnblock_flags_mask(struct page *page, unsigned long flags,
 	}
 }
 
-/* 设置一个pageblock大小的内存块的组属性 */
+/* 设置该page所在的pageblock大小的内存块的迁移属性 */
 void set_pageblock_migratetype(struct page *page, int migratetype)
 {
 	if (unlikely(page_group_by_mobility_disabled &&
 		     migratetype < MIGRATE_PCPTYPES))
 		migratetype = MIGRATE_UNMOVABLE;
 
+	/* node -> mem_section -> pageblock -> bits = migratetype */
 	set_pfnblock_flags_mask(page, (unsigned long)migratetype,
 				page_to_pfn(page), MIGRATETYPE_MASK);
 }
@@ -993,6 +1035,23 @@ buddy_merge_likely(unsigned long pfn, unsigned long buddy_pfn,
  *
  * -- nyc
  */
+/* 
+Buddy 系统分配器的释放函数。
+
+Buddy 系统的概念是维护一个直接映射的表（包含位值），用于各种“order”的内存块。
+最底层的表包含了可分配的最小内存单元（在这里是页面）的映射，而其上层的每一层
+都描述了来自下层的单位对，因此称为“伙伴”。
+
+在高层次上，这里发生的所有操作是将底层表项标记为可用，并根据需要向上传播更改，
+同时进行一些会计，以便与 VM 系统的其他部分良好配合。
+
+在每一层中，我们保留一个页面列表，这些页面是连续空闲页面的头部，其长度为 (1 << order)，
+并标记为 PageBuddy。页面的order记录在 page_private(page) 字段中。
+
+因此，当我们分配或释放一个页面时，可以推导出其他页面的状态。也就是说，如果我们分配了一个
+小块，并且两者都是空闲的，则区域的其余部分必须分割成多个块。如果一个块被释放，而其伙伴也空闲，
+则这会触发合并成一个更大块。
+*/
 
 static inline void __free_one_page(struct page *page,
 		unsigned long pfn,
@@ -1037,6 +1096,7 @@ continue_merging:
 		 * Our buddy is free or it is CONFIG_DEBUG_PAGEALLOC guard page,
 		 * merge with it and move up one order.
 		 */
+		/* 我们的伙伴是空闲的，或者是 CONFIG_DEBUG_PAGEALLOC 保护页，合并它并向上移动一个order */
 		if (page_is_guard(buddy))
 			clear_page_guard(zone, buddy, order, migratetype);
 		else
@@ -1055,6 +1115,13 @@ continue_merging:
 		 * We don't want to hit this code for the more frequent
 		 * low-order merging.
 		 */
+		/* 
+		* 如果我们在这里，这意味着订单大于或等于 pageblock_order。
+		* 我们希望防止在隔离的页面块和正常页面块之间合并空闲页面。
+		* 如果没有这些限制，页面块隔离可能会导致空闲页面或 CMA 的计数不正确。
+		*
+		* 我们不希望在更频繁的低order合并时触发此代码。
+		*/
 		if (unlikely(has_isolate_pageblock(zone))) {
 			int buddy_mt;
 
@@ -1213,6 +1280,7 @@ static void kernel_init_free_pages(struct page *page, int numpages)
 	kasan_enable_current();
 }
 
+/* 页检查 */
 static __always_inline bool free_pages_prepare(struct page *page,
 					unsigned int order, bool check_free)
 {
@@ -1237,6 +1305,7 @@ static __always_inline bool free_pages_prepare(struct page *page,
 	 * Check tail pages before head page information is cleared to
 	 * avoid checking PageCompound for order-0 pages.
 	 */
+	/* 在清除头页信息之前检查尾页，以避免对oder为0 的页面检查 PageCompound */
 	if (unlikely(order)) {
 		bool compound = PageCompound(page);
 		int i;
@@ -1449,17 +1518,28 @@ static void free_one_page(struct zone *zone,
 	spin_unlock(&zone->lock);
 }
 
+/* 
+page：page结构体指针
+pfn：该page对应的pfn
+zone：该pfn所属的zone
+nid：该pfn所属的nid
+ */
 static void __meminit __init_single_page(struct page *page, unsigned long pfn,
 				unsigned long zone, int nid)
 {
+	/* 清零 */
 	mm_zero_struct_page(page);
+	/* 在page.flags中保存zone、node、section idx */
 	set_page_links(page, zone, nid, pfn);
+	/*  */
 	init_page_count(page);
 	page_mapcount_reset(page);
 	page_cpupid_reset_last(page);
+	/* kasan相关 */
 	page_kasan_tag_reset(page);
 
 	INIT_LIST_HEAD(&page->lru);
+	/* arm64不涉及 */
 #ifdef WANT_PAGE_VIRTUAL
 	/* The shift won't overflow because ZONE_NORMAL is below 4G. */
 	if (!is_highmem_idx(zone))
@@ -1499,11 +1579,14 @@ static inline void init_reserved_page(unsigned long pfn)
  * marks the pages PageReserved. The remaining valid pages are later
  * sent to the buddy page allocator.
  */
+/* 初始化的页没有设置 PageReserved 标志。此函数会针对启动内存分配器分配的每个范围被调用，
+并将页面标记为 PageReserved。其余有效页面随后将传递给伙伴页分配器。 */
 void __meminit reserve_bootmem_region(phys_addr_t start, phys_addr_t end)
 {
 	unsigned long start_pfn = PFN_DOWN(start);
 	unsigned long end_pfn = PFN_UP(end);
 
+	/* 遍历每一个page */
 	for (; start_pfn < end_pfn; start_pfn++) {
 		if (pfn_valid(start_pfn)) {
 			struct page *page = pfn_to_page(start_pfn);
@@ -1525,7 +1608,7 @@ void __meminit reserve_bootmem_region(phys_addr_t start, phys_addr_t end)
 
 /* 释放多个页面
 page：页面起始page结构
-order：
+order：要释放到的order
  */
 static void __free_pages_ok(struct page *page, unsigned int order,
 			    fpi_t fpi_flags)
@@ -1556,6 +1639,8 @@ void __free_pages_core(struct page *page, unsigned int order)
 	 * of all pages to 1 ("allocated"/"not free"). We have to set the
 	 * refcount of all involved pages to 0.
 	 */
+	/* 在初始化内存映射时，__init_single_page() 将所有页面的引用计数设置为 1
+	（“已分配”/“未释放”）。我们必须将所有相关页面的引用计数设置为 0。 */
 	prefetchw(p);
 	for (loop = 0; loop < (nr_pages - 1); loop++, p++) {
 		prefetchw(p + 1);
@@ -1571,6 +1656,7 @@ void __free_pages_core(struct page *page, unsigned int order)
 	 * Bypass PCP and place fresh pages right to the tail, primarily
 	 * relevant for memory onlining.
 	 */
+	/* 绕过 PCP，并将新页面直接放在尾部，这主要与内存上线相关。 */
 	__free_pages_ok(page, order, FPI_TO_TAIL);
 }
 
@@ -2575,6 +2661,8 @@ static void steal_suitable_fallback(struct zone *zone, struct page *page,
 	 * likelihood of future fallbacks. Wake kswapd now as the node
 	 * may be balanced overall and kswapd will not wake naturally.
 	 */
+	/* 提升水位线以增加回收压力，从而减少未来回退的可能性。现在唤醒 kswapd，
+	因为该节点可能总体上已经平衡，kswapd 不会自然唤醒。 */
 	if (boost_watermark(zone) && (alloc_flags & ALLOC_KSWAPD))
 		set_bit(ZONE_BOOSTED_WATERMARK, &zone->flags);
 
@@ -5350,6 +5438,16 @@ EXPORT_SYMBOL(free_pages_exact);
  *
  * Return: number of pages beyond high watermark.
  */
+/* 
+nr_free_zone_pages - 计算高水位线之外的页面数量
+
+@offset: 最高区域的索引
+nr_free_zone_pages() 函数计算在给定区域索引范围内，所有区域中超出高水位线的页面数量。
+对于每个区域，页面数量的计算方式为：
+nr_free_zone_pages = 管理页面数量 - 高水位线页面数量
+返回值: 超出高水位线的页面数量。
+*/
+/* 也即计算该cpu对应node在的offset之下type的zone的高于high水线的总内存大小 */
 static unsigned long nr_free_zone_pages(int offset)
 {
 	struct zoneref *z;
@@ -5358,12 +5456,17 @@ static unsigned long nr_free_zone_pages(int offset)
 	/* Just pick one node, since fallback list is circular */
 	unsigned long sum = 0;
 
+	/* 获得该cpu对应的node的对应的node_zonelists[]指针 */
 	struct zonelist *zonelist = node_zonelist(numa_node_id(), GFP_KERNEL);
 
+	/* 遍历该zonelist中在给定offset之下的所有zone */
 	for_each_zone_zonelist(zone, z, zonelist, offset) {
+		/* 读取该zone管理的page大小 */
 		unsigned long size = zone_managed_pages(zone);
+		/* 获取高水线的值 */
 		unsigned long high = high_wmark_pages(zone);
 		if (size > high)
+			/* 如果管理的内存大小大于该zone的高水线，则将high以上的内存进行计算 */
 			sum += size - high;
 	}
 
@@ -5379,6 +5482,11 @@ static unsigned long nr_free_zone_pages(int offset)
  * Return: number of pages beyond high watermark within ZONE_DMA and
  * ZONE_NORMAL.
  */
+/* 
+nr_free_buffer_pages - 计算高水位线之外的页面数量
+nr_free_buffer_pages() 函数计算在 ZONE_DMA 和 ZONE_NORMAL 区域中超出高水位线的页面数量。
+返回值: ZONE_DMA 和 ZONE_NORMAL 区域中超出高水位线的页面数量。
+*/
 unsigned long nr_free_buffer_pages(void)
 {
 	return nr_free_zone_pages(gfp_zone(GFP_USER));
@@ -6193,7 +6301,7 @@ void __ref build_all_zonelists(pg_data_t *pgdat)
 		/* cpuset refresh routine should be here */
 	}
 	/* Get the number of free pages beyond high watermark in all zones. */
-	/* 该函数求出可处理的空页数 */
+	/* 该函数求出可处理的空页数  也即当前cpu对应node中高于high水位线的内存 */
 	vm_total_pages = nr_free_zone_pages(gfp_zone(GFP_HIGHUSER_MOVABLE));
 	/*
 	 * Disable grouping by mobility if the number of pages in the
@@ -6223,6 +6331,7 @@ void __ref build_all_zonelists(pg_data_t *pgdat)
 }
 
 /* If zone is ZONE_MOVABLE but memory is mirrored, it is an overlapped init */
+/* 如果区域是 ZONE_MOVABLE 但内存是镜像的，那么这就是一次重叠的初始化。 */
 static bool __meminit
 overlap_memmap_init(unsigned long zone, unsigned long *pfn)
 {
@@ -6253,6 +6362,24 @@ overlap_memmap_init(unsigned long zone, unsigned long *pfn)
  * (usually MIGRATE_MOVABLE). Besides setting the migratetype, no related
  * zone stats (e.g., nr_isolate_pageblock) are touched.
  */
+/* 
+最初所有页面都是保留的 - 一旦早期引导过程完成，空闲页面将通过 memblock_free_all() 
+被释放。非原子初始化，单次遍历。
+
+所有对齐的页面块（pageblocks）都被初始化为指定的迁移类型（通常为 MIGRATE_MOVABLE）。
+除了设置迁移类型外，不会触及相关的区（zone）统计信息（例如，nr_isolate_pageblock）。
+*/
+
+/* 
+size：区间大小
+nid：节点id
+zone：对应的zone idx
+start_pfn：该region的起始pfn
+zone_end_pfn：该zone的计数pfn
+context：内存属性  就两种，热补丁MEMINIT_HOTPLUG和启动时MEMINIT_EARLY
+altmap：NULL
+migratetype：迁移类型
+*/
 void __meminit memmap_init_zone(unsigned long size, int nid, unsigned long zone,
 		unsigned long start_pfn, unsigned long zone_end_pfn,
 		enum meminit_context context,
@@ -6282,11 +6409,13 @@ void __meminit memmap_init_zone(unsigned long size, int nid, unsigned long zone,
 	}
 #endif
 
+	/* 遍历每一个pfn，也即遍历每一个page */
 	for (pfn = start_pfn; pfn < end_pfn; ) {
 		/*
 		 * There can be holes in boot-time mem_map[]s handed to this
 		 * function.  They do not exist on hotplugged memory.
 		 */
+		/* 传递给这个函数的启动阶段 mem_map[] 中可能存在空洞。这些空洞在热插拔的内存中不存在。 */
 		if (context == MEMINIT_EARLY) {
 			if (overlap_memmap_init(zone, &pfn))
 				continue;
@@ -6294,6 +6423,7 @@ void __meminit memmap_init_zone(unsigned long size, int nid, unsigned long zone,
 				break;
 		}
 
+		/* 通过该pfn获得对应的page结构体指针 mem_section -> memmap[] */
 		page = pfn_to_page(pfn);
 		__init_single_page(page, pfn, zone, nid);
 		if (context == MEMINIT_HOTPLUG)
@@ -6304,6 +6434,9 @@ void __meminit memmap_init_zone(unsigned long size, int nid, unsigned long zone,
 		 * such that unmovable allocations won't be scattered all
 		 * over the place during system boot.
 		 */
+		/* 通常，我们希望将页面块标记为 MIGRATE_MOVABLE，以便在系统启动期间，不可移动的分配不会分散到各处。 */
+
+		/* 如果该pfn是pageblock对齐的 */
 		if (IS_ALIGNED(pfn, pageblock_nr_pages)) {
 			set_pageblock_migratetype(page, migratetype);
 			cond_resched();
@@ -6384,6 +6517,10 @@ void __ref memmap_init_zone_device(struct zone *zone,
 static void __meminit zone_init_free_lists(struct zone *zone)
 {
 	unsigned int order, t;
+	/* 
+	for (order = 0; order < MAX_ORDER; order++) \
+		for (type = 0; type < MIGRATE_TYPES; type++)
+	*/
 	for_each_migratetype_order(order, t) {
 		INIT_LIST_HEAD(&zone->free_area[order].free_list[t]);
 		zone->free_area[order].nr_free = 0;
@@ -6413,6 +6550,27 @@ static void __meminit zone_init_free_lists(struct zone *zone)
  *   zone/node above the hole except for the trailing pages in the last
  *   section that will be appended to the zone/node below.
  */
+/* 
+只有与 memblock.memory 所定义的范围相对应的 struct page 被零初始化，并在 memmap_init_zone_range()
+ 中通过 __init_single_page() 进行初始化。
+
+但是，可能会存在与 memblock.memory 中的空洞相对应的 struct page。这可能由于以下原因发生：
+- 物理内存银行的大小不一定是任意段大小的精确倍数。
+- 早期保留的内存可能未列入 memblock.memory 中。
+- 使用 memmap= 内核参数定义的内存布局可能与 memmap 段不完全对齐。
+
+显式初始化这些 struct page，以便：
+- 设置 PG_Reserved。
+- 如果空洞位于区域的中间，则区域和节点链接指向跨越该页面的区域和节点。
+- 如果空洞位于区域边界，则区域和节点链接指向相邻的区域/节点；在这种情况下，这些空洞中的页面将被添加到空洞上
+	方的区域/节点，除了最后一个段中最后的页面将被附加到空洞下方的区域/节点。
+*/
+/* 
+spfn:空洞起始pfn
+epfn：空洞结束地址
+zone：空洞所属的zone
+node：空洞所属的node
+*/
 static void __init init_unavailable_range(unsigned long spfn,
 					  unsigned long epfn,
 					  int zone, int node)
@@ -6421,12 +6579,16 @@ static void __init init_unavailable_range(unsigned long spfn,
 	u64 pgcnt = 0;
 
 	for (pfn = spfn; pfn < epfn; pfn++) {
+		/* 这里对pfn进行向下按pageblock对齐、判断该对齐后的pfn是否有效
+		如果该pageblock无效，则按pageblock大小进行检查下一个 */
 		if (!pfn_valid(ALIGN_DOWN(pfn, pageblock_nr_pages))) {
 			pfn = ALIGN_DOWN(pfn, pageblock_nr_pages)
 				+ pageblock_nr_pages - 1;
 			continue;
 		}
+		/* 对该pfn进行初始化 */
 		__init_single_page(pfn_to_page(pfn), pfn, zone, node);
+		/* 在page.flags中设置reserved标识 */
 		__SetPageReserved(pfn_to_page(pfn));
 		pgcnt++;
 	}
@@ -6443,6 +6605,11 @@ static inline void init_unavailable_range(unsigned long spfn,
 }
 #endif
 
+/* 
+zone：地址区间所属的zone
+start_pfh，end_pfn:区间地址
+hole_pfn：
+*/
 static void __init memmap_init_zone_range(struct zone *zone,
 					  unsigned long start_pfn,
 					  unsigned long end_pfn,
@@ -6452,15 +6619,18 @@ static void __init memmap_init_zone_range(struct zone *zone,
 	unsigned long zone_end_pfn = zone_start_pfn + zone->spanned_pages;
 	int nid = zone_to_nid(zone), zone_id = zone_idx(zone);
 
+	/* 获取该zone与该region区间的交集 */
 	start_pfn = clamp(start_pfn, zone_start_pfn, zone_end_pfn);
 	end_pfn = clamp(end_pfn, zone_start_pfn, zone_end_pfn);
 
 	if (start_pfn >= end_pfn)
 		return;
 
+	/* 遍历该交集的每个pfn，并初始化每个pfn对应的page、按pageblock设置迁移属性 */
 	memmap_init_zone(end_pfn - start_pfn, nid, zone_id, start_pfn,
 			  zone_end_pfn, MEMINIT_EARLY, NULL, MIGRATE_MOVABLE);
 
+	/* 判断在该region前是否存在空洞 */
 	if (*hole_pfn < start_pfn)
 		init_unavailable_range(*hole_pfn, start_pfn, zone_id, nid);
 
@@ -6473,12 +6643,15 @@ void __init __weak memmap_init(void)
 	unsigned long hole_pfn = 0;
 	int i, j, zone_id, nid;
 
+	/* 遍历memblock中的所有memory.region */
 	for_each_mem_pfn_range(i, MAX_NUMNODES, &start_pfn, &end_pfn, &nid) {
 		struct pglist_data *node = NODE_DATA(nid);
 
+		/* 遍历该内存区间所在的node的所有zone */
 		for (j = 0; j < MAX_NR_ZONES; j++) {
 			struct zone *zone = node->node_zones + j;
 
+			/* 如果该zone的内存大小为NULL，则继续 */
 			if (!populated_zone(zone))
 				continue;
 
@@ -6498,6 +6671,12 @@ void __init __weak memmap_init(void)
 	 * silence the compiler warining about zone_id set but not used;
 	 * for FLATMEM it is a nop anyway
 	 */
+	/*
+     * 初始化 [memory_end, section_end] 范围内的空洞进行内存映射。
+     * 将这个空洞内的页面追加到最后一个节点中的最高区（zone）。
+     * 对 init_unavailable_range() 的调用在 ifdef 之外，以消除编译器关于 zone_id 被设置但未使用的警告；
+     * 对于 FLATMEM 来说，这反正是一个无操作（nop）。
+     */
 	end_pfn = round_up(end_pfn, PAGES_PER_SECTION);
 	if (hole_pfn < end_pfn)
 #endif
@@ -6520,8 +6699,10 @@ static int zone_batchsize(struct zone *zone)
 	 * The per-cpu-pages pools are set to around 1000th of the
 	 * size of the zone.
 	 */
+	/* * 每个 CPU 的页面池设置为区域大小的约千分之一。 */
 	batch = zone_managed_pages(zone) / 1024;
 	/* But no more than a meg. */
+	/* * 但不超过一兆（meg）。 */
 	if (batch * PAGE_SIZE > 1024 * 1024)
 		batch = (1024 * 1024) / PAGE_SIZE;
 	batch /= 4;		/* We effectively *= 4 below */
@@ -6538,6 +6719,14 @@ static int zone_batchsize(struct zone *zone)
 	 * of pages of one half of the possible page colors
 	 * and the other with pages of the other colors.
 	 */
+	/* 
+	* 将批次限制为 2^n - 1 的值。发现使用 2 的幂值在某些情况下
+ * 更可能具有次优的缓存别名特性。
+ *
+ * 例如，如果两个任务交替分配页面批次，一个任务可能会
+ * 得到大量一种颜色的页面，而另一个任务则会得到
+ * 其他颜色的页面。
+	*/
 	batch = rounddown_pow_of_two(batch + batch/2) - 1;
 
 	return batch;
@@ -6691,9 +6880,12 @@ static __meminit void zone_pcp_init(struct zone *zone)
 	 * relies on the ability of the linker to provide the
 	 * offset of a (static) per cpu variable into the per cpu area.
 	 */
+	/* * 此时每个 CPU 的子系统尚未启动。以下代码依赖于链接器提供
+ * （静态）每个 CPU 变量在每个 CPU 区域中的偏移能力。 */
 	zone->pageset = &boot_pageset;
 
 	if (populated_zone(zone))
+	/* 打印该zone可用内存大小 */
 		printk(KERN_DEBUG "  %s zone: %lu pages, LIFO batch:%u\n",
 			zone->name, zone->present_pages,
 					 zone_batchsize(zone));
@@ -6765,19 +6957,26 @@ void __init get_pfn_range_for_nid(unsigned int nid,
  * assumption is made that zones within a node are ordered in monotonic
  * increasing memory addresses so that the "highest" populated zone is used
  */
+/* 
+* 这将找到可以用于 ZONE_MOVABLE 页的区域。假设一个节点内的区域是按照单调递增的内存地址排序的，因此将使用“最高”已占用的区域。
+*/
+/* 从最高的zone区间开始查找，找到第一个，也即递增地址排序的最后一个非空zone，设置为可移动的zone */
 static void __init find_usable_zone_for_movable(void)
 {
 	int zone_index;
 	for (zone_index = MAX_NR_ZONES - 1; zone_index >= 0; zone_index--) {
+		/* 如果最高地址的zone就是movable，则直接跳过 */
 		if (zone_index == ZONE_MOVABLE)
 			continue;
 
+		/* 查找第一个有效的zone，也即不为空的zone */
 		if (arch_zone_highest_possible_pfn[zone_index] >
 				arch_zone_lowest_possible_pfn[zone_index])
 			break;
 	}
 
 	VM_BUG_ON(zone_index == -1);
+	/* 将该zone配置以为movable zone */
 	movable_zone = zone_index;
 }
 
@@ -6791,6 +6990,16 @@ static void __init find_usable_zone_for_movable(void)
  * highest usable zone for ZONE_MOVABLE. This preserves the assumption that
  * zones within a node are in order of monotonic increases memory addresses
  */
+/*
+ * 架构提供的区域范围不包括 ZONE_MOVABLE
+ * 因为它的大小与架构无关。与其他区域不同，
+ * ZONE_MOVABLE 的起始点不是固定的。它可能在每个节点中不同，
+ * 具体取决于每个节点的大小以及内核核心的分配均匀程度。
+ * 这个辅助函数通过使用最高可用区域的末端来调整
+ * 架构为给定节点提供的区域范围，以适应 ZONE_MOVABLE。
+ * 这保留了节点内区域按内存地址单调递增的假设。 
+ */
+/* 用于在确认movable的区间的时候进行调整 */
 static void __init adjust_zone_range_for_zone_movable(int nid,
 					unsigned long zone_type,
 					unsigned long node_start_pfn,
@@ -6822,6 +7031,13 @@ static void __init adjust_zone_range_for_zone_movable(int nid,
  * Return the number of pages a zone spans in a node, including holes
  * present_pages = zone_spanned_pages_in_node() - zone_absent_pages_in_node()
  */
+/* 
+ * 返回一个节点中区域跨越的页数，包括空洞
+ * present_pages = zone_spanned_pages_in_node() - zone_absent_pages_in_node()
+*/
+/* 本质上就是判断该node的区间是否存在区间位于指定zone type的范围内，存在则通过zone_start_pfn 和 zone_end_pfn
+返回具体的区间范围，并ret为区间大小。
+否则不存在交集的话就直接ret=0 */
 static unsigned long __init zone_spanned_pages_in_node(int nid,
 					unsigned long zone_type,
 					unsigned long node_start_pfn,
@@ -6836,8 +7052,10 @@ static unsigned long __init zone_spanned_pages_in_node(int nid,
 		return 0;
 
 	/* Get the start and end of the zone */
+	/* 获取交集  也即该node中指定type zone的区间 */
 	*zone_start_pfn = clamp(node_start_pfn, zone_low, zone_high);
 	*zone_end_pfn = clamp(node_end_pfn, zone_low, zone_high);
+	/* 如果是movable zone，这里对该范围进行调整 */
 	adjust_zone_range_for_zone_movable(nid, zone_type,
 				node_start_pfn, node_end_pfn,
 				zone_start_pfn, zone_end_pfn);
@@ -6858,6 +7076,11 @@ static unsigned long __init zone_spanned_pages_in_node(int nid,
  * Return the number of holes in a range on a node. If nid is MAX_NUMNODES,
  * then all holes in the requested range will be accounted for.
  */
+/* 
+返回节点中特定范围内的空洞数量。如果 nid 是 MAX_NUMNODES，
+ * 那么请求范围内的所有空洞都会被计入。
+*/
+/* 也即计算指定node范围区间，不在memblock.memory区间内的pfn个数 */
 unsigned long __init __absent_pages_in_range(int nid,
 				unsigned long range_start_pfn,
 				unsigned long range_end_pfn)
@@ -6869,6 +7092,7 @@ unsigned long __init __absent_pages_in_range(int nid,
 	for_each_mem_pfn_range(i, nid, &start_pfn, &end_pfn, NULL) {
 		start_pfn = clamp(start_pfn, range_start_pfn, range_end_pfn);
 		end_pfn = clamp(end_pfn, range_start_pfn, range_end_pfn);
+		/* 计算不在有效区间的大小 */
 		nr_absent -= end_pfn - start_pfn;
 	}
 	return nr_absent;
@@ -6888,6 +7112,7 @@ unsigned long __init absent_pages_in_range(unsigned long start_pfn,
 }
 
 /* Return the number of page frames in holes in a zone on a node */
+/* 返回节点中一个zone内 空洞中的页框数量 */
 static unsigned long __init zone_absent_pages_in_node(int nid,
 					unsigned long zone_type,
 					unsigned long node_start_pfn,
@@ -6902,12 +7127,15 @@ static unsigned long __init zone_absent_pages_in_node(int nid,
 	if (!node_start_pfn && !node_end_pfn)
 		return 0;
 
+	/* 计算zone区间与指定node区间的交集部分 */
 	zone_start_pfn = clamp(node_start_pfn, zone_low, zone_high);
 	zone_end_pfn = clamp(node_end_pfn, zone_low, zone_high);
 
+	/* 如果是movable zone，则对该zone的地址范围进行调整 */
 	adjust_zone_range_for_zone_movable(nid, zone_type,
 			node_start_pfn, node_end_pfn,
 			&zone_start_pfn, &zone_end_pfn);
+	/* 与memblock.memory的region进行对齐，判断空洞pfn个数 */
 	nr_absent = __absent_pages_in_range(nid, zone_start_pfn, zone_end_pfn);
 
 	/*
@@ -6915,6 +7143,12 @@ static unsigned long __init zone_absent_pages_in_node(int nid,
 	 * Treat pages to be ZONE_MOVABLE in ZONE_NORMAL as absent pages
 	 * and vice versa.
 	 */
+	/* 
+	* ZONE_MOVABLE 的处理。
+     * 将 ZONE_NORMAL 中应视为 ZONE_MOVABLE 的页面视为缺失页面，
+     * 而反之亦然。
+	*/
+/* 也即可移动区间也视为空洞 */
 	if (mirrored_kernelcore && zone_movable_pfn[nid]) {
 		unsigned long start_pfn, end_pfn;
 		struct memblock_region *r;
@@ -6938,6 +7172,7 @@ static unsigned long __init zone_absent_pages_in_node(int nid,
 	return nr_absent;
 }
 
+/* 计算该pgdat node从起始pfn到结束pfn之间的page信息 */
 static void __init calculate_node_totalpages(struct pglist_data *pgdat,
 						unsigned long node_start_pfn,
 						unsigned long node_end_pfn)
@@ -6951,16 +7186,19 @@ static void __init calculate_node_totalpages(struct pglist_data *pgdat,
 		unsigned long spanned, absent;
 		unsigned long size, real_size;
 
+		/* 获取该node是否与指定的zone区间存在交集，如果存在则返回交集部分，也即该node中的该部分内存属于zone type */
 		spanned = zone_spanned_pages_in_node(pgdat->node_id, i,
 						     node_start_pfn,
 						     node_end_pfn,
 						     &zone_start_pfn,
 						     &zone_end_pfn);
+		/* 该node中，该zone类型下，空洞pfn个数 */
 		absent = zone_absent_pages_in_node(pgdat->node_id, i,
 						   node_start_pfn,
 						   node_end_pfn);
 
 		size = spanned;
+		/* 实际可用的空间 */
 		real_size = size - absent;
 
 		if (size)
@@ -6970,7 +7208,9 @@ static void __init calculate_node_totalpages(struct pglist_data *pgdat,
 		zone->spanned_pages = size;
 		zone->present_pages = real_size;
 
+		/* 该node下zone区间总内存大小 */
 		totalpages += size;
+		/* 该node下zone区间总可用内存大小 */
 		realtotalpages += real_size;
 	}
 
@@ -6988,6 +7228,14 @@ static void __init calculate_node_totalpages(struct pglist_data *pgdat,
  * round what is now in bits to nearest long in bits, then return it in
  * bytes.
  */
+/* 
+没有定义CONFIG_SPARSEMEM时：
+计算 zone->blockflags 的大小，结果以 unsigned long 形式返回。
+
+首先，确保 zonesize 是 pageblock_order 的整数倍，通过向上取整来实现。然后，使用每个
+ pageblock 的 1 NR_PAGEBLOCK_BITS 位数来计算。最后，将当前的位数四舍五入到最近的长整型位数，
+ 然后将其转换为字节并返回。
+*/
 static unsigned long __init usemap_size(unsigned long zone_start_pfn, unsigned long zonesize)
 {
 	unsigned long usemapsize;
@@ -7001,6 +7249,12 @@ static unsigned long __init usemap_size(unsigned long zone_start_pfn, unsigned l
 	return usemapsize / 8;
 }
 
+/* 
+没有定义CONFIG_SPARSEMEM时：
+为该zone分配usemap空间，并将地址保存到pageblock_flags
+zone：zone结构体指针
+zonesize：包括空洞在内的总大小
+*/
 static void __ref setup_usemap(struct pglist_data *pgdat,
 				struct zone *zone,
 				unsigned long zone_start_pfn,
@@ -7010,6 +7264,7 @@ static void __ref setup_usemap(struct pglist_data *pgdat,
 	unsigned long usemapsize = usemap_size(zone_start_pfn, zonesize);
 	zone->pageblock_flags = NULL;
 	if (usemapsize) {
+		/* 为usemap分配空间 */
 		zone->pageblock_flags =
 			memblock_alloc_node(usemapsize, SMP_CACHE_BYTES,
 					    pgdat->node_id);
@@ -7019,6 +7274,7 @@ static void __ref setup_usemap(struct pglist_data *pgdat,
 	}
 }
 #else
+/* 定义CONFIG_SPARSEMEM时 */
 static inline void setup_usemap(struct pglist_data *pgdat, struct zone *zone,
 				unsigned long zone_start_pfn, unsigned long zonesize) {}
 #endif /* CONFIG_SPARSEMEM */
@@ -7026,7 +7282,7 @@ static inline void setup_usemap(struct pglist_data *pgdat, struct zone *zone,
 #ifdef CONFIG_HUGETLB_PAGE_SIZE_VARIABLE
 
 /* Initialise the number of pages represented by NR_PAGEBLOCK_BITS */
-仅ia64和ppc架构支持
+/* 仅ia64和ppc架构支持 */
 void __init set_pageblock_order(void)
 {
 	unsigned int order;
@@ -7061,6 +7317,11 @@ void __init set_pageblock_order(void)
 
 #endif /* CONFIG_HUGETLB_PAGE_SIZE_VARIABLE */
 
+/* 
+计算用于保存page结构体的内存空间的大小 
+spanned_pages：总大小（含空洞）
+present_pages：可使用的内存大小
+*/
 static unsigned long __init calc_memmap_size(unsigned long spanned_pages,
 						unsigned long present_pages)
 {
@@ -7108,21 +7369,35 @@ static void pgdat_init_kcompactd(struct pglist_data *pgdat)
 static void pgdat_init_kcompactd(struct pglist_data *pgdat) {}
 #endif
 
+/* 
+
+*/
 static void __meminit pgdat_init_internals(struct pglist_data *pgdat)
 {
+	/* if defined(CONFIG_MEMORY_HOTPLUG) || defined(CONFIG_DEFERRED_STRUCT_PAGE_INIT)
+	or NULL */
 	pgdat_resize_init(pgdat);
 
+	/* 依赖TRANSPARENT_HUGEPAGE 透明巨页，否则为NULL */
 	pgdat_init_split_queue(pgdat);
+	/* CONFIG_COMPACTION 内存压缩相关，否则为NULL */
 	pgdat_init_kcompactd(pgdat);
 
 	init_waitqueue_head(&pgdat->kswapd_wait);
 	init_waitqueue_head(&pgdat->pfmemalloc_wait);
 
+	/* 依赖CONFIG_PAGE_EXTENSION，默认为NULL */
 	pgdat_page_ext_init(pgdat);
 	spin_lock_init(&pgdat->lru_lock);
 	lruvec_init(&pgdat->__lruvec);
 }
 
+/* 
+zone：对应到节点的zone结构体
+idx：type类型索引
+nid：节点id
+remaining_pages：该zone除开memmap区域外的空间大小
+*/
 static void __meminit zone_init_internals(struct zone *zone, enum zone_type idx, int nid,
 							unsigned long remaining_pages)
 {
@@ -7163,6 +7438,15 @@ void __ref free_area_init_core_hotplug(int nid)
  * NOTE: pgdat should get zeroed by caller.
  * NOTE: this function is only called during early init.
  */
+/* 
+* 设置zone数据结构：
+ *   - 将所有页面标记为保留
+ *   - 将所有内存队列标记为空
+ *   - 清除内存位图
+ *
+ * 注意：pgdat 应由调用者初始化为零。
+ * 注意：此函数仅在早期初始化期间调用。
+*/
 static void __init free_area_init_core(struct pglist_data *pgdat)
 {
 	enum zone_type j;
@@ -7172,6 +7456,7 @@ static void __init free_area_init_core(struct pglist_data *pgdat)
 	pgdat->per_cpu_nodestats = &boot_nodestats;
 
 	for (j = 0; j < MAX_NR_ZONES; j++) {
+	/* 遍历该node的zone */
 		struct zone *zone = pgdat->node_zones + j;
 		unsigned long size, freesize, memmap_pages;
 		unsigned long zone_start_pfn = zone->zone_start_pfn;
@@ -7184,27 +7469,34 @@ static void __init free_area_init_core(struct pglist_data *pgdat)
 		 * is used by this zone for memmap. This affects the watermark
 		 * and per-cpu initialisations
 		 */
+		/* 调整 freesize，以考虑该区域用于 memmap 的内存量。这会影响水位线和每个 CPU 的初始化。 */
 		/* 计算用于memmap（保存该node物理内存page结构体）的所需页空间大小 */
 		memmap_pages = calc_memmap_size(size, freesize);
 		if (!is_highmem_idx(j)) {
+		/* is_highmem_idx arm64默认返回0 也即会走该分支 */
 			if (freesize >= memmap_pages) {
+				/* 预留了memmap空间 */
 				freesize -= memmap_pages;
 				if (memmap_pages)
+					/* 打印该zone对应的memmap使用内存大小信息 */
 					printk(KERN_DEBUG
 					       "  %s zone: %lu pages used for memmap\n",
 					       zone_names[j], memmap_pages);
 			} else
+			/* 打印告警信息 */
 				pr_warn("  %s zone: %lu pages exceeds freesize %lu\n",
 					zone_names[j], memmap_pages, freesize);
 		}
 
 		/* Account for reserved pages */
+		/* 仅x86支持 */
 		if (j == 0 && freesize > dma_reserve) {
 			freesize -= dma_reserve;
 			printk(KERN_DEBUG "  %s zone: %lu pages reserved\n",
 					zone_names[0], dma_reserve);
 		}
 
+		/* 如果不是高端内存区域 arm64中默认不存在，因此这里会走到该分支 */
 		if (!is_highmem_idx(j))
 			nr_kernel_pages += freesize;
 		/* Charge for highmem memmap if there are enough kernel pages */
@@ -7217,14 +7509,18 @@ static void __init free_area_init_core(struct pglist_data *pgdat)
 		 * when the bootmem allocator frees pages into the buddy system.
 		 * And all highmem pages will be managed by the buddy system.
 		 */
+		/* * 在此设置低内存的近似值，当引导内存分配器将页面释放到伙伴系统时，它将被调整。
+		 * 所有高内存页面将由伙伴系统管理。 */
 		zone_init_internals(zone, j, nid, freesize);
 
 		if (!size)
 			continue;
 
 		set_pageblock_order();
+		/* 这里的size为包括空洞在内的总大小 为该zone分配usemap空间，保存在 */
 		setup_usemap(pgdat, zone, zone_start_pfn, size);
 		init_currently_empty_zone(zone, zone_start_pfn, size);
+		/* arm64下该函数为NULL */
 		arch_memmap_init(size, nid, j, zone_start_pfn);
 	}
 }
@@ -7288,6 +7584,7 @@ static inline void pgdat_set_deferred_range(pg_data_t *pgdat)
 static inline void pgdat_set_deferred_range(pg_data_t *pgdat) {}
 #endif
 
+/* nid：node id */
 static void __init free_area_init_node(int nid)
 {
 	/* 在NUMA有多个节点，而每个节点内，访问内存的时间是相同的，不同的节点，
@@ -7300,8 +7597,10 @@ static void __init free_area_init_node(int nid)
 	unsigned long end_pfn = 0;
 
 	/* pg_data_t should be reset to zero when it's allocated */
+	/* 分配时应将 pg_data_t 重置为零。 */
 	WARN_ON(pgdat->nr_zones || pgdat->kswapd_highest_zoneidx);
 
+	/* 查找该节点的pfn区间 */
 	get_pfn_range_for_nid(nid, &start_pfn, &end_pfn);
 
 	pgdat->node_id = nid;
@@ -7319,6 +7618,7 @@ static void __init free_area_init_node(int nid)
 	/* 初始化节点的局部映射地址，即pg_data_t->node_mem_map。在NUMA中，全局mem_map指向系统
 	第一个节点的地址，系统中每个节点的起始地址，都对应在全局mem_map的某个位置。在UMA中，
 	全局mem_map就是节点的node_mem_map */
+	/* 依赖CONFIG_FLAT_NODE_MEM_MAP宏，SPARSEMEM场景下为空函数 */
 	alloc_node_mem_map(pgdat);
 	/* 由于CONFIG_DEFERRED_STRUCT_PAGE_INIT未定义，该函数为空 */
 	pgdat_set_deferred_range(pgdat);
@@ -7336,7 +7636,7 @@ void __init free_area_init_memoryless_node(int nid)
 /*
  * Figure out the number of possible node ids.
  */
-/* 获取possible位图中获取 node的数量 */
+/* 通过节点的possible位图中获取 node的最大数量 */
 void __init setup_nr_node_ids(void)
 {
 	unsigned int highest;
@@ -7402,6 +7702,11 @@ unsigned long __init node_map_pfn_alignment(void)
  * Return: the minimum PFN based on information provided via
  * memblock_set_node().
  */
+/* 
+* find_min_pfn_with_active_regions - 查找注册的最小 PFN
+*
+* 返回：基于通过 memblock_set_node() 提供的信息的最小 PFN。
+*/
 unsigned long __init find_min_pfn_with_active_regions(void)
 {
 	return PHYS_PFN(memblock_start_of_DRAM());
@@ -7412,6 +7717,12 @@ unsigned long __init find_min_pfn_with_active_regions(void)
  * Sum pages in active regions for movable zone.
  * Populate N_MEMORY for calculating usable_nodes.
  */
+/* 
+* early_calculate_totalpages()
+* 计算可移动区域中活动区域的页面总数。
+* 填充 N_MEMORY 用于计算可用节点数。
+*/
+/* 返回memblock中的所有memory的page个数 */
 static unsigned long __init early_calculate_totalpages(void)
 {
 	unsigned long totalpages = 0;
@@ -7434,6 +7745,10 @@ static unsigned long __init early_calculate_totalpages(void)
  * memory. When they don't, some nodes will have more kernelcore than
  * others
  */
+/* 
+* 查找每个节点中可移动区域开始的 PFN。内核内存在节点之间均匀分配，只要节点具有足够的内存。
+当内存不足时，某些节点的内核内存将比其他节点更多。
+*/
 static void __init find_zone_movable_pfns_for_nodes(void)
 {
 	int i, nid;
@@ -7441,17 +7756,21 @@ static void __init find_zone_movable_pfns_for_nodes(void)
 	unsigned long kernelcore_node, kernelcore_remaining;
 	/* save the state before borrow the nodemask */
 	nodemask_t saved_node_state = node_states[N_MEMORY];
+	/* memblock.memory中的所有page个数 */
 	unsigned long totalpages = early_calculate_totalpages();
+	/* 使用的节点个数 */
 	int usable_nodes = nodes_weight(node_states[N_MEMORY]);
 	struct memblock_region *r;
 
 	/* Need to find movable_zone earlier when movable_node is specified. */
+	/* 查找第一个可移动的zone */
 	find_usable_zone_for_movable();
 
 	/*
 	 * If movable_node is specified, ignore kernelcore and movablecore
 	 * options.
 	 */
+	/* CONFIG_MEMORY_HOTPLUG相关，默认返回false */
 	if (movable_node_is_enabled()) {
 		for_each_mem_region(r) {
 			if (!memblock_is_hotpluggable(r))
@@ -7471,6 +7790,7 @@ static void __init find_zone_movable_pfns_for_nodes(void)
 	/*
 	 * If kernelcore=mirror is specified, ignore movablecore option
 	 */
+	/* 如果指定了 kernelcore=mirror，则忽略 movablecore 选项  这里默认视为0 */
 	if (mirrored_kernelcore) {
 		bool mem_below_4gb_not_mirrored = false;
 
@@ -7502,6 +7822,7 @@ static void __init find_zone_movable_pfns_for_nodes(void)
 	 * If kernelcore=nn% or movablecore=nn% was specified, calculate the
 	 * amount of necessary memory.
 	 */
+	/* 如果指定了 kernelcore=nn% 或 movablecore=nn%，则计算所需的内存量。  同样默认false */
 	if (required_kernelcore_percent)
 		required_kernelcore = (totalpages * 100 * required_kernelcore_percent) /
 				       10000UL;
@@ -7517,6 +7838,8 @@ static void __init find_zone_movable_pfns_for_nodes(void)
 	 * will be used for required_kernelcore if it's greater than
 	 * what movablecore would have allowed.
 	 */
+	/* * 如果指定了 movablecore=，则计算与之对应的 kernelcore 的大小，以便用于任何分配类型的可用内存均匀分布。
+	如果同时指定了 kernelcore 和 movablecore，则将使用 kernelcore 的值作为 required_kernelcore，前提是它大于 movablecore 所允许的大小。 */
 	if (required_movablecore) {
 		unsigned long corepages;
 
@@ -7654,7 +7977,9 @@ static void check_for_memory(pg_data_t *pgdat, int nid)
 	enum zone_type zone_type;
 
 	for (zone_type = 0; zone_type <= ZONE_MOVABLE - 1; zone_type++) {
+		/* 遍历所有node中的zone */
 		struct zone *zone = &pgdat->node_zones[zone_type];
+		/* 判断该zone是否存在内存 */
 		if (populated_zone(zone)) {
 			if (IS_ENABLED(CONFIG_HIGHMEM))
 				node_set_state(nid, N_HIGH_MEMORY);
@@ -7669,6 +7994,9 @@ static void check_for_memory(pg_data_t *pgdat, int nid)
  * Some architecturs, e.g. ARC may have ZONE_HIGHMEM below ZONE_NORMAL. For
  * such cases we allow max_zone_pfn sorted in the descending order
  */
+/* 
+* 一些架构，例如 ARC，可能会将 ZONE_HIGHMEM 放在 ZONE_NORMAL 之下。对于这种情况，我们允许 max_zone_pfn 按降序排序。
+*/
 bool __weak arch_has_descending_max_zone_pfns(void)
 {
 	return false;
@@ -7688,6 +8016,16 @@ bool __weak arch_has_descending_max_zone_pfns(void)
  * at arch_max_dma_pfn.
  */
 /* 
+* free_area_init - 初始化所有 pg_data_t 和zone数据
+* @max_zone_pfn: 每个区域的最大 PFN 数组
+*
+* 这将为系统中每个活动节点调用 free_area_init_node()。
+* 使用 memblock_set_node() 提供的页面范围，计算每个节点中每个区域的大小及其空洞。
+* 如果两个相邻区域之间的最大 PFN 匹配，则假定该区域为空。
+* 例如，如果 arch_max_dma_pfn == arch_max_dma32_pfn，则假定 arch_max_dma32_pfn 没有页面。
+* 还假定一个区域从前一个区域结束的地方开始。例如，ZONE_DMA32 从 arch_max_dma_pfn 开始。
+*/
+/* 
 max_zone_pfn：保存了支持的每个zone的最大pfn的值
  */
 void __init free_area_init(unsigned long *max_zone_pfn)
@@ -7702,7 +8040,9 @@ void __init free_area_init(unsigned long *max_zone_pfn)
 	memset(arch_zone_highest_possible_pfn, 0,
 				sizeof(arch_zone_highest_possible_pfn));
 
+	/* memblock.memory中的起始pfn */
 	start_pfn = find_min_pfn_with_active_regions();
+	/* arm64不涉及  默认返回false */
 	descending = arch_has_descending_max_zone_pfns();
 
 	/* 依次遍历每个zone */
@@ -7715,6 +8055,7 @@ void __init free_area_init(unsigned long *max_zone_pfn)
 		if (zone == ZONE_MOVABLE)
 			continue;
 
+		/* 计算指定类型zone的最低与最高pfn区间 */
 		end_pfn = max(max_zone_pfn[zone], start_pfn);
 		arch_zone_lowest_possible_pfn[zone] = start_pfn;
 		arch_zone_highest_possible_pfn[zone] = end_pfn;
@@ -7756,6 +8097,9 @@ void __init free_area_init(unsigned long *max_zone_pfn)
 	 * subsection-map relative to active online memory ranges to
 	 * enable future "sub-section" extensions of the memory map.
 	 */
+	/* 
+	将早期节点映射打印出来，并根据活动在线内存范围初始化子段映射，以便未来能够对内存映射进行“子段”扩展。
+	*/
 	pr_info("Early memory node ranges\n");
 	for_each_mem_pfn_range(i, MAX_NUMNODES, &start_pfn, &end_pfn, &nid) {
 		pr_info("  node %3d: [mem %#018Lx-%#018Lx]\n", nid,
@@ -7765,6 +8109,7 @@ void __init free_area_init(unsigned long *max_zone_pfn)
 	}
 
 	/* Initialise every node */
+	/* 依赖 CONFIG_DEBUG_MEMORY_INIT 宏 */
 	mminit_verify_pageflags_layout();
 	setup_nr_node_ids();
 	for_each_online_node(nid) {
@@ -7812,6 +8157,7 @@ static int __init cmdline_parse_core(char *p, unsigned long *core,
  * kernelcore=size sets the amount of memory for use for allocations that
  * cannot be reclaimed or migrated.
  */
+/* kernelcore=size 设置用于不能被回收或迁移的分配的内存量 */
 static int __init cmdline_parse_kernelcore(char *p)
 {
 	/* parse kernelcore=mirror */
@@ -7956,6 +8302,16 @@ void __init mem_init_print_info(const char *str)
  * first zone (e.g., ZONE_DMA). The effect will be lower watermarks and
  * smaller per-cpu batchsize.
  */
+/* 
+* set_dma_reserve - 在第一个区域中设置指定数量的保留页面
+ * @new_dma_reserve: 要标记为保留的页面数量
+ *
+ * 每个 CPU 的批处理大小和区域水位线由 managed_pages 决定。
+ * 在 DMA 区域中，可能有相当一部分内存被内核映像和其他不可释放的分配占用，
+ * 这会严重影响水位线。此函数可以选择性地用于计算第一个区域（例如，ZONE_DMA）
+ * 中的不可释放页面。其效果将是降低水位线和较小的每个 CPU 批处理大小。
+ */
+/* 仅x86支持 */
 void __init set_dma_reserve(unsigned long new_dma_reserve)
 {
 	dma_reserve = new_dma_reserve;
@@ -8190,6 +8546,7 @@ void setup_per_zone_wmarks(void)
  * 8192MB:	11584k
  * 16384MB:	16384k
  */
+/* 设置当前cpu的各个zone的水线 */
 int __meminit init_per_zone_wmark_min(void)
 {
 	unsigned long lowmem_kbytes;

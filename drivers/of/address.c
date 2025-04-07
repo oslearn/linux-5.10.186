@@ -1048,6 +1048,14 @@ out:
  * in the sub-tree pointed by np, or the whole tree if NULL is passed. If no
  * DMA constrained device is found, it returns PHYS_ADDR_MAX.
  */
+/* 
+也即从设备树中获取DMA区域的最高地址
+* of_dma_get_max_cpu_address - 获取适合 DMA 的最高 CPU 地址
+* @np: 开始搜索的节点，如果为 NULL，则从根节点开始
+*
+* 获取由 np 指向的子树中所有 DMA 主控器可寻址的最高 CPU 物理地址，
+* 如果传入 NULL，则为整棵树。如果未找到受 DMA 限制的设备，则返回 PHYS_ADDR_MAX。
+*/
 phys_addr_t __init of_dma_get_max_cpu_address(struct device_node *np)
 {
 	phys_addr_t max_cpu_addr = PHYS_ADDR_MAX;

@@ -107,6 +107,7 @@ static inline struct page_ext *get_entry(void *base, unsigned long index)
 #if !defined(CONFIG_SPARSEMEM)
 
 
+/* 定义了CONFIG_PAGE_EXTENSION但是没有定义CONFIG_SPARSEMEM */
 void __meminit pgdat_page_ext_init(struct pglist_data *pgdat)
 {
 	pgdat->node_page_ext = NULL;
@@ -405,6 +406,7 @@ oom:
 	panic("Out of memory");
 }
 
+/* 定义了CONFIG_PAGE_EXTENSION且定义了CONFIG_SPARSEMEM */
 void __meminit pgdat_page_ext_init(struct pglist_data *pgdat)
 {
 }

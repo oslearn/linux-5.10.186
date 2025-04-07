@@ -465,8 +465,8 @@ x0=idmap_pg_dir
 x3=x5:__idmap_text_start
 x4=idmap_ptrs_per_pgd
 x6:__idmap_text_end
-
  */
+/* 可以看到这里arg3=arg6=x3，也即建立映射的虚拟地址与物理地址相同 */
 	map_memory x0, x1, x3, x6, x7, x3, x4, x10, x11, x12, x13, x14
 
 	/*
@@ -481,6 +481,7 @@ x6:__idmap_text_end
 	sub	x6, x6, x3			// _end - _text
 	add	x6, x6, x5			// runtime __va(_end)
 
+	/* 对内核镜像部分在init_pg_dir中建立映射 */
 	map_memory x0, x1, x5, x6, x7, x3, x4, x10, x11, x12, x13, x14
 
 	/*

@@ -483,6 +483,12 @@ static inline int gfp_zonelist(gfp_t flags)
  * For the normal case of non-DISCONTIGMEM systems the NODE_DATA() gets
  * optimized to &contig_page_data at compile-time.
  */
+/* 
+我们从当前节点和 gfp_mask 获取区域列表。这个区域列表最多包含 MAXNODES*MAX_NR_ZONES 个区域。
+每个节点有两个区域列表，一个是包含所有有内存的区域，另一个仅包含属于该区域列表所在节点的区域。
+对于非离散内存（non-DISCONTIGMEM）系统的正常情况，NODE_DATA() 会在编译时优化为 &contig_page_data。
+*/
+/* 获取对应的node_zonelists[]数组指针 */
 static inline struct zonelist *node_zonelist(int nid, gfp_t flags)
 {
 	return NODE_DATA(nid)->node_zonelists + gfp_zonelist(flags);

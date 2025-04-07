@@ -51,6 +51,12 @@ choice
 	  This chooses the level of coverage over classes of potentially
 	  uninitialized variables. The selected class of variable will be
 	  initialized before use in a function.
+	  # 在函数入口初始化内核栈变量
+      #此选项启用在函数入口时初始化栈变量。
+      #这可能提供最大的覆盖率（因为所有函数的变量都可以被初始化），
+      #但对性能的影响取决于特定工作负载系统调用的函数调用复杂性。
+      #这选择了对潜在未初始化变量类的覆盖级别。
+      #选定的变量类将在函数中使用之前进行初始化。
 
 	config INIT_STACK_NONE
 		bool "no automatic stack variable initialization (weakest)"
@@ -59,6 +65,9 @@ choice
 		  This leaves the kernel vulnerable to the standard
 		  classes of uninitialized stack variable exploits
 		  and information exposures.
+		  #bool "禁用自动栈变量初始化（最弱）"
+          #禁用自动栈变量初始化。
+          #这使内核容易受到标准类别的未初始化栈变量攻击和信息泄露的威胁。
 
 	config GCC_PLUGIN_STRUCTLEAK_USER
 		bool "zero-init structs marked for userspace (weak)"
@@ -70,6 +79,11 @@ choice
 		  uninitialized stack variable exploits and information
 		  exposures, like CVE-2013-2141:
 		  https://git.kernel.org/linus/b9e146d8eb3b9eca
+		  # 对标记为用户空间的结构体进行零初始化（弱）
+		  #对栈上包含 __user 属性的任何结构体进行零初始化。
+          #这可以防止一些类别的未初始化栈变量攻击和信息泄露，
+          #例如 CVE-2013-2141：
+          #https://git.kernel.org/linus/b9e146d8eb3b9eca
 
 	config GCC_PLUGIN_STRUCTLEAK_BYREF
 		bool "zero-init structs passed by reference (strong)"
@@ -88,6 +102,14 @@ choice
 		  stack that can otherwise be optimized out, so combining
 		  this with CONFIG_KASAN_STACK can lead to a stack overflow
 		  and is disallowed.
+		#对按引用传递的结构体进行零初始化（强）
+		  #对栈上可能按引用传递且尚未显式初始化的任何结构体进行零初始化。
+          #这可以防止大多数类别的未初始化栈变量攻击和信息泄露，
+          #例如 CVE-2017-1000410：
+          #https://git.kernel.org/linus/06e7e776ca4d3654
+          #作为副作用，这会使许多变量保持在栈上，否则可以被优化掉，
+          #因此将其与 CONFIG_KASAN_STACK 结合使用可能导致栈溢出，
+          #并且是不允许的。
 
 	config GCC_PLUGIN_STRUCTLEAK_BYREF_ALL
 		bool "zero-init everything passed by reference (very strong)"
@@ -105,6 +127,12 @@ choice
 		  stack that can otherwise be optimized out, so combining
 		  this with CONFIG_KASAN_STACK can lead to a stack overflow
 		  and is disallowed.
+		#对所有按引用传递的变量进行零初始化（非常强）
+		  #对可能按引用传递且尚未显式初始化的任何栈变量进行零初始化。
+          #这旨在消除所有类别的未初始化栈变量攻击和信息泄露。
+          #作为副作用，这会使许多变量保持在栈上，否则可以被优化掉，
+          #因此将其与 CONFIG_KASAN_STACK 结合使用可能导致栈溢出，
+          #并且是不允许的。
 
 	config INIT_STACK_ALL_PATTERN
 		bool "pattern-init everything (strongest)"
@@ -123,6 +151,16 @@ choice
 		  repeating for all types and padding except float and double
 		  which use 0xFF repeating (-NaN). Clang on 32-bit uses 0xFF
 		  repeating for all types and padding.
+		# 对所有变量进行模式初始化（最强）
+		  #用特定的调试值初始化栈上的所有变量（包括填充）。
+          #这旨在消除所有类别的未初始化栈变量攻击和
+          #信息泄露，即使是对那些被警告留下未初始化的变量。
+          #模式初始化已知会引发许多与未初始化局部变量相关的现有错误，
+          #例如指针接收非空值，缓冲区大小和索引非常大。
+          #该模式是特定于情况的；Clang 在 64 位时使用 0xAA
+          #重复作为所有类型和填充的值，而浮点和双精度使用 0xFF
+          #重复（-NaN）。Clang 在 32 位时对所有类型和填充使用 0xFF
+          #进行重复。
 
 	config INIT_STACK_ALL_ZERO
 		bool "zero-init everything (strongest and safest)"
@@ -139,6 +177,15 @@ choice
 		  (index 0), and sizes (0 length), so it is therefore more
 		  suitable as a production security mitigation than pattern
 		  initialization.
+		# 对所有变量进行零初始化（最强和最安全）
+		  #用零值初始化栈上的所有变量（包括填充）。
+          #这旨在消除所有类别的未初始化栈变量攻击和
+          #信息泄露，即使是对那些被警告留下未初始化的变量。
+          #零初始化为字符串提供安全的默认值
+          #（立即以 NUL 结束），指针（NULL），索引
+          #（索引 0）和大小（长度 0），因此它更
+          #适合作为生产环境中的安全缓解措施，而不是模式
+          #初始化。
 
 endchoice
 

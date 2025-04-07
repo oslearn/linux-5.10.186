@@ -251,6 +251,7 @@ static inline bool memblock_is_mirror(struct memblock_region *m)
 	return m->flags & MEMBLOCK_MIRROR;
 }
 
+/* 判断该region是否为nomap的 */
 static inline bool memblock_is_nomap(struct memblock_region *m)
 {
 	return m->flags & MEMBLOCK_NOMAP;
@@ -272,7 +273,7 @@ void __next_mem_pfn_range(int *idx, int nid, unsigned long *out_start_pfn,
  * Walks over configured memory ranges.
  */
 /* 
-* for_each_mem_pfn_range - 早期内存页框范围迭代器
+* for_each_mem_pfn_range - 早期内存页框范围迭代器 遍历memblock.memory的所有region
 * @i: 用作循环变量的整数
 * @nid: 节点选择器，%MAX_NUMNODES 表示所有节点
 * @p_start: 指向无符号长整型的指针，用于表示范围的起始页框，可以是 %NULL

@@ -415,6 +415,7 @@ static inline int node_state(int node, enum node_states state)
 	return node_isset(node, node_states[state]);
 }
 
+/* 在node_states[state]中设置指定node位图，标识该node具有该状态 */
 static inline void node_set_state(int node, enum node_states state)
 {
 	__node_set(node, &node_states[state]);

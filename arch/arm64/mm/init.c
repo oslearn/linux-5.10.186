@@ -209,14 +209,21 @@ static void __init reserve_elfcorehdr(void)
  * limit. If DRAM starts above 32-bit, expand the zone to the maximum
  * available memory, otherwise cap it at 32-bit.
  */
+/* 
+* 返回给定位数限制可访问的区域的最大物理地址。
+* 如果 DRAM 的起始地址高于 32 位，则将该区域扩展到最大可用内存，
+* 否则将其限制在 32 位。
+*/
 static phys_addr_t __init max_zone_phys(unsigned int zone_bits)
 {
 	phys_addr_t zone_mask = DMA_BIT_MASK(zone_bits);
+	/* 获取memblock中memory的第一个region的起始地址 */
 	phys_addr_t phys_start = memblock_start_of_DRAM();
 
 	if (phys_start > U32_MAX)
 		zone_mask = PHYS_ADDR_MAX;
 	else if (phys_start > zone_mask)
+	/* 也即 zone_mask < phys_start < U32_MAX */
 		zone_mask = U32_MAX;
 
 	return min(zone_mask, memblock_end_of_DRAM() - 1) + 1;
@@ -234,10 +241,13 @@ static void __init zone_sizes_init(unsigned long min, unsigned long max)
 	phys_addr_t __maybe_unused dma32_phys_limit = max_zone_phys(32);
 
 #ifdef CONFIG_ZONE_DMA
+	/* 这里返回最大物理地址 */
 	acpi_zone_dma_bits = fls64(acpi_iort_dma_get_max_cpu_address());
 	dt_zone_dma_bits = fls64(of_dma_get_max_cpu_address(NULL));
+	/* 获取dma的最高地址位数 */
 	zone_dma_bits = min3(32U, dt_zone_dma_bits, acpi_zone_dma_bits);
 	arm64_dma_phys_limit = max_zone_phys(zone_dma_bits);
+	/* 保存该区间的地址限制 */
 	max_zone_pfns[ZONE_DMA] = PFN_DOWN(arm64_dma_phys_limit);
 #endif
 #ifdef CONFIG_ZONE_DMA32
@@ -250,6 +260,9 @@ static void __init zone_sizes_init(unsigned long min, unsigned long max)
 	free_area_init(max_zone_pfns);
 }
 
+/*
+也即判断该pfn所对应的section是否map 
+如果是early section，则会判断其是否为map的 */
 int pfn_valid(unsigned long pfn)
 {
 	phys_addr_t addr = pfn << PAGE_SHIFT;
@@ -273,9 +286,19 @@ int pfn_valid(unsigned long pfn)
 	 * memory sections covering all of hotplug memory including
 	 * both normal and ZONE_DEVICE based.
 	 */
+	/* 
+	ZONE_DEVICE 内存没有 memblock 条目。
+
+	对基于 ZONE_DEVICE 地址的 memblock_is_map_memory() 检查将始终失败。
+	即使是正常热插拔的内存，其 memblock 条目也不会设置 MEMBLOCK_NOMAP 标志。
+	跳过对所有非早期内存区域的 memblock 搜索，这些区域覆盖所有热插拔内存，
+	包括正常内存和基于 ZONE_DEVICE 的内存。
+	*/
+	/* 判断该section是否为early section  如果不是early section，直接判断并返回 */
 	if (!early_section(__pfn_to_section(pfn)))
 		return pfn_section_valid(__pfn_to_section(pfn), pfn);
 #endif
+	/* 也即early section场景 */
 	return memblock_is_map_memory(addr);
 }
 EXPORT_SYMBOL(pfn_valid);
@@ -541,6 +564,8 @@ static inline void free_memmap(unsigned long start_pfn, unsigned long end_pfn)
 	 * If there are free pages between these, free the section of the
 	 * memmap array.
 	 */
+	/* 如果它们之间有空闲页，释放该内存映射数组的区域。 */
+	/* 释放指定的内存区间 */
 	if (pg < pgend)
 		memblock_free(pg, pgend - pg);
 }
@@ -548,17 +573,20 @@ static inline void free_memmap(unsigned long start_pfn, unsigned long end_pfn)
 /*
  * The mem_map array can get very big. Free the unused area of the memory map.
  */
+/* 将未使用的内存映射区域释放。 */
 static void __init free_unused_memmap(void)
 {
 	unsigned long start, end, prev_end = 0;
 	int i;
 
+	/* 遍历每一个region */
 	for_each_mem_pfn_range(i, MAX_NUMNODES, &start, &end, NULL) {
 #ifdef CONFIG_SPARSEMEM
 		/*
 		 * Take care not to free memmap entries that don't exist due
 		 * to SPARSEMEM sections which aren't present.
 		 */
+		/* 小心不要释放由于不存在的稀疏内存（SPARSEMEM）区域而导致的内存映射条目 */
 		start = min(start, ALIGN(prev_end, PAGES_PER_SECTION));
 #endif
 		/*
@@ -566,6 +594,7 @@ static void __init free_unused_memmap(void)
 		 * current bank and the previous, free it.
 		 */
 		if (prev_end && prev_end < start)
+			/* 也即释放未使用的memmap区域 */
 			free_memmap(prev_end, start);
 
 		/*
@@ -588,8 +617,11 @@ static void __init free_unused_memmap(void)
  * is free.  This is done after various parts of the system have claimed their
  * memory after the kernel image.
  */
+/* mem_init() 标记 mem_map 中的空闲区域，并告诉我们有多少内存是空闲的。这是在系统的各个
+部分在内核映像之后声明其内存后完成的。 */
 void __init mem_init(void)
 {
+	/* io tlb相关，在early param中进行初始化设置 这里忽略 */
 	if (swiotlb_force == SWIOTLB_FORCE ||
 	    max_pfn > PFN_DOWN(arm64_dma_phys_limit))
 		swiotlb_init(1);

@@ -118,6 +118,7 @@ static inline void set_cpu_numa_node(int cpu, int node)
 
 /* Returns the number of the current Node. */
 #ifndef numa_node_id
+/* 获取当前cpu对应的node */
 static inline int numa_node_id(void)
 {
 	return cpu_to_node(raw_smp_processor_id());

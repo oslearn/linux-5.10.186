@@ -288,6 +288,7 @@ static int __init reserve_memblock_reserved_regions(void)
 arch_initcall(reserve_memblock_reserved_regions);
 
 /* 逻辑cpu映射关系 */
+/* 也即cpu id号与实际的逻辑cpu id号之间的关系，或者说cpu id对应的硬件id号 */
 u64 __cpu_logical_map[NR_CPUS] = { [0 ... NR_CPUS-1] = INVALID_HWID };
 
 u64 cpu_logical_map(int cpu)

@@ -819,6 +819,13 @@ int __init_memblock memblock_remove(phys_addr_t base, phys_addr_t size)
  * Free boot memory block previously allocated by memblock_alloc_xx() API.
  * The freeing memory will not be released to the buddy allocator.
  */
+/* 
+memblock_free - 释放启动内存块
+@base: 启动内存块的物理起始地址
+@size: 启动内存块的大小（以字节为单位）
+释放之前由 memblock_alloc_xx() API 分配的启动内存块。
+释放的内存不会返回给伙伴分配器。 */
+/* 也即这里本质上就是将该部分内存从reserve中移除 */
 int __init_memblock memblock_free(phys_addr_t base, phys_addr_t size)
 {
 	phys_addr_t end = base + size - 1;
@@ -863,6 +870,17 @@ int __init_memblock memblock_physmem_add(phys_addr_t base, phys_addr_t size)
  *
  * Return: 0 on success, -errno on failure.
  */
+/* 
+memblock_setclr_flag - 设置或清除内存区域的标志
+@base: 区域的基地址
+@size: 区域的大小
+@set: 设置或清除标志
+@flag: 要更新的标志
+
+此函数孤立区域 [@base, @base + @size)，并设置/清除标志。
+返回：成功时返回 0，失败时返回 -errno。
+*/
+/* 也即设置/clear memory指定内存区域的标识 */
 static int __init_memblock memblock_setclr_flag(phys_addr_t base,
 				phys_addr_t size, int set, int flag)
 {
@@ -905,6 +923,11 @@ int __init_memblock memblock_mark_hotplug(phys_addr_t base, phys_addr_t size)
  *
  * Return: 0 on success, -errno on failure.
  */
+/* 
+memblock_clear_hotplug - 清除指定区域的 MEMBLOCK_HOTPLUG 标志
+@base: 该区域的物理基地址
+@size: 该区域的大小
+*/
 int __init_memblock memblock_clear_hotplug(phys_addr_t base, phys_addr_t size)
 {
 	return memblock_setclr_flag(base, size, 0, MEMBLOCK_HOTPLUG);
@@ -1693,6 +1716,14 @@ void * __init memblock_alloc_try_nid(
  * down, but we are still initializing the system.  Pages are released directly
  * to the buddy allocator.
  */
+/* 
+* __memblock_free_late - 直接将页面释放给伙伴分配器
+ * @base: 启动内存块的物理起始地址
+ * @size: 启动内存块的大小（以字节为单位）
+ *
+ * 这仅在 memblock 分配器已被销毁但我们仍在初始化系统时才有用。
+ * 页面直接释放给伙伴分配器。
+*/
 void __init __memblock_free_late(phys_addr_t base, phys_addr_t size)
 {
 	phys_addr_t cursor, end;
@@ -2005,6 +2036,7 @@ static int __init early_memblock(char *p)
 }
 early_param("memblock", early_memblock);
 
+/* 从memblock中释放指定的内存区间 */
 static void __init __free_pages_memory(unsigned long start, unsigned long end)
 {
 	int order;
@@ -2021,6 +2053,7 @@ static void __init __free_pages_memory(unsigned long start, unsigned long end)
 	}
 }
 
+/* 释放指定内存区间到伙伴系统中？ */
 static unsigned long __init __free_memory_core(phys_addr_t start,
 				 phys_addr_t end)
 {
@@ -2036,12 +2069,14 @@ static unsigned long __init __free_memory_core(phys_addr_t start,
 	return end_pfn - start_pfn;
 }
 
+/*  */
 static unsigned long __init free_low_memory_core_early(void)
 {
 	unsigned long count = 0;
 	phys_addr_t start, end;
 	u64 i;
 
+	/* 清除整个memblock.memory区间的hotplug标识 */
 	memblock_clear_hotplug(0, -1);
 
 	for_each_reserved_mem_range(i, &start, &end)
@@ -2052,7 +2087,9 @@ static unsigned long __init free_low_memory_core_early(void)
 	 *  because in some case like Node0 doesn't have RAM installed
 	 *  low ram will be on Node1
 	 */
-	/* 遍历所有的内存块，找出内存块的起始基地址和结束地址 */
+	/* 我们需要使用 NUMA_NO_NODE 而不是 NODE_DATA(0)->node_id 因为在某些情况下，
+	例如 Node0 没有安装 RAM 低内存将位于 Node1 上。 */
+	/* 遍历所有的未使用内存块，找出内存块的起始基地址和结束地址 */
 	for_each_free_mem_range(i, NUMA_NO_NODE, MEMBLOCK_NONE, &start, &end,
 				NULL)
 		/*  */
@@ -2063,10 +2100,12 @@ static unsigned long __init free_low_memory_core_early(void)
 
 static int reset_managed_pages_done __initdata;
 
+/* 重新设置该node管理的page个数为0 */
 void reset_node_managed_pages(pg_data_t *pgdat)
 {
 	struct zone *z;
 
+	/* 将各个zone管理的内存均设置为0 */
 	for (z = pgdat->node_zones; z < pgdat->node_zones + MAX_NR_ZONES; z++)
 		atomic_long_set(&z->managed_pages, 0);
 }
@@ -2078,6 +2117,7 @@ void __init reset_all_zones_managed_pages(void)
 	if (reset_managed_pages_done)
 		return;
 
+	/* 遍历所有在线的node 将所有zone的managed_pages均设置为0 */
 	for_each_online_pgdat(pgdat)
 		reset_node_managed_pages(pgdat);
 
@@ -2089,10 +2129,16 @@ void __init reset_all_zones_managed_pages(void)
  *
  * Return: the number of pages actually released.
  */
+/* 
+* memblock_free_all - 将空闲页面释放给伙伴分配器
+ *
+ * 返回：实际释放的页面数量。
+*/
 unsigned long __init memblock_free_all(void)
 {
 	unsigned long pages;
 
+	/* 所有node的所有zone的值均设置为0 */
 	reset_all_zones_managed_pages();
 
 	pages = free_low_memory_core_early();

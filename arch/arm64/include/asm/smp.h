@@ -50,6 +50,7 @@ DECLARE_PER_CPU_READ_MOSTLY(int, cpu_number);
 /*
  * Logical CPU mapping.
  */
+/* 也即cpu id号与实际的逻辑cpu id号之间的关系，或者说cpu id对应的硬件id号 */
 extern u64 __cpu_logical_map[NR_CPUS];
 extern u64 cpu_logical_map(int cpu);
 

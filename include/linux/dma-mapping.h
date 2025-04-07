@@ -71,6 +71,12 @@
  * be used directly in drivers, but checked for using dma_mapping_error()
  * instead.
  */
+/* 
+dma_addr_t 可以容纳平台上任何有效的 DMA 或总线地址。它可以被提供给设备用作 DMA 源或目标。
+它是特定于某个设备的，并且 CPU 物理地址空间与总线地址空间之间可能会有转换。
+
+DMA_MAPPING_ERROR 是映射失败时的特定错误代码。它不应直接在驱动程序中使用，而是应通过 dma_mapping_error() 进行检查。
+*/
 #define DMA_MAPPING_ERROR		(~(dma_addr_t)0)
 
 #define DMA_BIT_MASK(n)	(((n) == 64) ? ~0ULL : ((1ULL<<(n))-1))

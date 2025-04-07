@@ -36,6 +36,7 @@ EXPORT_SYMBOL(mem_section);
  * do a lookup in the section_to_node_table in order to find which
  * node the page belongs to.
  */
+/* 可以看到这里每个section对应到一个成员，成员的值为该section对应的node id */
 #if MAX_NUMNODES <= 256
 static u8 section_to_node_table[NR_MEM_SECTIONS] __cacheline_aligned;
 #else
@@ -48,6 +49,7 @@ int page_to_nid(const struct page *page)
 }
 EXPORT_SYMBOL(page_to_nid);
 
+/* 这里设置section对应的node id */
 static void set_section_nid(unsigned long section_nr, int nid)
 {
 	section_to_node_table[section_nr] = nid;
@@ -145,6 +147,10 @@ unsigned long __section_nr(struct mem_section *ms)
  * node.  This keeps us from having to use another data structure.  The
  * node information is cleared just before we store the real mem_map.
  */
+/* 
+在早期启动阶段，在 section_mem_map 用于实际的 mem_map 之前，我们使用
+ section_mem_map 来存储该区段的 NUMA 节点。这使我们不必使用其他数据结构。节点信息将在我们存储真实的 mem_map 之前被清除。
+*/
 static inline unsigned long sparse_encode_early_nid(int nid)
 {
 	return (nid << SECTION_NID_SHIFT);
@@ -226,6 +232,12 @@ static void subsection_mask_set(unsigned long *map, unsigned long pfn,
 	bitmap_set(map, idx, end - idx + 1);
 }
 
+/*
+没有具体分析，依赖NUMA，先跳过 
+pfn：起始pfn
+pages：pfn个数
+
+*/
 void __init subsection_map_init(unsigned long pfn, unsigned long nr_pages)
 {
 	int end_sec = pfn_to_section_nr(pfn + nr_pages - 1);

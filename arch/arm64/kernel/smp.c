@@ -456,6 +456,7 @@ void __init smp_prepare_boot_cpu(void)
 	 * alternatives that cannot wait until interrupt handling
 	 * and/or scheduling is enabled.
 	 */
+	/* 我们现在对启动 CPU 了解得足够多，可以应用那些不能等到中断处理和/或调度启用后才进行的替代方案。 */
 	apply_boot_alternatives();
 
 	/* Conditionally switch to GIC PMR for interrupt masking */

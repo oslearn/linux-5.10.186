@@ -820,6 +820,8 @@ config DEBUG_MEMORY_INIT
 	  and other information provided by the architecture. Verbose
 	  information will be printed at KERN_DEBUG loglevel depending
 	  on the mminit_loglevel= command-line option.
+	  #启用此选项以在内存初始化期间进行额外检查。完整性检查验证虚拟内存的各个方面，例如内存模型
+      #和架构提供的其他信息。将根据 mminit_loglevel=命令行选项在 KERN_DEBUG 日志级别打印详细信息。
 
 	  If unsure, say Y
 

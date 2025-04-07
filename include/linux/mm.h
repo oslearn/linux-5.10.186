@@ -46,6 +46,7 @@ extern int sysctl_page_lock_unfairness;
 void init_mm_internals(void);
 
 #ifndef CONFIG_NEED_MULTIPLE_NODES	/* Don't use mapnrs, do it properly */
+/* 使能NUMA场景下，会自动配置该宏 */
 extern unsigned long max_mapnr;
 
 static inline void set_max_mapnr(unsigned long limit)
@@ -53,17 +54,21 @@ static inline void set_max_mapnr(unsigned long limit)
 	max_mapnr = limit;
 }
 #else
+/* 使能NUMA时： */
 static inline void set_max_mapnr(unsigned long limit) { }
 #endif
 
 /* 总的内存页数量   这里感觉是归于伙伴系统管理或者说是memblock.memory中的页的数量
 因为CMA的页在释放到伙伴系统中的时候会将释放的页数加到该变量中 */
+/* 也即伙伴系统当前管理的所有内存页数 */
 extern atomic_long_t _totalram_pages;
+/* 获取当前伙伴系统管理的总内存页数 */
 static inline unsigned long totalram_pages(void)
 {
 	return (unsigned long)atomic_long_read(&_totalram_pages);
 }
 
+/* __memblock_free_late 中将内存直接释放到伙伴系统时调用 */
 static inline void totalram_pages_inc(void)
 {
 	atomic_long_inc(&_totalram_pages);
@@ -74,6 +79,8 @@ static inline void totalram_pages_dec(void)
 	atomic_long_dec(&_totalram_pages);
 }
 
+/* memblock 内存释放时会调用 
+在cma_init_reserved_areas对cma内存进行初始化时会调用*/
 static inline void totalram_pages_add(long count)
 {
 	atomic_long_add(count, &_totalram_pages);
@@ -149,6 +156,11 @@ extern int mmap_rnd_compat_bits __read_mostly;
  * combine write statments if they are both assignments and can be reordered,
  * this can result in several of the writes here being dropped.
  */
+/* 
+当 struct page 的大小超过 80 或减少到 56 以下时，必须更新此函数。这个想法是编译器会优化
+掉 switch() 语句，只保留移动/存储指令。此外，如果写入语句都是赋值并且可以重新排序，编译器
+可以将它们合并，这可能导致这里的几个写入操作被省略
+*/
 #define	mm_zero_struct_page(pp) __mm_zero_struct_page(pp)
 static inline void __mm_zero_struct_page(struct page *page)
 {
@@ -834,6 +846,8 @@ static inline int compound_mapcount(struct page *page)
  * both from it and to it can be tracked, using atomic_inc_and_test
  * and atomic_add_negative(-1).
  */
+/* 原子 page->_mapcount 从 -1 开始，以便可以使用 atomic_inc_and_test 和
+ atomic_add_negative(-1) 跟踪从它和到它的过渡 */
 static inline void page_mapcount_reset(struct page *page)
 {
 	atomic_set(&(page)->_mapcount, -1);
@@ -1475,6 +1489,7 @@ static inline void page_kasan_tag_set(struct page *page, u8 tag) { }
 static inline void page_kasan_tag_reset(struct page *page) { }
 #endif
 
+/* 获取该page所属的zone的结构体 */
 static inline struct zone *page_zone(const struct page *page)
 {
 	return &NODE_DATA(page_to_nid(page))->node_zones[page_zonenum(page)];
@@ -1486,6 +1501,7 @@ static inline pg_data_t *page_pgdat(const struct page *page)
 }
 
 #ifdef SECTION_IN_PAGE_FLAGS
+/* 在page的flags中保存section idx */
 static inline void set_page_section(struct page *page, unsigned long section)
 {
 	page->flags &= ~(SECTIONS_MASK << SECTIONS_PGSHIFT);
@@ -1511,12 +1527,16 @@ static inline void set_page_node(struct page *page, unsigned long node)
 	page->flags |= (node & NODES_MASK) << NODES_PGSHIFT;
 }
 
+/* 在page.flags中保存zone、node、section idx */
 static inline void set_page_links(struct page *page, enum zone_type zone,
 	unsigned long node, unsigned long pfn)
 {
+	/* 在flags中保存zone信息 */
 	set_page_zone(page, zone);
+	/* 在flags中保存该pfn的node id */
 	set_page_node(page, node);
 #ifdef SECTION_IN_PAGE_FLAGS
+	/* 在page的flags中保存section idx */
 	set_page_section(page, pfn_to_section_nr(pfn));
 #endif
 }
@@ -2462,6 +2482,18 @@ static inline unsigned long get_num_physpages(void)
  * for_each_valid_physical_page_range()
  * 	memblock_add_node(base, size, nid)
  * free_area_init(max_zone_pfns);
+ */
+ /* 
+ * 使用 memblock 节点映射，架构可以以与架构无关的方式初始化其区域，分配支持的 mem_map，并处理内存空洞。
+*
+* 期望架构在调用 free_area_init() 之前，使用 memblock_add[_node]() 注册由物理内存支持的页面帧范围，
+并传入每个区域结束时的 PFN。基本用法上，架构需要执行类似如下的操作：
+*
+* unsigned long max_zone_pfns[MAX_NR_ZONES] = {max_dma, max_normal_pfn,
+*                                             max_highmem_pfn};
+* for_each_valid_physical_page_range()
+*     memblock_add_node(base, size, nid)
+* free_area_init(max_zone_pfns);
  */
 void free_area_init(unsigned long *max_zone_pfn);
 unsigned long node_map_pfn_alignment(void);

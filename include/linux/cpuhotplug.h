@@ -245,6 +245,14 @@ static inline int cpuhp_setup_state_cpuslocked(enum cpuhp_state state,
  * Same as @cpuhp_setup_state except that no calls are executed are invoked
  * during installation of this callback. NOP if SMP=n or HOTPLUG_CPU=n.
  */
+/* 
+cpuhp_setup_state_nocalls - 设置热插拔状态回调而不调用回调
+@state: 为其安装回调的状态
+@name: 回调的名称
+@startup: 启动回调函数
+@teardown: 拆卸回调函数
+与 cpuhp_setup_state 相同，仅在安装此回调时不调用任何回调。如果 SMP=n 或 HOTPLUG_CPU=n，则该操作无效（NOP）。
+*/
 static inline int cpuhp_setup_state_nocalls(enum cpuhp_state state,
 					    const char *name,
 					    int (*startup)(unsigned int cpu),

@@ -36,6 +36,10 @@
  * coalesce naturally under reasonable reclaim pressure and those which
  * will not.
  */
+/* 
+PAGE_ALLOC_COSTLY_ORDER 是指在此 order 下的分配被认为是成本较高的服务。
+这是在合理的回收压力下，应该自然合并的分配 order 和那些不会自然合并的分配 order 之间的界限。
+*/
 #define PAGE_ALLOC_COSTLY_ORDER 3
 
 enum migratetype {
@@ -413,6 +417,35 @@ enum zone_type {
 	 * if has_unmovable_pages() states that there are no unmovable pages,
 	 * there can be false negatives).
 	 */
+/*
+ * ZONE_MOVABLE 类似于 ZONE_NORMAL，不同之处在于它包含
+ * 可移动页面，但有一些特殊情况如下所述。ZONE_MOVABLE 的主要使用案例
+ * 是使内存下线/插拔更可行，并在本地限制不可移动的分配，例如，
+ * 增加 THP/大页的数量。显著的特殊情况包括：
+ *
+ * 1. 固定页面：对可移动页面的（长期）固定可能
+ *    基本上使这些页面变为不可移动。内存下线可能会重试很长时间。
+ * 2. memblock 分配：内核核心/可移动核心的配置可能会创造
+ *    在启动后 ZONE_MOVABLE 包含不可移动的分配的情况。内存下线
+ *    和分配会提前失败。
+ * 3. 内存孔：内核核心/可移动核心的配置可能会在启动后创造非常少见
+ *    的情况，使 ZONE_MOVABLE 包含内存孔，例如，如果我们有
+ *    部分填充的区段。内存下线和分配会提前失败。
+ * 4. PG_hwpoison 页面：虽然可以在内存下线过程中跳过有毒页面，
+ *    但这些页面无法被分配。
+ * 5. 不可移动的 PG_offline 页面：在半虚拟化环境中，
+ *    热插拔的内存块可能仅部分由伙伴管理（例如，通过 XEN-balloon，
+ *    Hyper-V balloon，virtio-mem）。未由伙伴管理的部分是不可移动的 
+ *    PG_offline 页面。在某些情况下（virtio-mem），在内存下线过程中
+ *    可以跳过这些页面，但不能移动/分配。这些
+ *    技术可能会使用 alloc_contig_range() 再次隐藏之前暴露的页面
+ *    （例如，实现在 virtio-mem 中某种类型的内存下线）。
+ *
+ * 一般来说，任何不可移动的分配，如果降低了内存下线能力，
+ * 都不应该出现在 ZONE_MOVABLE 中。分配器（如 alloc_contig_range()）
+ * 必须预期在 ZONE_MOVABLE 中迁移页面可能会失败（即使
+ * has_unmovable_pages() 声明没有不可移动页面，仍可能出现假阴性）。
+ */
 	ZONE_MOVABLE,
 #ifdef CONFIG_ZONE_DEVICE
 	ZONE_DEVICE,
@@ -451,6 +484,7 @@ struct zone {
 	int node;
 #endif
 	/* 指向该内存区域的 NUMA 节点内存描述符 */
+	/* 在zone_init_internals中进行的设置 */
 	struct pglist_data	*zone_pgdat;
 	/* order==1的单物理页面链表，快速分配 */
 	struct per_cpu_pageset __percpu *pageset;
@@ -461,6 +495,7 @@ struct zone {
 	 * In SPARSEMEM, this map is stored in struct mem_section
 	 */
 	/* 指向用于存放每个页块的MIGRATE_TYPES类型的内存空间 */
+	/* 在 setup_usemap 函数中进行分配的空间，usemap */
 	unsigned long		*pageblock_flags;
 #endif /* CONFIG_SPARSEMEM */
 
@@ -503,11 +538,13 @@ struct zone {
 	 * mem_hotplug_begin/end(). Any reader who can't tolerant drift of
 	 * present_pages should get_online_mems() to get a stable value.
 	 */
-	/* 已管理的页面数 */
+	/* 已管理的页面数，该值是zone的可用内存大小-memmap区域后的值 */
 	atomic_long_t		managed_pages;
-	/* 表示当前内存区域覆盖的物理页面数量，包括未被分配或未使用的内存页 */
+	/* 表示当前内存区域覆盖的物理页面数量，包括未被分配或未使用的内存页
+	在calculate_node_totalpages中进行的初始化，初始化值为该zone区间的总pfn数 */
 	unsigned long		spanned_pages;
-	/* 表示当前内存区域内实际存在并可用的物理页面数量。这些页面是经过初始化且可以访问的页面 */
+	/* 表示当前内存区域内实际存在并可用的物理页面数量。这些页面是经过初始化且可以访问的页面
+	在calculate_node_totalpages中进行的初始化，初始化值为可用的内存 */
 	unsigned long		present_pages;
 
 	const char		*name;
@@ -532,6 +569,7 @@ struct zone {
 	ZONE_PADDING(_pad1_)
 
 	/* free areas of different sizes */
+	/* 在zone_init_free_lists函数中进行的初始化 */
 	struct free_area	free_area[MAX_ORDER];
 
 	/* zone flags, see below */
@@ -611,6 +649,7 @@ static inline unsigned long zone_end_pfn(const struct zone *zone)
 	return zone->zone_start_pfn + zone->spanned_pages;
 }
 
+/* 判断该pfn是否处于该zone的区间内 */
 static inline bool zone_spans_pfn(const struct zone *zone, unsigned long pfn)
 {
 	return zone->zone_start_pfn <= pfn && pfn < zone_end_pfn(zone);
@@ -770,11 +809,13 @@ typedef struct pglist_data {
 	/* 保证多进程可以并发安全的访问 NUMA 节点 */
 	spinlock_t node_size_lock;
 #endif
-	/* NUMA中的第一个物理页PFN */
+	/* 该NUMA中的第一个物理页PFN */
 	unsigned long node_start_pfn;
 	/* 总的可用物理页个数 */
+	/* 在calculate_node_totalpages函数中对zone进行初始化时会进行更新，保存的是该node中各zone 区间空洞外的可用pfn个数 */
 	unsigned long node_present_pages; /* total number of physical pages */
-	/* 总物理页个数，包括空洞页，该值在setup_node_data函数中对齐进行的设置 */
+	/* 总物理页个数，包括空洞页，该值在setup_node_data函数中对齐进行的设置
+	在calculate_node_totalpages函数中对zone进行初始化时会进行更新，保存的是该node中各zone 区间的总pfn大小 */
 	unsigned long node_spanned_pages; /* total size of physical page
 					     range, including holes */
 	/* NUMA id */
@@ -849,6 +890,7 @@ typedef struct pglist_data {
 	ZONE_PADDING(_pad2_)
 
 	/* Per-node vmstats */
+	/* 指向该cpu的node状态结构体 */
 	struct per_cpu_nodestat __percpu *per_cpu_nodestats;
 	atomic_long_t		vm_stat[NR_VM_NODE_STAT_ITEMS];
 } pg_data_t;
@@ -1171,6 +1213,14 @@ static inline struct zoneref *first_zones_zonelist(struct zonelist *zonelist,
  *
  * This iterator iterates though all zones at or below a given zone index.
  */
+/* 
+for_each_zone_zonelist - 用于遍历在指定区域索引及以下的 zonelist 中有效区域的辅助宏
+@zone - 当前迭代器中的区域
+@z - 当前在 zonelist->zones 中的指针
+@zlist - 正在迭代的 zonelist
+@highidx - 要返回的最高区域索引
+该迭代器遍历所有在给定区域索引及以下的区域。
+*/
 #define for_each_zone_zonelist(zone, z, zlist, highidx) \
 	for_each_zone_zonelist_nodemask(zone, z, zlist, highidx, NULL)
 
@@ -1191,7 +1241,7 @@ static inline struct zoneref *first_zones_zonelist(struct zonelist *zonelist,
  * PFN_SECTION_SHIFT		pfn to/from section number
  */
 #define PA_SECTION_SHIFT	(SECTION_SIZE_BITS)
-/* arm64 30-12 */
+/* arm64 30-12 也即一个section下page的个数 */
 #define PFN_SECTION_SHIFT	(SECTION_SIZE_BITS - PAGE_SHIFT)
 
 #define NR_MEM_SECTIONS		(1UL << SECTIONS_SHIFT)
@@ -1200,6 +1250,8 @@ static inline struct zoneref *first_zones_zonelist(struct zonelist *zonelist,
 #define PAGES_PER_SECTION       (1UL << PFN_SECTION_SHIFT)
 #define PAGE_SECTION_MASK	(~(PAGES_PER_SECTION-1))
 
+/* 也即一个section下按pageblock计算需要的位图的大小
+这里每个pageblock占用的bit位数为NR_PAGEBLOCK_BITS */
 #define SECTION_BLOCKFLAGS_BITS \
 	((1UL << (PFN_SECTION_SHIFT - pageblock_order)) * NR_PAGEBLOCK_BITS)
 
@@ -1240,6 +1292,8 @@ struct mem_section_usage {
 	DECLARE_BITMAP(subsection_map, SUBSECTIONS_PER_SECTION);
 #endif
 	/* See declaration of similar field in struct zone */
+	/* 每个section对应到SECTION_BLOCKFLAGS_BITS的长度
+	在sparse_early_usemaps_alloc_pgdat_section中进行的分配 */
 	unsigned long pageblock_flags[0];
 };
 
@@ -1316,8 +1370,8 @@ static inline unsigned long *section_to_usemap(struct mem_section *ms)
 /* 根据pfn对应的section number，返回对应的section结构体 */
 static inline struct mem_section *__nr_to_section(unsigned long nr)
 {
-	/* 在使能CONFIG_SPARSEMEM_EXTREME 的场景下，获取root section
-	未使能场景就是该nr本身 */
+	/* - 在使能CONFIG_SPARSEMEM_EXTREME 的场景下，获取root section
+	   - 未使能场景就是该nr本身 */
 	unsigned long root = SECTION_NR_TO_ROOT(nr);
 
 	if (unlikely(root >= NR_SECTION_ROOTS))
@@ -1372,6 +1426,7 @@ static inline int present_section_nr(unsigned long nr)
 	return present_section(__nr_to_section(nr));
 }
 
+/* 也即是否设置了memmap */
 static inline int valid_section(struct mem_section *section)
 {
 	return (section && (section->section_mem_map & SECTION_HAS_MEM_MAP));

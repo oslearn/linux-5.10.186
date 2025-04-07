@@ -83,6 +83,7 @@ static inline void set_page_count(struct page *page, int v)
  * Setup the page count before being freed into the page allocator for
  * the first time (boot or memory hotplug)
  */
+/* 在第一次被释放到页分配器之前（启动或内存热插拔）设置页面计数。 */
 static inline void init_page_count(struct page *page)
 {
 	set_page_count(page, 1);

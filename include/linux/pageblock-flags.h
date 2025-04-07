@@ -25,6 +25,7 @@ enum pageblock_bits {
 	 * Assume the bits will always align on a word. If this assumption
 	 * changes then get/set pageblock needs updating.
 	 */
+	/* 假设这些位总是对齐到一个字。若这个假设发生变化，则需要更新 get/set pageblock。 */
 	NR_PAGEBLOCK_BITS
 };
 

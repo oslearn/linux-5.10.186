@@ -253,6 +253,10 @@ config COMPACTION
 	  disable this option unless there really is a strong reason for
 	  it and then we would be really interested to hear about that at
 	  linux-mm@kvack.org.
+	  #压缩是唯一能够可靠地形成高阶（更大物理连续）内存块的内存管理组件。
+      #页面分配器在很大程度上依赖于压缩，缺少该功能可能导致高阶内存请求时
+      #意外触发 OOM 杀手。除非确实有充分的理由，否则您不应禁用此选项，
+      #否则我们非常希望听到有关该问题的反馈，请联系 linux-mm@kvack.org。
 
 #
 # support for free page reporting
@@ -411,6 +415,11 @@ config TRANSPARENT_HUGEPAGE
 	  up the pagetable walking.
 
 	  If memory constrained on embedded, you may want to say N.
+	  #透明大页支持
+	  #透明大页允许内核在可能的情况下，透明地使用大页和大页表为应用程序服务。
+      #此功能可以通过加速内存分配期间的分页错误、减少 TLB 未命中的数量
+      #和加快页表遍历来提高某些应用程序的计算性能。
+      #如果嵌入式设备的内存受限，则您可能想要选择 N。
 
 choice
 	prompt "Transparent Hugepage Support sysfs defaults"
@@ -763,6 +772,11 @@ config DEFERRED_STRUCT_PAGE_INIT
 	  This has a potential performance impact on tasks running early in the
 	  lifetime of the system until these kthreads finish the
 	  initialisation.
+	  #推迟 struct pages 的初始化到 kthreads
+	  #通常情况下，所有 struct pages 在早期启动期间在单个线程中初始化。
+      #在非常大的机器上，这可能会耗费相当多的时间。如果设置了此选项，
+      #大型机器将在启动时引导 memmap 的一个子集，然后并行初始化其余部分。
+      #这可能对系统生命周期早期运行的任务产生性能影响，直到这些 kthreads 完成初始化。
 
 config IDLE_PAGE_TRACKING
 	bool "Enable idle page tracking"
@@ -796,6 +810,9 @@ config ZONE_DEVICE
 	  mapping in an O_DIRECT operation, among other things.
 
 	  If FS_DAX is enabled, then say Y.
+	  #设备内存热插拔支持允许在内存映射中建立持久内存或其他设备驱动发现的内存区域。这允许对其他
+      #“设备物理”地址进行 pfn_to_page() 查找，这是在 O_DIRECT操作中使用 DAX 映射所需的，此外还有其他功能。
+      #如果启用了 FS_DAX，请选择 Y。
 
 config DEV_PAGEMAP_OPS
 	bool

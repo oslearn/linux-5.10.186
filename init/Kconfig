@@ -916,6 +916,10 @@ menuconfig CGROUPS
 					  and resource control)
 
 	  Say N if unsure.
+	  #此选项添加对将一组进程进行分组的支持，用于与进程控制子系统一起使用，例如 CPU 集、CFS（完全公平调度器）、内存控制或设备隔离。
+      #参考
+      #  - Documentation/scheduler/sched-design-CFS.rst	(CFS)
+      #  - Documentation/admin-guide/cgroup-v1/ （用于分组、隔离和资源控制的功能）
 
 if CGROUPS
 
@@ -1893,6 +1897,11 @@ config VM_EVENT_COUNTERS
 	  This option allows the disabling of the VM event counters
 	  on EXPERT systems.  /proc/vmstat will only show page counts
 	  if VM event counters are disabled.
+	  # "启用 /proc/vmstat 的 VM 事件计数器" 如果是专家模式
+	  
+	  #VM 事件计数器用于显示事件计数。
+      #此选项允许在专家系统上禁用 VM 事件计数器。只有在禁用 VM 事件计数器的情况下，
+	  #/proc/vmstat 才会显示页面计数。
 
 config SLUB_DEBUG
 	default y

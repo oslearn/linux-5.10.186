@@ -62,6 +62,8 @@ void __init mminit_verify_zonelist(void)
 	}
 }
 
+/* 依赖 CONFIG_DEBUG_MEMORY_INIT 宏，否则默认为NULL
+默认开启 */
 void __init mminit_verify_pageflags_layout(void)
 {
 	int shift, width;

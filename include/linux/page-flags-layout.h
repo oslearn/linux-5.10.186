@@ -48,6 +48,20 @@
  *      " plus space for last_cpupid: | SECTION | NODE | ZONE | LAST_CPUPID ... | FLAGS |
  * classic sparse no space for node:  | SECTION |     ZONE    | ... | FLAGS |
  */
+
+ /* 
+ page->flags 布局：
+
+page->flags 的布局有五种可能性。第一对是没有 sparsemem 的普通情况。第二对是 sparsemem 的情况，
+当节点和区段信息有足够的空间时。最后一种是当 page->flags 中空间不足时，需要进行单独查找的情况。
+
+无 sparsemem 或 sparsemem vmemmap：     |       NODE     | ZONE |             ... | FLAGS |
+ 	" 加上为 `last_cpupid` 留出的空间：  |       NODE     | ZONE | LAST_CPUPID ... | FLAGS |
+经典 sparse 有节点空间：				 | SECTION | NODE | ZONE |             ... | FLAGS |
+ 	" 加上为 `last_cpupid` 留出的空间：	 | SECTION | NODE | ZONE | LAST_CPUPID ... | FLAGS |
+经典 sparse 无节点空间：				 | SECTION |     ZONE    | ... | FLAGS |
+
+ */
 #if defined(CONFIG_SPARSEMEM) && !defined(CONFIG_SPARSEMEM_VMEMMAP)
 #define SECTIONS_WIDTH		SECTIONS_SHIFT
 #else
@@ -101,7 +115,12 @@
  * Note that this #define MUST have a value so that it can be tested with
  * the IS_ENABLED() macro.
  */
+/* 
+我们将使用页面到节点映射的标志，如果它在其中。这包括没有节点的情况，因此是隐含的。
+请注意，这个 #define 必须有一个值，以便可以使用 IS_ENABLED() 宏进行测试。
+*/
 #if !(NODES_WIDTH > 0 || NODES_SHIFT == 0)
+/* 也即 NODES_WIDTH <= 0  && NODES_SHIFT != 0 */
 #define NODE_NOT_IN_PAGE_FLAGS 1
 #endif
 
