@@ -30,7 +30,13 @@
  * current state separately. Certain system registers may contain different
  * values depending on configuration at or after reset.
  */
+/* 
+* 如果引导 CPU 可热插拔，我们会分别记录其初始状态和当前状态。
+ * 某些系统寄存器的值可能会根据重置时或重置后配置的不同而有所不同。
+ */
+/* 每cpu的cpuinfo信息 */
 DEFINE_PER_CPU(struct cpuinfo_arm64, cpu_data);
+/* 启动CPU的信息 */
 static struct cpuinfo_arm64 boot_cpu_data;
 
 static const char *icache_policy_str[] = {
@@ -347,6 +353,7 @@ static void cpuinfo_detect_icache_policy(struct cpuinfo_arm64 *info)
 	pr_info("Detected %s I-cache on CPU%d\n", icache_policy_str[l1ip], cpu);
 }
 
+/* 从当前cpu上读取信息，并在传入的cpuinfo中保存当前cpu信息 */
 static void __cpuinfo_store_cpu(struct cpuinfo_arm64 *info)
 {
 	info->reg_cntfrq = arch_timer_get_cntfrq();
@@ -415,11 +422,16 @@ void cpuinfo_store_cpu(void)
 	update_cpu_features(smp_processor_id(), info, &boot_cpu_data);
 }
 
+/* 在cpu_data中保存当前cpu相关的信息（从寄存器中读取），并对 */
 void __init cpuinfo_store_boot_cpu(void)
 {
+	/* 获取当前cpu的cpu_data */
 	struct cpuinfo_arm64 *info = &per_cpu(cpu_data, 0);
+	/*  */
 	__cpuinfo_store_cpu(info);
 
+	/* 拷贝启动cpu信息 */
 	boot_cpu_data = *info;
+	/* 对启动CPU进行特性初始化 */
 	init_cpu_features(&boot_cpu_data);
 }

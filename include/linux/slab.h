@@ -240,7 +240,13 @@ static inline void __check_heap_object(const void *ptr, unsigned long n,
  * to do various tricks to work around compiler limitations in order to
  * ensure proper constant folding.
  */
+/* 
+* SLAB 分配器支持的最大 kmalloc 大小为 32 兆字节（2^25）或可分配的最大页面顺序（如果小于 32 MB）。
+*
+* 警告：增加这个值并不容易，因为分配器必须采取各种技巧来绕过编译器的限制，以确保正确的常量折叠。
+ */
 /* 也即这里支持的类型大小为固定的2为底的固定大小 */
+/* 也即最大支持2^25的malloc大小  也即最大为32M */
 #define KMALLOC_SHIFT_HIGH	((MAX_ORDER + PAGE_SHIFT - 1) <= 25 ? \
 				(MAX_ORDER + PAGE_SHIFT - 1) : 25)
 #define KMALLOC_SHIFT_MAX	KMALLOC_SHIFT_HIGH
@@ -279,12 +285,18 @@ static inline void __check_heap_object(const void *ptr, unsigned long n,
 /* Maximum size for which we actually use a slab cache */
 #define KMALLOC_MAX_CACHE_SIZE	(1UL << KMALLOC_SHIFT_HIGH)
 /* Maximum order allocatable via the slab allocator */
+/* 25-12 = 13 */
 #define KMALLOC_MAX_ORDER	(KMALLOC_SHIFT_MAX - PAGE_SHIFT)
 
 /*
  * Kmalloc subsystem.
  */
 #ifndef KMALLOC_MIN_SIZE
+/* 在slab中
+#define KMALLOC_SHIFT_LOW	5
+以及kmalloc的最小大小为32字节
+ */
+
 #define KMALLOC_MIN_SIZE (1 << KMALLOC_SHIFT_LOW)
 #endif
 
@@ -295,6 +307,14 @@ static inline void __check_heap_object(const void *ptr, unsigned long n,
  * should be equal or greater to 2^12 / 2^8 = 2^4 = 16.
  * If minimum size of kmalloc is less than 16, we use it as minimum object
  * size and give up to use byte sized index.
+ */
+/* 
+* 这个限制来自字节大小索引的实现。
+* 页大小通常为 2^12 字节，在这种情况下，如果我们希望使用
+* 可以表示 2^8 个条目的字节大小索引，则对象的大小
+* 应该大于或等于 2^12 / 2^8 = 2^4 = 16。
+* 如果 kmalloc 的最小大小小于 16，我们将其作为最小对象
+* 大小，并放弃使用字节大小索引。
  */
 #define SLAB_OBJ_MIN_SIZE      (KMALLOC_MIN_SIZE < 16 ? \
                                (KMALLOC_MIN_SIZE) : 16)

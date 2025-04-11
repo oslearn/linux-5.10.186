@@ -460,6 +460,7 @@ static void __jump_label_update(struct static_key *key,
 }
 #endif
 
+/* 依赖CONFIG_JUMP_LABEL宏，分支优化相关，arm64默认开启 */
 void __init jump_label_init(void)
 {
 	struct jump_entry *iter_start = __start___jump_table;
@@ -473,6 +474,9 @@ void __init jump_label_init(void)
 	 * jump_label.h, let's make sure that is safe. There are only two
 	 * cases to check since we initialize to 0 or 1.
 	 */
+	/* * 由于我们在 jump_label.h 中使用 'raw' 整数值初始化 static_key.enabled 字段
+	（以避免引入 atomic.h），我们需要确保这样做是安全的。因为我们只初始化为 0 或 1，
+	所以只需检查两种情况。 */
 	BUILD_BUG_ON((int)ATOMIC_INIT(0) != 0);
 	BUILD_BUG_ON((int)ATOMIC_INIT(1) != 1);
 

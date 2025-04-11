@@ -446,9 +446,12 @@ void __init smp_cpus_done(unsigned int max_cpus)
 	mark_linear_text_alias_ro();
 }
 
+/* 为多核启动做准备 */
 void __init smp_prepare_boot_cpu(void)
 {
+	/* 在线程id寄存器中设置值 */
 	set_my_cpu_offset(per_cpu_offset(smp_processor_id()));
+	/* 获取当前启动cpu的信息，并进行特性初始化 */
 	cpuinfo_store_boot_cpu();
 
 	/*
@@ -461,6 +464,7 @@ void __init smp_prepare_boot_cpu(void)
 
 	/* Conditionally switch to GIC PMR for interrupt masking */
 	if (system_uses_irq_prio_masking())
+		/* 对GIC执行相关操作 */
 		init_gic_priority_masking();
 }
 

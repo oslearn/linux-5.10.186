@@ -9,13 +9,16 @@
  */
 
 struct kmem_cache {
+	/* 为每cpu分配一个缓存，用于后进先出分配，也即优先分配刚释放的对象 */
 	struct array_cache __percpu *cpu_cache;
 
 /* 1) Cache tunables. Protected by slab_mutex */
+	/* 批处理数 */
 	unsigned int batchcount;
 	unsigned int limit;
 	unsigned int shared;
 
+	/* 成员大小 */
 	unsigned int size;
 	struct reciprocal_value reciprocal_buffer_size;
 /* 2) touched by every alloc & free from the backend */
@@ -31,8 +34,10 @@ struct kmem_cache {
 	gfp_t allocflags;
 
 	size_t colour;			/* cache colouring range */
+	/* 着色区长度，这里本质上就是L1 cache的倍数长度，最小是1 L1cacheline */
 	unsigned int colour_off;	/* colour offset */
 	struct kmem_cache *freelist_cache;
+	/* 用于freelist管理的空间大小 */
 	unsigned int freelist_size;
 
 	/* constructor func */
@@ -42,7 +47,9 @@ struct kmem_cache {
 	const char *name;
 	struct list_head list;
 	int refcount;
+	/* 对象大小 */
 	int object_size;
+	/* 对象对齐后的大小 */
 	int align;
 
 /* 5) statistics */
@@ -77,6 +84,7 @@ struct kmem_cache {
 #endif
 
 #ifdef CONFIG_SLAB_FREELIST_RANDOM
+	/* 保存的freelist的随机序列 */
 	unsigned int *random_seq;
 #endif
 

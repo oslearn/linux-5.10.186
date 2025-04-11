@@ -103,6 +103,22 @@ config JUMP_LABEL
 	 ( On 32-bit x86, the necessary options added to the compiler
 	   flags may increase the size of the kernel slightly. )
 
+#config JUMP_LABEL
+    #bool "优化非常不可能/非常可能的分支"
+    #depends on HAVE_ARCH_JUMP_LABEL
+    #depends on CC_HAS_ASM_GOTO
+    #help
+     #此选项启用了一种透明的分支优化，使得某些几乎总为真或几乎总为假的分支条件在内核中执行时更加高效。
+
+     #某些对性能敏感的内核代码，例如跟踪点、调度功能、网络代码和 KVM，包含这样的分支，并支持这种优化技术。
+
+     #如果检测到编译器支持 "asm goto"，内核将仅使用 nop 指令编译这些分支。当条件标志切换为真时，nop 会
+	 #被转换为跳转指令以执行条件块的指令。
+
+     #这种技术降低了处理器的分支预测开销和压力，通常使内核运行更快。条件的更新可能会稍慢，但这些情况总是非常罕见。
+
+     #( 在 32 位 x86 上，添加到编译器标志中的必要选项可能会稍微增加内核的大小。)
+
 config STATIC_KEYS_SELFTEST
 	bool "Static key selftest"
 	depends on JUMP_LABEL

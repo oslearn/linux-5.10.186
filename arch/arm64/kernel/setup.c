@@ -382,6 +382,7 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	/* Init percpu seeds for random tags after cpus are set up. */
 	kasan_init_tags();
 
+/* 感觉是避免在	EL1 下通过TTBR0对用户空间进行访问 */
 #ifdef CONFIG_ARM64_SW_TTBR0_PAN
 	/*
 	 * Make sure init_thread_info.ttbr0 always generates translation

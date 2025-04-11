@@ -158,6 +158,10 @@
 #define ARCH_KMALLOC_FLAGS SLAB_HWCACHE_ALIGN
 #endif
 
+/* (PAGE_SIZE >> BITS_PER_BYTE) = 4k/256 = 16
+也即如果使用字节对该页中的obj进行索引，那么每个obj的最小大小为16字节
+如果slab的最小大小都大于等于了该值，则可以使用该机制，否则弃用 */
+/* 也即使用启用通过byte对obj进行索引 */
 #define FREELIST_BYTE_INDEX (((PAGE_SIZE >> BITS_PER_BYTE) \
 				<= SLAB_OBJ_MIN_SIZE) ? 1 : 0)
 
@@ -167,6 +171,7 @@ typedef unsigned char freelist_idx_t;
 typedef unsigned short freelist_idx_t;
 #endif
 
+/* 一个freelist_idx_t能够表达的最大的索引数 */
 #define SLAB_OBJ_MAX_NUM ((1 << sizeof(freelist_idx_t) * BITS_PER_BYTE) - 1)
 
 /*
@@ -181,10 +186,19 @@ typedef unsigned short freelist_idx_t;
  * footprint.
  *
  */
+/* 
+* struct array_cache
+* 目的：
+     * - 后进先出（LIFO）顺序，向 _alloc 提供缓存较热的对象
+     * - 减少链表操作的数量
+     * - 减少自旋锁操作
+* 限制存储在每个 CPU 的结构中，以减少数据缓存的占用。
+ */
 struct array_cache {
 	/* 当前可用对象的数目. */
 	unsigned int avail;
 	unsigned int limit;
+	/* 达到该值则考虑进行合并之类的操作？ */
 	unsigned int batchcount;
 	/* 在从缓存移除一个对象时，将touched设置为1，而缓存收缩时, 则将touched设置为0。
 	这使得内核能够确认在缓存上一次收缩之后是否被访问过，也是缓存重要性的一个标志。 */
@@ -205,7 +219,9 @@ struct alien_cache {
 /*
  * Need this for bootstrapping a per node allocator.
  */
+/* 这里之所以是2倍，是因为该数组的成员分别用于kmem_cache以及kmem_cache_node */
 #define NUM_INIT_LISTS (2 * MAX_NUMNODES)
+/* 静态定义的 struct kmem_cache_node 结构体数组 */
 static struct kmem_cache_node __initdata init_kmem_cache_node[NUM_INIT_LISTS];
 #define	CACHE_CACHE 0
 #define	SIZE_NODE (MAX_NUMNODES)
@@ -227,6 +243,7 @@ static int slab_early_init = 1;
 
 #define INDEX_NODE kmalloc_index(sizeof(struct kmem_cache_node))
 
+/* 对kmem_cache_node进行初始化 */
 static void kmem_cache_node_init(struct kmem_cache_node *parent)
 {
 	INIT_LIST_HEAD(&parent->slabs_full);
@@ -255,8 +272,12 @@ static void kmem_cache_node_init(struct kmem_cache_node *parent)
 	MAKE_LIST((cachep), (&(ptr)->slabs_free), slabs_free, nodeid);	\
 	} while (0)
 
+/* case3：计算时默认将freelist考虑进去 */
+/* case1：使用一个obj对象的空间来管理freelist索引 */
 #define CFLGS_OBJFREELIST_SLAB	((slab_flags_t __force)0x40000000U)
+/* case2：需要单独从其他slab中分配freelist的管理空间 */
 #define CFLGS_OFF_SLAB		((slab_flags_t __force)0x80000000U)
+
 #define	OBJFREELIST_SLAB(x)	((x)->flags & CFLGS_OBJFREELIST_SLAB)
 #define	OFF_SLAB(x)	((x)->flags & CFLGS_OFF_SLAB)
 
@@ -267,6 +288,12 @@ static void kmem_cache_node_init(struct kmem_cache_node *parent)
  *
  * OTOH the cpuarrays can contain lots of objects,
  * which could lock up otherwise freeable slabs.
+ */
+/* 
+* 优化问题：减少回收数量意味着不必要的 CPU 缓存排空/补充循环的概率更低。
+*
+* 另一方面，CPU 数组可以包含大量对象，
+* 这些对象可能会锁住本可以释放的 slab。
  */
 #define REAPTIMEOUT_AC		(2*HZ)
 #define REAPTIMEOUT_NODE	(4*HZ)
@@ -370,9 +397,12 @@ static void **dbg_userword(struct kmem_cache *cachep, void *objp)
  * Do not go above this order unless 0 objects fit into the slab or
  * overridden on the command line.
  */
+/* 除非没有对象能够适应 slab，或者在命令行中被覆盖，否则不要超过这个阶数。 */
 #define	SLAB_MAX_ORDER_HI	1
 #define	SLAB_MAX_ORDER_LO	0
+/* 也即slab允许的order- */
 static int slab_max_order = SLAB_MAX_ORDER_LO;
+/* 是否通过命令行参数设置了slab允许的最大order 默认为false */
 static bool slab_max_order_set __initdata;
 
 static inline void *index_to_obj(struct kmem_cache *cache, struct page *page,
@@ -401,6 +431,9 @@ static inline struct array_cache *cpu_cache_get(struct kmem_cache *cachep)
 /*
  * Calculate the number of objects and left-over bytes for a given buffer size.
  */
+/* 
+计算给定缓冲区大小的可容纳的对象数量和剩余字节数。
+ */
 static unsigned int cache_estimate(unsigned long gfporder, size_t buffer_size,
 		slab_flags_t flags, size_t *left_over)
 {
@@ -424,6 +457,14 @@ static unsigned int cache_estimate(unsigned long gfporder, size_t buffer_size,
 	 * the slabs are all pages aligned, the objects will be at the
 	 * correct alignment when allocated.
 	 */
+	/* 
+	* slab 管理结构可以位于 slab 之外或位于其上。对于后者，分配给 slab 的内存用于：
+	* 	每个对象的 @buffer_size 字节
+	* 	每个对象一个 freelist_idx_t
+	* 我们不需要考虑 freelist 的对齐，因为 freelist 将位于 slab 页的末尾。对象将处于正确的对齐状态。
+	* 如果 slab 管理结构位于 slab 之外，则对齐将已经计算在大小之内。由于 slabs 都是页面对齐的，因此在分配时对象将处于正确的对齐状态。
+	 */
+	/*  */
 	if (flags & (CFLGS_OBJFREELIST_SLAB | CFLGS_OFF_SLAB)) {
 		num = slab_size / buffer_size;
 		*left_over = slab_size % buffer_size;
@@ -533,6 +574,12 @@ static void init_arraycache(struct array_cache *ac, int limit, int batch)
 	}
 }
 
+/* 
+node：
+entries：分配的成员个数
+batchcount：批处理数
+gfp：分配策略
+ */
 static struct array_cache *alloc_arraycache(int node, int entries,
 					    int batchcount, gfp_t gfp)
 {
@@ -883,6 +930,12 @@ static int init_cache_node_node(int node)
 }
 #endif
 
+/* 
+
+
+node:节点id
+gfp：内存分配策略
+ */
 static int setup_kmem_cache_node(struct kmem_cache *cachep,
 				int node, gfp_t gfp, bool force_change)
 {
@@ -900,6 +953,7 @@ static int setup_kmem_cache_node(struct kmem_cache *cachep,
 	}
 
 	if (cachep->shared) {
+		/* 分配共享array cache空间 */
 		new_shared = alloc_arraycache(node,
 			cachep->shared * cachep->batchcount, 0xbaadf00d, gfp);
 		if (!new_shared)
@@ -1187,6 +1241,9 @@ static void __init init_list(struct kmem_cache *cachep, struct kmem_cache_node *
  * For setting up all the kmem_cache_node for cache whose buffer_size is same as
  * size of kmem_cache_node.
  */
+/* 用于设置所有 kmem_cache_node 的缓存，其缓冲区大小与 kmem_cache_node 的大小相同。
+在对struct kmem_cache 创建slab时，传入的index=0
+ */
 static void __init set_up_node(struct kmem_cache *cachep, int index)
 {
 	int node;
@@ -1221,6 +1278,7 @@ void __init kmem_cache_init(void)
 	 * page orders on machines with more than 32MB of memory if
 	 * not overridden on the command line.
 	 */
+	/* * 在低内存情况下抵抗碎片化 - 仅在内存超过 32MB 的机器上使用更大的页面大小，除非在命令行中被覆盖。 */
 	if (!slab_max_order_set && totalram_pages() > (32 << 20) >> PAGE_SHIFT)
 		slab_max_order = SLAB_MAX_ORDER_HI;
 
@@ -1243,6 +1301,23 @@ void __init kmem_cache_init(void)
 	 *    the other cache's with kmalloc allocated memory.
 	 * 6) Resize the head arrays of the kmalloc caches to their final sizes.
 	 */
+	/* 启动过程比较复杂，因为会从尚不存在的缓存中分配多个对象：
+	* 1) 初始化 kmem_cache 缓存：它包含所有缓存的 struct
+	*    kmem_cache 结构，除了 kmem_cache 本身外：
+	*    kmem_cache 是静态分配的。
+	*    初始时使用 __init 数据区域作为头数组和
+	*    kmem_cache_node 结构，最后在引导结束时用
+	*    kmalloc 分配的数组替换。
+	* 2) 创建第一个 kmalloc 缓存。
+	*    新缓存的 struct kmem_cache 正常分配。
+	*    头数组使用 __init 数据区域。
+	* 3) 创建其余的 kmalloc 缓存，头数组大小最小。
+	* 4) 用 kmalloc 分配的数组替换 kmem_cache 和第一个
+	*    kmalloc 缓存的 __init 数据头数组。
+	* 5) 用 kmalloc 分配的内存替换 kmem_cache 和
+	*    其他缓存的 kmem_cache_node 的 __init 数据。
+	* 6) 将 kmalloc 缓存的头数组调整为最终大小。
+	*/
 
 	/* 1) create the kmem_cache */
 
@@ -1250,6 +1325,8 @@ void __init kmem_cache_init(void)
 	 * struct kmem_cache size depends on nr_node_ids & nr_cpu_ids
 	 */
 	/* 完成第一个kmem_cache的实例的初始化 */
+	/* offsetof 获取node成员在strcut kmem_cache中的偏移地址，然后为0长数组计算空间大小，
+	也即为每个节点分配一个struct kmem_cache_node *指针 */
 	create_boot_cache(kmem_cache, "kmem_cache",
 		offsetof(struct kmem_cache, node) +
 				  nr_node_ids * sizeof(struct kmem_cache_node *),
@@ -1263,6 +1340,7 @@ void __init kmem_cache_init(void)
 	 * structures first.  Without this, further allocations will bug.
 	 */
 	/* 这里这里先创建kmalloc必须大小的 struct kmem_cache_node 大小的2^n的 slab */
+	/* 这里INDEX_NODE的索引对应的大小也即分配struct kmem_cache_node空间的大小，也即先创建该大小的kmem_cache */
 	kmalloc_caches[KMALLOC_NORMAL][INDEX_NODE] = create_kmalloc_cache(
 				kmalloc_info[INDEX_NODE].name[KMALLOC_NORMAL],
 				kmalloc_info[INDEX_NODE].size,
@@ -1273,6 +1351,7 @@ void __init kmem_cache_init(void)
 
 	slab_early_init = 0;
 
+	/* 对自举 kmem_cache_node进行替换 */
 	/* 5) Replace the bootstrap kmem_cache_node */
 	{
 		int nid;
@@ -1646,6 +1725,7 @@ static void slab_destroy(struct kmem_cache *cachep, struct page *page)
  * Update the size of the caches before calling slabs_destroy as it may
  * recursively call kfree.
  */
+/* 在调用 slabs_destroy 之前更新缓存的大小，因为它可能会递归调用 kfree。 */
 static void slabs_destroy(struct kmem_cache *cachep, struct list_head *list)
 {
 	struct page *page, *n;
@@ -1670,6 +1750,16 @@ static void slabs_destroy(struct kmem_cache *cachep, struct list_head *list)
  *
  * Return: number of left-over bytes in a slab
  */
+/* 
+* calculate_slab_order - 计算 slabs 的大小（page order）
+ * @cachep: 正在创建的缓存的指针
+ * @size: 要在此缓存中创建的对象大小。
+ * @flags: slab 分配标志
+ *
+ * 还计算每个 slab 中的对象数量。
+ * 这个过程可以更智能化。当前，尽量避免为 slabs 使用高阶页面。当 gfp() 函数对高阶请求更加友好时，这应该会进行更改。
+ * 返回值：slab 中剩余字节的数量
+ */
 /* 计算一个slab需要的页框数 */
 static size_t calculate_slab_order(struct kmem_cache *cachep,
 				size_t size, slab_flags_t flags)
@@ -1681,20 +1771,25 @@ static size_t calculate_slab_order(struct kmem_cache *cachep,
 		unsigned int num;
 		size_t remainder;
 
+		/* 评估指定order内存的可容纳对象数以及剩余字节 */
 		num = cache_estimate(gfporder, size, flags, &remainder);
 		if (!num)
 			continue;
 
 		/* Can't handle number of objects more than SLAB_OBJ_MAX_NUM */
+		/* 也即不能超过 freelist_idx_t可以表达的最大值 */
 		if (num > SLAB_OBJ_MAX_NUM)
 			break;
 
+		/* 如果是slab外保存索引信息，则单独进行分配 */
 		if (flags & CFLGS_OFF_SLAB) {
 			struct kmem_cache *freelist_cache;
 			size_t freelist_size;
 
 			freelist_size = num * sizeof(freelist_idx_t);
+			/* 找到为给定分配大小提供服务的 kmem_cache 结构。 */
 			freelist_cache = kmalloc_slab(freelist_size, 0u);
+			/* 查找失败，则继续 */
 			if (!freelist_cache)
 				continue;
 
@@ -1702,15 +1797,19 @@ static size_t calculate_slab_order(struct kmem_cache *cachep,
 			 * Needed to avoid possible looping condition
 			 * in cache_grow_begin()
 			 */
+			/* 需要避免在 cache_grow_begin() 中可能出现的循环条件。 */
+			/* 如果该freelist_cache.flags已经设置了CFLGS_OFF_SLAB，则继续 */
 			if (OFF_SLAB(freelist_cache))
 				continue;
 
 			/* check if off slab has enough benefit */
+			/* 检查离 slab 是否有足够的好处。 */
 			if (freelist_cache->size > cachep->size / 2)
 				continue;
 		}
 
 		/* Found something acceptable - save it away */
+		/* 暂存该合适的内容 */
 		cachep->num = num;
 		cachep->gfporder = gfporder;
 		left_over = remainder;
@@ -1720,6 +1819,8 @@ static size_t calculate_slab_order(struct kmem_cache *cachep,
 		 * as GFP_NOFS and we really don't want to have to be allocating
 		 * higher-order pages when we are unable to shrink dcache.
 		 */
+		/* * 一个可由 VFS 回收的 slab 通常大多数分配为 GFP_NOFS，而当我们无法缩减
+		 dcache 时，真的不希望必须分配更高阶的页面。 */
 		if (flags & SLAB_RECLAIM_ACCOUNT)
 			break;
 
@@ -1727,18 +1828,24 @@ static size_t calculate_slab_order(struct kmem_cache *cachep,
 		 * Large number of objects is good, but very large slabs are
 		 * currently bad for the gfp()s.
 		 */
+		/* * 大量对象是好的，但目前非常大的 slabs 对 gfp() 来说是有害的。 */
+		/* 如果已经超过了允许的最大order，则跳出 */
 		if (gfporder >= slab_max_order)
 			break;
 
 		/*
 		 * Acceptable internal fragmentation?
 		 */
+		/* 如果剩余空间小于1/8，则跳过 */
 		if (left_over * 8 <= (PAGE_SIZE << gfporder))
 			break;
 	}
 	return left_over;
 }
 
+/* 为每cpu分配缓存管理空间，便于进行后进先出，使用热成员
+
+ */
 static struct array_cache __percpu *alloc_kmem_cache_cpus(
 		struct kmem_cache *cachep, int entries, int batchcount)
 {
@@ -1747,12 +1854,14 @@ static struct array_cache __percpu *alloc_kmem_cache_cpus(
 	struct array_cache __percpu *cpu_cache;
 
 	size = sizeof(void *) * entries + sizeof(struct array_cache);
+	/* 在每个cpu上分配指定大小的内存空间 */
 	cpu_cache = __alloc_percpu(size, sizeof(void *));
 
 	if (!cpu_cache)
 		return NULL;
 
 	for_each_possible_cpu(cpu) {
+		/* 初始化该array管理结构 */
 		init_arraycache(per_cpu_ptr(cpu_cache, cpu),
 				entries, batchcount);
 	}
@@ -1760,19 +1869,24 @@ static struct array_cache __percpu *alloc_kmem_cache_cpus(
 	return cpu_cache;
 }
 
+/* cachep：kmem_cache指针
+gfp：内存分配标识，是否允许阻塞 */
 static int __ref setup_cpu_cache(struct kmem_cache *cachep, gfp_t gfp)
 {
 	if (slab_state >= FULL)
 		return enable_cpucache(cachep, gfp);
 
+	/* 为该slab分配每cpu的缓存？ */
 	cachep->cpu_cache = alloc_kmem_cache_cpus(cachep, 1, 1);
 	if (!cachep->cpu_cache)
 		return 1;
 
 	if (slab_state == DOWN) {
+	/* 也即针对的是创建struct kmem_cache对应的slab时 */
 		/* Creation of first cache (kmem_cache). */
 		set_up_node(kmem_cache, CACHE_CACHE);
 	} else if (slab_state == PARTIAL) {
+		/* 创建struct kmem_cache_node时 */
 		/* For kmem_cache_node */
 		set_up_node(cachep, SIZE_NODE);
 	} else {
@@ -1786,6 +1900,7 @@ static int __ref setup_cpu_cache(struct kmem_cache *cachep, gfp_t gfp)
 		}
 	}
 
+	/* numa_mem_id()获取当前cpu对应的节点id */
 	cachep->node[numa_mem_id()]->next_reap =
 			jiffies + REAPTIMEOUT_NODE +
 			((unsigned long)cachep) % REAPTIMEOUT_NODE;
@@ -1824,6 +1939,9 @@ __kmem_cache_alias(const char *name, unsigned int size, unsigned int align,
 	return cachep;
 }
 
+/* 
+
+ */
 static bool set_objfreelist_slab_cache(struct kmem_cache *cachep,
 			size_t size, slab_flags_t flags)
 {
@@ -1836,12 +1954,15 @@ static bool set_objfreelist_slab_cache(struct kmem_cache *cachep,
 	 * off-slab, so that its contents don't end up in one of the allocated
 	 * objects.
 	 */
+	/* * 如果启用了在释放时的 slab 自动初始化，请将freelist存储在 slab 外部，
+	以防其内容最终出现在已分配的对象之一中。 */
 	if (unlikely(slab_want_init_on_free(cachep)))
 		return false;
 
 	if (cachep->ctor || flags & SLAB_TYPESAFE_BY_RCU)
 		return false;
 
+	/*  */
 	left = calculate_slab_order(cachep, size,
 			flags | CFLGS_OBJFREELIST_SLAB);
 	if (!cachep->num)
@@ -1855,6 +1976,7 @@ static bool set_objfreelist_slab_cache(struct kmem_cache *cachep,
 	return true;
 }
 
+/*  */
 static bool set_off_slab_cache(struct kmem_cache *cachep,
 			size_t size, slab_flags_t flags)
 {
@@ -1881,6 +2003,7 @@ static bool set_off_slab_cache(struct kmem_cache *cachep,
 	 * If the slab has been placed off-slab, and we have enough space then
 	 * move it on-slab. This is at the expense of any extra colouring.
 	 */
+	/* * 如果 slab 已被放置在 off-slab，并且我们有足够的空间，那么将其移动到 on-slab。这是以任何额外着色为代价的。 */
 	if (left >= cachep->num * sizeof(freelist_idx_t))
 		return false;
 
@@ -1928,6 +2051,22 @@ static bool set_on_slab_cache(struct kmem_cache *cachep,
  *
  * Return: a pointer to the created cache or %NULL in case of error
  */
+/* 
+* __kmem_cache_create - 创建一个缓存。
+ * @cachep: 缓存管理描述符
+ * @flags: SLAB 标志
+ *
+ * 成功时返回指向缓存的指针，失败时返回 NULL。
+ * 不能在中断中调用，但可以被中断。
+ * 当缓存分配新页面时，会运行 @ctor。
+ *
+ * 标志包括：
+ * %SLAB_POISON - 用已知测试模式（a5a5a5a5）对 slab 进行污染，以捕捉对未初始化内存的引用。
+ * %SLAB_RED_ZONE - 在分配的内存周围插入“红色”区域，以检查缓冲区溢出。
+ * %SLAB_HWCACHE_ALIGN - 将此缓存中的对象对齐到硬件缓存行。如果您像 davem 一样精确计算周期，这将是有益的。
+ *
+ * 返回：指向创建的缓存的指针，或在出错时返回 %NULL。
+ */
 int __kmem_cache_create(struct kmem_cache *cachep, slab_flags_t flags)
 {
 	size_t ralign = BYTES_PER_WORD;
@@ -1956,6 +2095,8 @@ int __kmem_cache_create(struct kmem_cache *cachep, slab_flags_t flags)
 	 * unaligned accesses for some archs when redzoning is used, and makes
 	 * sure any on-slab bufctl's are also correctly aligned.
 	 */
+	/* * 检查大小是否按字的单位计算。这是为了避免在使用红区时某些架构的未对齐访问，
+	并确保任何在 slab 上的 bufctl 也被正确对齐。 */
 	size = ALIGN(size, BYTES_PER_WORD);
 
 	if (flags & SLAB_RED_ZONE) {
@@ -1975,6 +2116,7 @@ int __kmem_cache_create(struct kmem_cache *cachep, slab_flags_t flags)
 	/*
 	 * 4) Store it.
 	 */
+	/* 更新对齐大小 */
 	cachep->align = ralign;
 	/* 着色区长度 */
 	cachep->colour_off = cache_line_size();
@@ -1982,6 +2124,7 @@ int __kmem_cache_create(struct kmem_cache *cachep, slab_flags_t flags)
 	if (cachep->colour_off < cachep->align)
 		cachep->colour_off = cachep->align;
 
+	/* 判断slab是否已经初始化好，根据情况设置gfp，也即是否能够被阻塞 */
 	if (slab_is_available())
 		gfp = GFP_KERNEL;
 	else
@@ -2010,6 +2153,7 @@ int __kmem_cache_create(struct kmem_cache *cachep, slab_flags_t flags)
 	}
 #endif
 
+	/* 暂不考虑 */
 	kasan_cache_create(cachep, &size, &flags);
 
 	size = ALIGN(size, cachep->align);
@@ -2017,7 +2161,9 @@ int __kmem_cache_create(struct kmem_cache *cachep, slab_flags_t flags)
 	 * We should restrict the number of objects in a slab to implement
 	 * byte sized index. Refer comment on SLAB_OBJ_MIN_SIZE definition.
 	 */
+	/* * 我们应该限制每个 slab 中的对象数量，以实现字节大小的索引。请参阅对 SLAB_OBJ_MIN_SIZE 定义的评论。 */
 	if (FREELIST_BYTE_INDEX && size < SLAB_OBJ_MIN_SIZE)
+		/* 也即这里的obj至少按最小尺寸进行对齐 */
 		size = ALIGN(SLAB_OBJ_MIN_SIZE, cachep->align);
 
 #if DEBUG
@@ -2083,6 +2229,7 @@ done:
 		cachep->flags &= ~(SLAB_RED_ZONE | SLAB_STORE_USER);
 #endif
 
+	/* 如果设置了CFLGS_OFF_SLAB，也即找到从外部slab中分配freelist管理空间的slab */
 	if (OFF_SLAB(cachep)) {
 		cachep->freelist_cache =
 			kmalloc_slab(cachep->freelist_size, 0u);
@@ -3340,6 +3487,7 @@ __do_cache_alloc(struct kmem_cache *cachep, gfp_t flags)
 
 #endif /* CONFIG_NUMA */
 
+/* 从指定的cachep中分配一个obj */
 static __always_inline void *
 slab_alloc(struct kmem_cache *cachep, gfp_t flags, unsigned long caller)
 {
@@ -3818,6 +3966,7 @@ EXPORT_SYMBOL(kfree);
 /*
  * This initializes kmem_cache_node or resizes various caches for all nodes.
  */
+/* 这会初始化 kmem_cache_node 或调整所有节点的各种缓存大小。 */
 static int setup_kmem_cache_nodes(struct kmem_cache *cachep, gfp_t gfp)
 {
 	int ret;
@@ -3858,20 +4007,24 @@ static int do_tune_cpucache(struct kmem_cache *cachep, int limit,
 	struct array_cache __percpu *cpu_cache, *prev;
 	int cpu;
 
+	/* 为每cpu分配array管理结构体，便于后进先出顺序分配 */
 	cpu_cache = alloc_kmem_cache_cpus(cachep, limit, batchcount);
 	if (!cpu_cache)
 		return -ENOMEM;
 
 	prev = cachep->cpu_cache;
+	/* 更新cpu cache */
 	cachep->cpu_cache = cpu_cache;
 	/*
 	 * Without a previous cpu_cache there's no need to synchronize remote
 	 * cpus, so skip the IPIs.
 	 */
+	/* 如果没有先前的 cpu_cache，则无需同步远程 CPU，因此跳过 IPI。 */
 	if (prev)
 		kick_all_cpus_sync();
 
 	check_irq_on();
+	/*  */
 	cachep->batchcount = batchcount;
 	cachep->limit = limit;
 	cachep->shared = shared;
@@ -3879,19 +4032,26 @@ static int do_tune_cpucache(struct kmem_cache *cachep, int limit,
 	if (!prev)
 		goto setup_node;
 
+	/* 也即之前的array缓存结构不为空，则这里需要进行处理 */
 	for_each_online_cpu(cpu) {
 		LIST_HEAD(list);
 		int node;
 		struct kmem_cache_node *n;
+		/* 获取每cpu的array cache */
 		struct array_cache *ac = per_cpu_ptr(prev, cpu);
 
+		/* 获取该cpu的numa node */
 		node = cpu_to_mem(cpu);
+		/* 获取该node对应的struct kmem_cache_node */
 		n = get_node(cachep, node);
 		spin_lock_irq(&n->list_lock);
+		/* 释放 */
 		free_block(cachep, ac->entry, ac->avail, node, &list);
 		spin_unlock_irq(&n->list_lock);
+		/* 释放该slab */
 		slabs_destroy(cachep, &list);
 	}
+	/* 释放该变量 */
 	free_percpu(prev);
 
 setup_node:
@@ -3899,6 +4059,7 @@ setup_node:
 }
 
 /* Called with slab_mutex held always */
+/* 始终在持有 slab_mutex 的情况下调用 */
 static int enable_cpucache(struct kmem_cache *cachep, gfp_t gfp)
 {
 	int err;
@@ -3906,6 +4067,7 @@ static int enable_cpucache(struct kmem_cache *cachep, gfp_t gfp)
 	int shared = 0;
 	int batchcount = 0;
 
+	/* 依赖CONFIG_SLAB_FREELIST_RANDOM宏，对freelist序列进行随机化，暂不考虑 */
 	err = cache_random_seq_create(cachep, cachep->num, gfp);
 	if (err)
 		goto end;
@@ -3921,6 +4083,13 @@ static int enable_cpucache(struct kmem_cache *cachep, gfp_t gfp)
 	 * The numbers are guessed, we should auto-tune as described by
 	 * Bonwick.
 	 */
+	/* 
+	* 头数组有三个用途：
+		* - 创建一个后进先出（LIFO）顺序，即返回缓存较热的对象
+		* - 减少自旋锁操作的数量
+		* - 减少在 slab 和 bufctl 链上的链表操作：数组操作的成本更低
+		* 这些数字是猜测的，我们应该按照 Bonwick 的描述进行自动调整。
+	*/
 	if (cachep->size > 131072)
 		limit = 1;
 	else if (cachep->size > PAGE_SIZE)
@@ -3940,6 +4109,13 @@ static int enable_cpucache(struct kmem_cache *cachep, gfp_t gfp)
 	 * replaces Bonwick's magazine layer.
 	 * On uniprocessor, it's functionally equivalent (but less efficient)
 	 * to a larger limit. Thus disabled by default.
+	 */
+	/* 
+	* CPU 绑定的任务（例如网络路由）可能表现出 CPU 绑定的分配行为：大多数分配在一个 CPU 上，
+	大多数释放操作在另一个 CPU 上。对于这些情况，在 CPU 之间有效传递对象是必要的。
+	这通过共享数组来实现。该数组取代了 Bonwick 的杂志层。
+	
+	* 在单处理器上，它在功能上是等效的（但效率较低），因此默认情况下被禁用。
 	 */
 	shared = 0;
 	if (cachep->size <= PAGE_SIZE && num_possible_cpus() > 1)

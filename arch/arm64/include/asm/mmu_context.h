@@ -130,6 +130,7 @@ static inline void cpu_uninstall_idmap(void)
 
 	/* 指向空页表 */
 	cpu_set_reserved_ttbr0();
+	/* 刷新tlb */
 	local_flush_tlb_all();
 	/* 设置默认的tcr值 */
 	cpu_set_default_tcr_t0sz();

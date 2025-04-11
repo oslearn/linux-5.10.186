@@ -77,6 +77,7 @@ extern struct kmem_cache *kmem_cache;
 /* A table of kmalloc cache names and sizes */
 extern const struct kmalloc_info_struct {
 	const char *name[NR_KMALLOC_TYPES];
+	/* 大小 */
 	unsigned int size;
 } kmalloc_info[];
 
@@ -556,9 +557,12 @@ struct kmem_cache_node {
 	struct list_head slabs_free;
 	unsigned long total_slabs;	/* length of all slab lists */
 	unsigned long free_slabs;	/* length of free slab list only */
+	/* 空闲对象数？ */
 	unsigned long free_objects;
+	/* 空闲对象个数限制，应该是大于了该值怎会进行空间释放 */
 	unsigned int free_limit;
 	unsigned int colour_next;	/* Per-node cache coloring */
+	/* 共享的cache区间指针 */
 	struct array_cache *shared;	/* shared per node */
 	struct alien_cache **alien;	/* on other nodes */
 	unsigned long next_reap;	/* updated without locking */
@@ -632,6 +636,7 @@ static inline bool slab_want_init_on_alloc(gfp_t flags, struct kmem_cache *c)
 	return flags & __GFP_ZERO;
 }
 
+/* 释放时是否对内存进行清空，这里默认应该是否，也即返回false */
 static inline bool slab_want_init_on_free(struct kmem_cache *c)
 {
 	if (static_branch_unlikely(&init_on_free))

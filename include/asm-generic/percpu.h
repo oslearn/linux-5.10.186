@@ -15,6 +15,11 @@
  * Most arches use the __per_cpu_offset array for those offsets but
  * some arches have their own ways of determining the offset (x86_64, s390).
  */
+/* 
+* per_cpu_offset() 是必须添加到每个 CPU 变量上的偏移量，以获取特定处理器的实例。
+*
+* 大多数架构使用 __per_cpu_offset 数组来存储这些偏移量，但某些架构有它们自己确定偏移量的方法（如 x86_64、s390）。
+ */
 #ifndef __per_cpu_offset
 extern unsigned long __per_cpu_offset[NR_CPUS];
 

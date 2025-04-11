@@ -357,6 +357,7 @@ void __init arm64_memblock_init(void)
 	/* 从这里可以看出线性地址为内核虚拟地址空间的一半大小（不考虑大于48bit场景） */
 	/* 获取线性区域大小 linear_region_size为0x800000000000，因此线性地址空间为
 	0xffff000000000000(PAGE_OFFSET) ~ 0xffff800000000000 */
+	/* 因为这里的虚拟地址位数本质上就是内核/用户态支持的地址宽度，这里不需要除2 因此这里vabits_actual-1就是除2 */
 	const s64 linear_region_size = BIT(vabits_actual - 1);
 
 	/* Handle linux,usable-memory-range property */
@@ -411,6 +412,7 @@ void __init arm64_memblock_init(void)
 	 * high up in memory, add back the kernel region that must be accessible
 	 * via the linear mapping.
 	 */
+	/* 如果设置了内存限制，则应用该限制。由于内核可能被加载在内存的高位，因此需要添加必须通过线性映射访问的内核区域。 */
 	if (memory_limit != PHYS_ADDR_MAX) {
 		memblock_mem_limit_remove_map(memory_limit);
 		memblock_add(__pa_symbol(_text), (u64)(_end - _text));
@@ -482,6 +484,7 @@ void __init arm64_memblock_init(void)
 
 	/* 保留crashkernel区域 */
 	if (!IS_ENABLED(CONFIG_ZONE_DMA) && !IS_ENABLED(CONFIG_ZONE_DMA32))
+		/* 依赖CONFIG_KEXEC_CORE宏 */
 		reserve_crashkernel();
 
 	high_memory = __va(memblock_end_of_DRAM() - 1) + 1;

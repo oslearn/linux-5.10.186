@@ -134,6 +134,8 @@ int __kmem_cache_alloc_bulk(struct kmem_cache *s, gfp_t flags, size_t nr,
  * Figure out what the alignment of the objects will be given a set of
  * flags, a user specified alignment and the size of the objects.
  */
+/* 根据一组标志、用户指定的对齐方式和对象的大小，确定对象的对齐方式。 */
+/* 根据对齐标识，计算传入size进行对齐后的大小 */
 static unsigned int calculate_alignment(slab_flags_t flags,
 		unsigned int align, unsigned int size)
 {
@@ -230,6 +232,9 @@ struct kmem_cache *find_mergeable(unsigned int size, unsigned int align,
 }
 
 /* 创建新的名为name的slab */
+/* 
+用于创建用户自定义的slab，区别于create_kmalloc_cache创建的kmalloc相关的
+ */
 static struct kmem_cache *create_cache(const char *name,
 		unsigned int object_size, unsigned int align,
 		slab_flags_t flags, unsigned int useroffset,
@@ -544,6 +549,16 @@ bool slab_is_available(void)
 
 #ifndef CONFIG_SLOB
 /* Create a cache during boot when no slab services are available yet */
+/* 在启动期间创建一个缓存，当时还没有可用的 slab 服务 */
+/* 
+对启动时的kmem_cache进行初始化
+s:
+name:
+size:对应的struct kmem_cache 结构体的大小
+flags:
+useroffset:
+usersize:
+ */
 void __init create_boot_cache(struct kmem_cache *s, const char *name,
 		unsigned int size, slab_flags_t flags,
 		unsigned int useroffset, unsigned int usersize)
@@ -571,9 +586,18 @@ void __init create_boot_cache(struct kmem_cache *s, const char *name,
 		panic("Creation of kmalloc slab %s size=%u failed. Reason %d\n",
 					name, size, err);
 
+	/* 目前免于合并 */
 	s->refcount = -1;	/* Exempt from merging for now */
 }
 
+/* 
+用于为kmalloc创建slab
+name：
+size：
+flags：
+useroffset：
+usersize：
+ */
 struct kmem_cache *__init create_kmalloc_cache(const char *name,
 		unsigned int size, slab_flags_t flags,
 		unsigned int useroffset, unsigned int usersize)
@@ -590,6 +614,10 @@ struct kmem_cache *__init create_kmalloc_cache(const char *name,
 	return s;
 }
 
+/* 管理所有kmem_cache 类型，也即管理所有的slab？
+NR_KMALLOC_TYPES：kmalloc类型
+KMALLOC_SHIFT_HIGH：支持的malloc order的个数，也即25+1
+ */
 struct kmem_cache *
 kmalloc_caches[NR_KMALLOC_TYPES][KMALLOC_SHIFT_HIGH + 1] __ro_after_init =
 { /* initialization for https://bugs.llvm.org/show_bug.cgi?id=42570 */ };
@@ -637,6 +665,7 @@ static inline unsigned int size_index_elem(unsigned int bytes)
  * Find the kmem_cache structure that serves a given size of
  * allocation
  */
+/* 找到为给定分配大小提供服务的 kmem_cache 结构 */
 struct kmem_cache *kmalloc_slab(size_t size, gfp_t flags)
 {
 	unsigned int index;
@@ -886,6 +915,7 @@ static void freelist_randomize(struct rnd_state *state, unsigned int *list,
 }
 
 /* Create a random sequence per cache */
+/* 随机化在创建新页面时使用的空闲列表顺序 */
 int cache_random_seq_create(struct kmem_cache *cachep, unsigned int count,
 				    gfp_t gfp)
 {
@@ -894,11 +924,13 @@ int cache_random_seq_create(struct kmem_cache *cachep, unsigned int count,
 	if (count < 2 || cachep->random_seq)
 		return 0;
 
+	/* 分配随机序列 */
 	cachep->random_seq = kcalloc(count, sizeof(unsigned int), gfp);
 	if (!cachep->random_seq)
 		return -ENOMEM;
 
 	/* Get best entropy at this stage of boot */
+	/* 在启动的这个阶段获取最佳熵 */
 	prandom_seed_state(&state, get_random_long());
 
 	freelist_randomize(&state, cachep->random_seq, count);

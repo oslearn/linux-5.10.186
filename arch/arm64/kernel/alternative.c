@@ -234,6 +234,7 @@ void __init apply_alternatives_all(void)
  * a feature detect on the boot CPU). No need to worry about other CPUs
  * here.
  */
+/* * 这在启动过程中非常早期被调用（直接在我们对引导 CPU 进行特性检测之后）。这里不需要担心其他 CPU。 */
 void __init apply_boot_alternatives(void)
 {
 	struct alt_region region = {

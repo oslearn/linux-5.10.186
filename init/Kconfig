@@ -1309,6 +1309,15 @@ config BLK_DEV_INITRD
 	  15 Kbytes (more on some other architectures) to the kernel size.
 
 	  If unsure say Y.
+	  # 初始 RAM 文件系统和 RAM 磁盘 (initramfs/initrd) 支持
+
+	  #初始 RAM 文件系统是一个由引导加载程序（loadlin 或 lilo）加载的 ramfs，
+	  #并在正常启动程序之前作为根文件系统挂载。它通常用于加载挂载“真实”根文件系统所需的模块等。
+	  # 有关详细信息，请参见 <file:Documentation/admin-guide/initrd.rst>。
+
+      #如果还包括 RAM 磁盘支持 (BLK_DEV_RAM)，这也启用初始 RAM 磁盘 (initrd) 支持，
+	  #并将内核大小增加 15 Kbytes（在某些其他架构上会更多）。
+      #如果不确定，选择 Y。
 
 if BLK_DEV_INITRD
 
@@ -1328,7 +1337,8 @@ config BOOT_CONFIG
 
 	  If unsure, say Y.
 	  #额外的引导配置允许系统管理员在引导时将配置文件作为内核命令行的补充扩展。引导配置文件必须附加在
-	  #initramfs 的末尾，并带有校验和、大小和魔术字。详情请参见 file:Documentation/admin-guide/bootconfig.rst。
+	  #initramfs 的末尾，并带有校验和、大小和魔术字。
+	  #详情请参见 file:Documentation/admin-guide/bootconfig.rst。
 	  #如果不确定，请选择 Y。
 
 choice
@@ -1995,6 +2005,7 @@ config SLAB_FREELIST_RANDOM
 	  Randomizes the freelist order used on creating new pages. This
 	  security feature reduces the predictability of the kernel slab
 	  allocator against heap overflows.
+	  #随机化在创建新页面时使用的空闲列表顺序。此安全功能降低了内核 slab 分配器对堆溢出的可预测性。
 
 config SLAB_FREELIST_HARDENED
 	bool "Harden slab freelist metadata"

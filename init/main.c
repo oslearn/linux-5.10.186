@@ -421,6 +421,7 @@ static int __init bootconfig_params(char *param, char *val,
 	return 0;
 }
 
+/* 对命令行参数中的 bootconfig 字段进行解析 */
 static void __init setup_boot_config(const char *cmdline)
 {
 	static char tmp_cmdline[COMMAND_LINE_SIZE] __initdata;
@@ -434,9 +435,11 @@ static void __init setup_boot_config(const char *cmdline)
 	data = get_boot_config_from_initrd(&size, &csum);
 
 	strlcpy(tmp_cmdline, boot_command_line, COMMAND_LINE_SIZE);
+	/* 解析启动配置 */
 	err = parse_args("bootconfig", tmp_cmdline, NULL, 0, 0, 0, NULL,
 			 bootconfig_params);
 
+	/* 如果启动参数中没有 bootconfig 字段，则返回 */
 	if (IS_ERR(err) || !bootconfig_found)
 		return;
 
@@ -460,15 +463,18 @@ static void __init setup_boot_config(const char *cmdline)
 		return;
 	}
 
+	/* 分配空间 */
 	copy = memblock_alloc(size + 1, SMP_CACHE_BYTES);
 	if (!copy) {
 		pr_err("Failed to allocate memory for bootconfig\n");
 		return;
 	}
 
+	/* 保存该bootconfig内容 */
 	memcpy(copy, data, size);
 	copy[size] = '\0';
 
+	/* 对boot config进行解析 */
 	ret = xbc_init(copy, &msg, &pos);
 	if (ret < 0) {
 		if (pos < 0)
@@ -488,6 +494,7 @@ static void __init setup_boot_config(const char *cmdline)
 
 #else
 
+/* 从initrd中获取启动配置信息 */
 static void __init setup_boot_config(const char *cmdline)
 {
 	/* Remove bootconfig data from initrd */
@@ -756,7 +763,7 @@ noinline void __ref rest_init(void)
 
 /* Check for early params. */
 /* parse_args("early options", cmdline, NULL, 0, 0, 0, NULL, do_early_param)
-也即会遍历命令行参数，并分别调用do_early_param进行解析 */
+也即会遍历命令行参数，对无法匹配成功的参数调用do_early_param进行解析 */
 static int __init do_early_param(char *param, char *val,
 				 const char *unused, void *arg)
 {
@@ -929,6 +936,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 
 	pr_notice("Kernel command line: %s\n", saved_command_line);
 	/* parameters may set static keys */
+	/* 依赖CONFIG_JUMP_LABEL宏，分支优化相关，arm64默认开启 */
 	jump_label_init();
 	/* 对早期命令参数进行解析 */
 	parse_early_param();
@@ -963,6 +971,8 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	 * timer interrupt). Full topology setup happens at smp_init()
 	 * time - but meanwhile we still have a functioning scheduler.
 	 */
+	/* * 在启动任何中断（例如定时器中断）之前设置调度器。完整的拓扑设置在 smp_init() 时进行，
+	但与此同时，我们仍然拥有一个正常工作的调度器。 */
 	sched_init();
 
 	if (WARN(!irqs_disabled(),

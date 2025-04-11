@@ -2247,6 +2247,17 @@ phys_addr_t per_cpu_ptr_to_phys(void *addr)
  * Pointer to the allocated pcpu_alloc_info on success, NULL on
  * failure.
  */
+/* 
+* pcpu_alloc_alloc_info - 分配每个 CPU 分配信息
+ * @nr_groups: 组的数量
+ * @nr_units: 单元的数量
+ *
+ * 分配一个足够大以容纳 @nr_groups 组和 @nr_units 单元的 ai。返回的 ai 的 groups[0].cpu_map 
+ * 指向一个足够长的 cpu_map 数组，该数组的长度满足 @nr_units，并填充为 NR_CPUS。其他组的 cpu_map 指针的初始化由调用者负责。
+ *
+ * 返回值：
+ * 成功时返回指向分配的 pcpu_alloc_info 的指针，失败时返回 NULL。
+ */
 struct pcpu_alloc_info * __init pcpu_alloc_alloc_info(int nr_groups,
 						      int nr_units)
 {
@@ -2831,6 +2842,34 @@ static struct pcpu_alloc_info * __init pcpu_build_alloc_info(
  * RETURNS:
  * 0 on success, -errno on failure.
  */
+/* 
+* pcpu_embed_first_chunk - 将第一个每个 CPU 块嵌入到启动内存中
+ * @reserved_size: 保留的每个 CPU 区域的大小（以字节为单位）
+ * @dyn_size: 动态分配的最小空闲大小（以字节为单位）
+ * @atom_size: 分配原子大小
+ * @cpu_distance_fn: 回调函数，用于确定处理器之间的距离， 可选
+ * @alloc_fn: 用于分配每个 CPU 页的函数
+ * @free_fn: 用于释放每个 CPU 页的函数
+ *
+ * 这是一个帮助函数，用于简化嵌入第一个每个 CPU 块的设置，
+ * 可以在期望调用 pcpu_setup_first_chunk() 的地方使用。
+ *
+ * 如果使用此函数来设置第一个块，它将通过调用 @alloc_fn 进行分配，
+ * 并按原样使用，而不映射到 vmalloc 区域。分配始终是 @atom_size 的整倍数，
+ * 并与 @atom_size 对齐。
+ *
+ * 这使得第一个块可以依赖于线性物理映射，通常使用更大的页面大小。
+ * 请注意，这可能导致在 NUMA 机器上 cpu->unit 映射非常稀疏，从而需要
+ * 大量的 vmalloc 地址空间。如果 vmalloc 空间不比节点内存地址之间的距离
+ * 大几个数量级（即 32 位 NUMA 机器），则不要使用此分配器。
+ *
+ * @dyn_size 指定最小的动态区域大小。
+ *
+ * 如果所需大小小于最小值或指定的单元大小，则剩余部分将使用 @free_fn 返回。
+ *
+ * 返回值：
+ * 成功时返回 0，失败时返回 -errno。
+ */
 int __init pcpu_embed_first_chunk(size_t reserved_size, size_t dyn_size,
 				  size_t atom_size,
 				  pcpu_fc_cpu_distance_fn_t cpu_distance_fn,
@@ -3079,6 +3118,15 @@ out_free_ar:
  * on the physical linear memory mapping which uses large page
  * mappings on applicable archs.
  */
+/* 
+/*
+ * 通用的 SMP 每个 CPU 区域设置。
+ *
+ * 使用嵌入式助手是因为它的行为与原始的非动态通用每个 CPU 区域设置非常相似。这一点很重要，
+ * 因为许多架构有地址限制，如果每个 CPU 区域远离之前的位置，可能会失败。作为额外的好处，
+ * 在非 NUMA 情况下，嵌入通常是一个好的选择，从 TLB 的角度来看，因为每个 CPU 区域可以
+ * 依赖于使用大页面映射的物理线性内存映射，这在适用的架构上有效。
+ */
 unsigned long __per_cpu_offset[NR_CPUS] __read_mostly;
 EXPORT_SYMBOL(__per_cpu_offset);
 
@@ -3093,6 +3141,7 @@ static void __init pcpu_dfl_fc_free(void *ptr, size_t size)
 	memblock_free_early(__pa(ptr), size);
 }
 
+/* CONFIG_SMP */
 void __init setup_per_cpu_areas(void)
 {
 	unsigned long delta;
@@ -3124,6 +3173,11 @@ void __init setup_per_cpu_areas(void)
  * Static percpu variables are indistinguishable from the usual static
  * variables and don't require any special preparation.
  */
+/* 
+* 单处理器（UP）每个 CPU 区域设置。
+* 单处理器始终使用基于内存管理（km）的每个 CPU 分配器，并采用身份映射。静态每个 CPU 变量与
+普通静态变量 indistinguishable，并且不需要任何特殊准备。
+ */
 void __init setup_per_cpu_areas(void)
 {
 	const size_t unit_size =
@@ -3137,6 +3191,7 @@ void __init setup_per_cpu_areas(void)
 	if (!ai || !fc)
 		panic("Failed to allocate memory for percpu areas.");
 	/* kmemleak tracks the percpu allocations separately */
+	/* 内存泄漏检查 */
 	kmemleak_free(fc);
 
 	ai->dyn_size = unit_size;

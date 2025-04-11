@@ -11,8 +11,10 @@
 #include <asm/cmpxchg.h>
 #include <asm/stack_pointer.h>
 
+/* 在线程id寄存器中设置值 */
 static inline void set_my_cpu_offset(unsigned long off)
 {
+	/* 设置线程id寄存器 */
 	asm volatile(ALTERNATIVE("msr tpidr_el1, %0",
 				 "msr tpidr_el2, %0",
 				 ARM64_HAS_VIRT_HOST_EXTN)

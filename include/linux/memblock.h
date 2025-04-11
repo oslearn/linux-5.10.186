@@ -449,6 +449,11 @@ static inline void * __init memblock_alloc_raw(phys_addr_t size,
 					  NUMA_NO_NODE);
 }
 
+/* 分配指定大小空间
+size:空间大小
+align：对齐大小
+min_addr：分配空间的起始地址
+ */
 static inline void * __init memblock_alloc_from(phys_addr_t size,
 						phys_addr_t align,
 						phys_addr_t min_addr)

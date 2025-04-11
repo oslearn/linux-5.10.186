@@ -1152,6 +1152,12 @@ static void do_nothing(void *unused)
  * pointer. So it's guaranteed that nothing uses the previous pointer
  * anymore.
  */
+/* 
+* kick_all_cpus_sync - 强制所有 CPU 退出空闲状态
+*
+* 用于同步 pm_idle 函数指针的更新。在指针更新后调用，并在所有 CPU 上执行完虚拟回调函数后返回。
+该函数的执行只能在远程 CPU 退出通过 pm_idle 函数指针调用的空闲函数后进行。因此，可以保证没有任何东西再使用之前的指针。
+ */
 void kick_all_cpus_sync(void)
 {
 	/* Make sure the change is visible before we kick the cpus */

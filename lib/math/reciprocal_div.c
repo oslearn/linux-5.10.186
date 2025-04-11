@@ -10,6 +10,7 @@
  * For a description of the algorithm please have a look at
  * include/linux/reciprocal_div.h
  */
+/* 有关该算法的描述，请查看 include/linux/reciprocal_div.h */
 
 struct reciprocal_value reciprocal_value(u32 d)
 {

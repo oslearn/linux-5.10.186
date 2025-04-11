@@ -771,6 +771,18 @@ void __init xbc_destroy_all(void)
  * @epos will be updated with the error position which is the byte offset
  * of @buf. If the error is not a parser error, @epos will be -1.
  */
+/* 
+* xbc_init() - 解析给定的 XBC 文件并构建 XBC 内部树
+ * @buf: 启动配置文本
+ * @emsg: 用于存储错误信息的 const char * 指针
+ * @epos: 用于存储错误位置的 int 指针
+ *
+ * 此函数解析 @buf 中的启动配置文本。@buf 必须是一个
+ * 以空字符结尾的字符串，并且小于 XBC_DATA_MAX。
+ * 如果成功，则返回存储的节点数量 (>0)；如果发生错误，则返回 -errno。
+ * 在错误情况下，@emsg 将更新为错误信息，@epos 将更新为错误位置，该位置是 @buf 的字节偏移量。
+ * 如果错误不是解析错误，@epos 将为 -1。
+ */
 int __init xbc_init(char *buf, const char **emsg, int *epos)
 {
 	char *p, *q;

@@ -106,6 +106,11 @@ EXPORT_SYMBOL(mem_map);
  * highstart_pfn must be the same; there must be no gap between ZONE_NORMAL
  * and ZONE_HIGHMEM.
  */
+/* 在 x86 的多个关键系统中，包括 ioremap()，都依赖于高内存（high_memory）定义直接映射
+内存的上限，随后是 ZONE_NORMAL 的结束。在 CONFIG_DISCONTIG 下，这意味着 max_low_pfn 
+和 highstart_pfn 必须相同；ZONE_NORMAL 和 ZONE_HIGHMEM 之间不能有间隙。 */
+
+/* 高内存的虚拟起始地址，在arm64中，该地址为DRAM之后的地址的虚拟地址 */
 void *high_memory;
 EXPORT_SYMBOL(high_memory);
 
