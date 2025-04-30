@@ -187,6 +187,7 @@ static struct vm_area_struct *remove_vma(struct vm_area_struct *vma)
 
 static int do_brk_flags(unsigned long addr, unsigned long request, unsigned long flags,
 		struct list_head *uf);
+
 /* brk系统调用定义 __do_sys_brk */
 SYSCALL_DEFINE1(brk, unsigned long, brk)
 {
@@ -1424,12 +1425,14 @@ unsigned long do_mmap(struct file *file, unsigned long addr,
 			unsigned long flags, unsigned long pgoff,
 			unsigned long *populate, struct list_head *uf)
 {
+	/* 获取该进程对应的内存描述符 */
 	struct mm_struct *mm = current->mm;
 	vm_flags_t vm_flags;
 	int pkey = 0;
 
 	*populate = 0;
 
+/* 参数检查 */
 	if (!len)
 		return -EINVAL;
 
@@ -1447,10 +1450,12 @@ unsigned long do_mmap(struct file *file, unsigned long addr,
 	if (flags & MAP_FIXED_NOREPLACE)
 		flags |= MAP_FIXED;
 
+	/* 假如没有设置MAP_FIXED标志，且addr小于mmap_min_addr, 因为可以修改addr, 所以就需要将addr设为mmap_min_addr的页对齐后的地址 */
 	if (!(flags & MAP_FIXED))
 		addr = round_hint_to_min(addr);
 
 	/* Careful about overflows.. */
+	/* page大小对齐 */
 	len = PAGE_ALIGN(len);
 	if (!len)
 		return -ENOMEM;
@@ -1460,6 +1465,7 @@ unsigned long do_mmap(struct file *file, unsigned long addr,
 		return -EOVERFLOW;
 
 	/* Too many mappings? */
+	/* 判断该进程的地址空间的虚拟区间数量是否超过了限制 */
 	if (mm->map_count > sysctl_max_map_count)
 		return -ENOMEM;
 
@@ -1488,9 +1494,14 @@ unsigned long do_mmap(struct file *file, unsigned long addr,
 	 * to. we assume access permissions have been handled by the open
 	 * of the memory object, so we don't do any here.
 	 */
+	/*
+	* 在这里进行简单的检查，这样较低级别的例程就不必再做相同的检查。
+	* 我们假设内存对象的打开操作已经处理了访问权限，所以我们在这里不做任何权限检查。
+	*/
 	vm_flags = calc_vm_prot_bits(prot, pkey) | calc_vm_flag_bits(flags) |
 			mm->def_flags | VM_MAYREAD | VM_MAYWRITE | VM_MAYEXEC;
 
+	/* 假如flags设置MAP_LOCKED，即类似于mlock()将申请的地址空间锁定在内存中, 检查是否可以进行lock */
 	if (flags & MAP_LOCKED)
 		if (!can_do_mlock())
 			return -EPERM;
@@ -1499,15 +1510,18 @@ unsigned long do_mmap(struct file *file, unsigned long addr,
 		return -EAGAIN;
 
 	if (file) {
+	/* file指针不为nullptr, 即从文件到虚拟空间的映射 */
 		struct inode *inode = file_inode(file);
 		unsigned long flags_mask;
 
+		/* 检查映射条件是否满足 */
 		if (!file_mmap_ok(file, inode, pgoff, len))
 			return -EOVERFLOW;
 
 		flags_mask = LEGACY_MAP_MASK | file->f_op->mmap_supported_flags;
 
 		switch (flags & MAP_TYPE) {
+		/* 根据标志指定的map种类，把为文件设置的访问权考虑进去 */
 		case MAP_SHARED:
 			/*
 			 * Force use of MAP_SHARED_VALIDATE with non-legacy
@@ -1564,6 +1578,7 @@ unsigned long do_mmap(struct file *file, unsigned long addr,
 			return -EINVAL;
 		}
 	} else {
+	/* 也即匿名映射 */
 		switch (flags & MAP_TYPE) {
 		case MAP_SHARED:
 			if (vm_flags & (VM_GROWSDOWN|VM_GROWSUP))
@@ -1758,6 +1773,7 @@ unsigned long mmap_region(struct file *file, unsigned long addr,
 	unsigned long charged = 0;
 
 	/* Check against address space limit. */
+	/* 地址区间范围判断 */
 	if (!may_expand_vm(mm, vm_flags, len >> PAGE_SHIFT)) {
 		unsigned long nr_pages;
 
@@ -1789,6 +1805,7 @@ unsigned long mmap_region(struct file *file, unsigned long addr,
 	/*
 	 * Can we just expand an old mapping?
 	 */
+	/*  */
 	vma = vma_merge(mm, prev, addr, addr + len, vm_flags,
 			NULL, file, pgoff, NULL, NULL_VM_UFFD_CTX);
 	if (vma)
@@ -1799,6 +1816,7 @@ unsigned long mmap_region(struct file *file, unsigned long addr,
 	 * specific mapper. the address has already been validated, but
 	 * not unmapped, but the maps are removed from the list.
 	 */
+	/* 分配vma结构体 */
 	vma = vm_area_alloc(mm);
 	if (!vma) {
 		error = -ENOMEM;
@@ -3023,6 +3041,8 @@ SYSCALL_DEFINE2(munmap, unsigned long, addr, size_t, len)
 /*
  * Emulation of deprecated remap_file_pages() syscall.
  */
+/* 已弃用的 remap_file_pages() 系统调用的模拟。 */
+
 SYSCALL_DEFINE5(remap_file_pages, unsigned long, start, unsigned long, size,
 		unsigned long, prot, unsigned long, pgoff, unsigned long, flags)
 {
@@ -3124,6 +3144,7 @@ out:
  *  anonymous maps.  eventually we may be able to do some
  *  brk-specific accounting here.
  */
+/* * 这实际上是一个简化的 "do_mmap"。 它只处理匿名映射。 最终我们可能能够在这里做一些特定于 brk 的统计。 */
 static int do_brk_flags(unsigned long addr, unsigned long len, unsigned long flags, struct list_head *uf)
 {
 	struct mm_struct *mm = current->mm;
@@ -3138,6 +3159,7 @@ static int do_brk_flags(unsigned long addr, unsigned long len, unsigned long fla
 		return -EINVAL;
 	flags |= VM_DATA_DEFAULT_FLAGS | VM_ACCOUNT | mm->def_flags;
 
+	/* 在当前进程的用户空间中查找一个符合len大小的线性地址区域 */
 	mapped_addr = get_unmapped_area(NULL, addr, len, 0, MAP_FIXED);
 	if (IS_ERR_VALUE(mapped_addr))
 		return mapped_addr;

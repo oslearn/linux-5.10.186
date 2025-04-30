@@ -327,6 +327,7 @@ config HAVE_ARCH_THREAD_STRUCT_WHITELIST
 	  field in task_struct will be left whitelisted.
 
 # Select if arch has its private alloc_thread_stack() function
+# 如果架构有其私有的 `alloc_thread_stack()` 函数，则选择此项。
 config ARCH_THREAD_STACK_ALLOCATOR
 	bool
 
@@ -960,6 +961,10 @@ config VMAP_STACK
 	  To use this with KASAN, the architecture must support backing
 	  virtual mappings with real shadow memory, and KASAN_VMALLOC must
 	  be enabled.
+	#是否使用虚拟映射的栈
+	#如果您希望使用具有保护页的虚拟映射内核栈，请启用此选项。
+	#这会立即捕捉到内核栈溢出，而不是造成难以诊断的损坏。
+	#要将此与 KASAN 一起使用，架构必须支持使用真实的影子内存来支持虚拟映射，并且必须启用 KASAN_VMALLOC。
 
 config ARCH_OPTIONAL_KERNEL_RWX
 	def_bool n

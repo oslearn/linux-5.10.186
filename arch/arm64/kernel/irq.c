@@ -27,6 +27,7 @@ DEFINE_PER_CPU(struct nmi_ctx, nmi_contexts);
 
 DEFINE_PER_CPU(unsigned long *, irq_stack_ptr);
 
+/* 使用虚拟映射的栈空间 */
 #ifdef CONFIG_VMAP_STACK
 static void init_irq_stacks(void)
 {
@@ -55,6 +56,8 @@ void __init init_IRQ(void)
 {
 	init_irq_stacks();
 	irqchip_init();
+	/* 如果root级中断处理函数为NULL 则panic
+	在riscv中，在 riscv_intc_init 层级的中断初始化函数中进行的设置 rc = set_handle_irq(&riscv_intc_irq); */
 	if (!handle_arch_irq)
 		panic("No interrupt controller found.");
 
@@ -63,6 +66,7 @@ void __init init_IRQ(void)
 		 * Now that we have a stack for our IRQ handler, set
 		 * the PMR/PSR pair to a consistent state.
 		 */
+		/* 现在我们已经为我们的 IRQ 处理程序设置了栈，接下来将 PMR/PSR 对设置为一致的状态。 */
 		WARN_ON(read_sysreg(daif) & PSR_A_BIT);
 		local_daif_restore(DAIF_PROCCTX_NOIRQ);
 	}

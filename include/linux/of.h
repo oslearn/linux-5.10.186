@@ -73,7 +73,7 @@ struct device_node {
 
 #define MAX_PHANDLE_ARGS 16
 struct of_phandle_args {
-	/* 节点指针 */
+	/* 节点指针 */ /* 父节点 */
 	struct device_node *np;
 	/* 参数个数 */
 	int args_count;
@@ -912,6 +912,7 @@ static inline int of_phandle_iterator_args(struct of_phandle_iterator *it,
 	return 0;
 }
 
+/* 查找设备树中该设备的别名 id */
 static inline int of_alias_get_id(struct device_node *np, const char *stem)
 {
 	return -ENOSYS;
@@ -1199,6 +1200,15 @@ static inline int of_property_read_string_index(const struct device_node *np,
  * Search for a property in a device node.
  * Returns true if the property exists false otherwise.
  */
+/* 
+`of_property_read_bool` - 查找属性  
+`@np`: 要从中读取属性值的设备节点。  
+`@propname`: 要搜索的属性名称。  
+
+在设备节点中搜索一个属性。  
+如果属性存在，则返回 `true`，否则返回 `false`。
+ */
+/* 在np节点中查找是否存在propname属性 存在则返回ture，否则为false */
 static inline bool of_property_read_bool(const struct device_node *np,
 					 const char *propname)
 {
@@ -1265,6 +1275,10 @@ static inline int of_property_read_s32(const struct device_node *np,
 #define for_each_matching_node(dn, matches) \
 	for (dn = of_find_matching_node(NULL, matches); dn; \
 	     dn = of_find_matching_node(dn, matches))
+/* 依次遍历所有的节点，并与matches列表中中断控制器成员进行对比，如果匹配成功，
+则返回所匹配的device node，
+matches：注册的设备列表
+其中match为匹配成功的类型 */
 #define for_each_matching_node_and_match(dn, matches, match) \
 	for (dn = of_find_matching_node_and_match(NULL, matches, match); \
 	     dn; dn = of_find_matching_node_and_match(dn, matches, match))
@@ -1307,6 +1321,7 @@ static inline int of_get_available_child_count(const struct device_node *np)
 }
 
 #if defined(CONFIG_OF) && !defined(MODULE)
+/* 在使能设备树 且 没有使能模块的场景下  这里对讲不通的中断放到不同的表中，并将不同的表放到不同的section中 */
 #define _OF_DECLARE(table, name, compat, fn, fn_type)			\
 	static const struct of_device_id __of_table_##name		\
 		__used __section("__" #table "_of_table")		\

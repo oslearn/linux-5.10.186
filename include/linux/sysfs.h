@@ -427,6 +427,7 @@ static inline void sysfs_remove_bin_file(struct kobject *kobj,
 {
 }
 
+/* 创建软链接 在kobj下创建对target的软连接，文件名为name */
 static inline int sysfs_create_link(struct kobject *kobj,
 				    struct kobject *target, const char *name)
 {

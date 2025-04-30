@@ -1014,6 +1014,12 @@ void handle_percpu_devid_fasteoi_ipi(struct irq_desc *desc)
  * Similar to handle_fasteoi_nmi, but handling the dev_id cookie
  * as a percpu pointer.
  */
+/* 
+`handle_percpu_devid_fasteoi_nmi` - 每 CPU 本地 NMI 处理程序，使用每 CPU 的设备 ID  
+`@desc`: 此 IRQ 的中断描述结构  
+
+类似于 `handle_fasteoi_nmi`，但将 `dev_id` cookie 作为每 CPU 指针进行处理。
+ */
 void handle_percpu_devid_fasteoi_nmi(struct irq_desc *desc)
 {
 	struct irq_chip *chip = irq_desc_get_chip(desc);
@@ -1101,16 +1107,19 @@ __irq_do_set_handler(struct irq_desc *desc, irq_flow_handler_t handle,
 	}
 }
 
+/* 为指定的irq注册中断处理函数 */
 void
 __irq_set_handler(unsigned int irq, irq_flow_handler_t handle, int is_chained,
 		  const char *name)
 {
 	unsigned long flags;
+	/* 获取中断描述符  LQ：这里的中断描述符是在哪分配的呢？之前就已经分配好了？ */
 	struct irq_desc *desc = irq_get_desc_buslock(irq, &flags, 0);
 
 	if (!desc)
 		return;
 
+	/* 在中断描述符中保存中断处理函数 */
 	__irq_do_set_handler(desc, handle, is_chained, name);
 	irq_put_desc_busunlock(desc, flags);
 }

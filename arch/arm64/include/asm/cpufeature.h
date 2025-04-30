@@ -473,6 +473,17 @@ static __always_inline bool cpus_have_final_cap(int num)
  *
  * @num must be a compile-time constant.
  */
+/* 
+测试某个功能，可能需要对非 hyp（hypervisor）代码进行运行时检查。
+
+对于 hyp 代码，此函数的行为与 `cpus_have_final_cap()` 相同。
+
+对于非 hyp 代码：
+- 在功能被最终确定之前，此函数的行为与 `cpus_have_cap()` 相同。
+- 在功能被最终确定之后，此函数会被修补以避免运行时检查。
+
+`@num` 必须是编译时常量。
+ */
 static __always_inline bool cpus_have_const_cap(int num)
 {
 	/* 虚拟化？ */
@@ -733,6 +744,7 @@ static inline bool system_supports_generic_auth(void)
 
 static __always_inline bool system_uses_irq_prio_masking(void)
 {
+	/* 如果支持伪NMI且 */
 	return IS_ENABLED(CONFIG_ARM64_PSEUDO_NMI) &&
 	       cpus_have_const_cap(ARM64_HAS_IRQ_PRIO_MASKING);
 }

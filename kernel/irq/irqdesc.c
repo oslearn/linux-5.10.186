@@ -22,6 +22,7 @@
 /*
  * lockdep: we want to handle all irq_desc locks as a single lock-class:
  */
+/* lockdep：我们希望将所有的 `irq_desc` 锁视为一个单一的锁类： */
 static struct lock_class_key irq_desc_lock_class;
 
 #if defined(CONFIG_SMP)
@@ -38,10 +39,15 @@ static int __init irq_affinity_setup(char *str)
 }
 __setup("irqaffinity=", irq_affinity_setup);
 
+/* SMP */
+/*  */
 static void __init init_irq_default_affinity(void)
 {
+	/* irq_default_affinity是否可用，这里默认为ture，静态分配空间 */
 	if (!cpumask_available(irq_default_affinity))
 		zalloc_cpumask_var(&irq_default_affinity, GFP_NOWAIT);
+
+	/* 设置所有cpu的bit位为1 */
 	if (cpumask_empty(irq_default_affinity))
 		cpumask_setall(irq_default_affinity);
 }
@@ -52,8 +58,10 @@ static void __init init_irq_default_affinity(void)
 #endif
 
 #ifdef CONFIG_SMP
+/* 在指定node中为中断分配掩码 */
 static int alloc_masks(struct irq_desc *desc, int node)
 {
+	/* 为 desc->irq_common_data.affinity 分配掩码*/
 	if (!zalloc_cpumask_var_node(&desc->irq_common_data.affinity,
 				     GFP_KERNEL, node))
 		return -ENOMEM;
@@ -100,6 +108,7 @@ static inline void
 desc_smp_init(struct irq_desc *desc, int node, const struct cpumask *affinity) { }
 #endif
 
+/* 初始化时进行默认值设置 */
 static void desc_set_defaults(unsigned int irq, struct irq_desc *desc, int node,
 			      const struct cpumask *affinity, struct module *owner)
 {
@@ -345,6 +354,7 @@ static void irq_sysfs_del(struct irq_desc *desc) {}
 
 #endif /* CONFIG_SYSFS */
 
+/* 定义中断描述符的基数树 */
 static RADIX_TREE(irq_desc_tree, GFP_KERNEL);
 
 static void irq_insert_desc(unsigned int irq, struct irq_desc *desc)
@@ -388,12 +398,20 @@ void irq_unlock_sparse(void)
 	mutex_unlock(&sparse_irq_lock);
 }
 
+/* 
+irq：中断索引
+node：分配内存的numa节点
+flags：分配标识
+affinity：亲和性
+owner：
+ */
 static struct irq_desc *alloc_desc(int irq, int node, unsigned int flags,
 				   const struct cpumask *affinity,
 				   struct module *owner)
 {
 	struct irq_desc *desc;
 
+	/* 从slab中分配空间 */
 	desc = kzalloc_node(sizeof(*desc), GFP_KERNEL, node);
 	if (!desc)
 		return NULL;
@@ -402,6 +420,7 @@ static struct irq_desc *alloc_desc(int irq, int node, unsigned int flags,
 	if (!desc->kstat_irqs)
 		goto err_desc;
 
+	/* 分配掩码 */
 	if (alloc_masks(desc, node))
 		goto err_kstat;
 
@@ -411,8 +430,12 @@ static struct irq_desc *alloc_desc(int irq, int node, unsigned int flags,
 	init_rcu_head(&desc->rcu);
 	init_waitqueue_head(&desc->wait_for_threads);
 
+	/* 初始值设置 */
 	desc_set_defaults(irq, desc, node, affinity, owner);
+	/* desc->irq_data(struct irq_data) -> common(struct irq_common_data) -> state_use_accessors(unsigned int)
+	中设置指定标识 */
 	irqd_set(&desc->irq_data, flags);
+	/* 创建中断类型的kobject */
 	kobject_init(&desc->kobj, &irq_kobj_type);
 
 	return desc;
@@ -468,6 +491,9 @@ static void free_desc(unsigned int irq)
 	call_rcu(&desc->rcu, delayed_free_desc);
 }
 
+/* 支持稀疏中断的场景下的操作
+
+ */
 static int alloc_descs(unsigned int start, unsigned int cnt, int node,
 		       const struct irq_affinity_desc *affinity,
 		       struct module *owner)
@@ -497,6 +523,7 @@ static int alloc_descs(unsigned int start, unsigned int cnt, int node,
 			affinity++;
 		}
 
+		/* 分配描述符空间 */
 		desc = alloc_desc(start + i, node, flags, mask, owner);
 		if (!desc)
 			goto err;
@@ -521,14 +548,19 @@ static int irq_expand_nr_irqs(unsigned int nr)
 	return 0;
 }
 
+/* CONFIG_SPARSE_IRQ  默认为y */
 int __init early_irq_init(void)
 {
 	int i, initcnt, node = first_online_node;
 	struct irq_desc *desc;
 
+	/* 在默认中断亲和性位图中置位，表示均使用默认亲和性 */
 	init_irq_default_affinity();
 
 	/* Let arch update nr_irqs and return the nr of preallocated irqs */
+	/* 让架构更新 nr_irqs 并返回预分配的中断数量。 */
+	/* 获取架构支持的legacy中断的个数 */
+	/* 0.000000] NR_IRQS: 64, nr_irqs: 64, preallocated irqs: 0 */
 	initcnt = arch_probe_nr_irqs();
 	printk(KERN_INFO "NR_IRQS: %d, nr_irqs: %d, preallocated irqs: %d\n",
 	       NR_IRQS, nr_irqs, initcnt);
@@ -542,6 +574,7 @@ int __init early_irq_init(void)
 	if (initcnt > nr_irqs)
 		nr_irqs = initcnt;
 
+	/* 为legacy对应的中断分配描述符 */
 	for (i = 0; i < initcnt; i++) {
 		desc = alloc_desc(i, node, 0, NULL, NULL);
 		set_bit(i, allocated_irqs);
@@ -554,6 +587,7 @@ int __init early_irq_init(void)
 /* 如果没有定义稀疏中断 */
 
 /* 中断描述符，编译阶段就已经产生了 */
+/* 也即这里直接采用的静态分配，如果使能了稀疏中断，则是通过alloc进行分配的 */
 struct irq_desc irq_desc[NR_IRQS] __cacheline_aligned_in_smp = {
 	[0 ... NR_IRQS-1] = {
 		.handle_irq	= handle_bad_irq,
@@ -604,7 +638,7 @@ static void free_desc(unsigned int irq)
 }
 
 /**
- * @brief 从数组中分配cnt个desc结构体
+ * @brief 从数组中分配cnt个desc结构体  这里是未支持稀疏中断的场景的操作
  * 
  * @param[] start 
  * @param[] cnt 
@@ -917,6 +951,7 @@ struct irq_desc *
 __irq_get_desc_lock(unsigned int irq, unsigned long *flags, bool bus,
 		    unsigned int check)
 {
+	/* 通过irq获取其对应的描述符 */
 	struct irq_desc *desc = irq_to_desc(irq);
 
 	if (desc) {

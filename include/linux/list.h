@@ -81,6 +81,14 @@ static inline void __list_add(struct list_head *new,
  * Insert a new entry after the specified head.
  * This is good for implementing stacks.
  */
+/* 
+* list_add - 添加一个新条目
+ * @new: 要添加的新条目
+ * @head: 添加后列表头
+ *
+ * 在指定的头之后插入一个新条目。
+ * 这对于实现栈非常有用。
+ */
 static inline void list_add(struct list_head *new, struct list_head *head)
 {
 	__list_add(new, head, head->next);
@@ -539,6 +547,14 @@ static inline void list_splice_tail_init(struct list_head *list,
  * @member:	the name of the list_head within the struct.
  *
  * Note that if the list is empty, it returns NULL.
+ */
+/* 
+* list_first_entry_or_null - 从列表中获取第一个元素
+* @ptr:   要获取元素的列表头。
+* @type:  嵌入该结构体的类型。
+* @member:  结构体内 list_head 的名称。
+*
+* 请注意，如果列表为空，它将返回 NULL。
  */
 #define list_first_entry_or_null(ptr, type, member) ({ \
 	struct list_head *head__ = (ptr); \

@@ -2432,6 +2432,9 @@ config PAGE_TABLE_ISOLATION
 	  into userspace.
 
 	  See Documentation/x86/pti.rst for more details.
+	#bool "在用户模式下移除内核映射"
+      #该功能通过确保大多数内核地址不映射到用户空间来减少硬件侧信道的数量。
+      #有关更多详细信息，请参见 Documentation/x86/pti.rst。
 
 config RETPOLINE
 	bool "Avoid speculative indirect branches in kernel"

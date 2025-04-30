@@ -401,6 +401,10 @@ static inline int cpumask_test_and_clear_cpu(int cpu, struct cpumask *cpumask)
  * cpumask_setall - set all cpus (< nr_cpu_ids) in a cpumask
  * @dstp: the cpumask pointer
  */
+/* 
+`cpumask_setall` - 在一个 `cpumask` 中设置所有 CPU（小于 `nr_cpu_ids`）的bit为1  
+`@dstp`: 指向 `cpumask` 的指针
+ */
 static inline void cpumask_setall(struct cpumask *dstp)
 {
 	bitmap_fill(cpumask_bits(dstp), nr_cpumask_bits);
@@ -773,6 +777,7 @@ static inline unsigned int cpumask_size(void)
 * 还请注意，__cpumask_var_read_mostly 可以用于声明一个 cpumask_var_t 变量本身
 * （而非其内容）为只读大多数。
 */
+/* CONFIG_CPUMASK_OFFSTACK：动态分配cpumask_var_t类型的变量  默认似乎没有打开 */
 #ifdef CONFIG_CPUMASK_OFFSTACK
 typedef struct cpumask *cpumask_var_t;
 

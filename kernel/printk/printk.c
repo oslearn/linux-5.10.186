@@ -2824,7 +2824,19 @@ static int try_enable_new_console(struct console *newcon, bool user_specified)
  *  - Once a "real" console is registered, any attempt to register a
  *    bootconsoles will be rejected
  */
-
+/*
+ * 在内核初始化期间，控制台驱动程序会调用此例程，以向 printk() 注册控制台打印过程，
+ * 并打印在控制台驱动程序初始化之前内核打印的任何消息。
+ *
+ * 这可能在引导过程的早期发生（由于 early_printk）——有时甚至在 setup_arch() 
+ * 完成之前——请注意使用的内核特性，因为它们可能尚未初始化。
+ *
+ * 有两种类型的控制台 - 引导控制台 (early_printk) 和“真正的”控制台（所有不是
+ * 引导控制台的控制台），它们以不同的方式处理。
+ *  - 可以在任何时候注册任意数量的引导控制台。
+ *  - 一旦注册了一个“真正的”控制台，所有引导控制台将自动注销。
+ *  - 一旦注册了一个“真正的”控制台，任何注册引导控制台的尝试都将被拒绝。
+ */
 
 /**
  * @brief 该函数在uart_port注册阶段uart_configure_port会调用，进行终端注册

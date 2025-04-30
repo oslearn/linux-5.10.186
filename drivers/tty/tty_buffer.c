@@ -26,6 +26,10 @@
  * Byte threshold to limit memory consumption for flip buffers.
  * The actual memory limit is > 2x this amount.
  */
+/*
+ * 字节阈值，用于限制翻转缓冲区（flip buffers）的内存消耗。
+ * 实际的内存限制是此数量的两倍以上。
+ */
 #define TTYB_DEFAULT_MEM_LIMIT	(640 * 1024UL)
 
 /*
@@ -202,6 +206,13 @@ found:
  *	Free a tty buffer, or add it to the free list according to our
  *	internal strategy
  */
+/**
+ *  tty_buffer_free     -   释放一个 tty 缓冲区
+ *  @port:  拥有该缓冲区的 tty 端口
+ *  @b: 要释放的缓冲区
+ *
+ *  释放一个 tty 缓冲区，或者根据我们的内部策略将其添加到空闲列表。
+ */
 /* 释放一个tty_buffer空间 */
 static void tty_buffer_free(struct tty_port *port, struct tty_buffer *b)
 {
@@ -215,7 +226,7 @@ static void tty_buffer_free(struct tty_port *port, struct tty_buffer *b)
 	if (b->size > MIN_TTYB_SIZE)
 		kfree(b);
 	else if (b->size > 0)
-	/* 将该tty_buffer添加到 */
+	/* 将该tty_buffer添加到free链表中 */
 		llist_add(&b->free, &buf->free);
 }
 
@@ -480,7 +491,7 @@ int tty_ldisc_receive_buf(struct tty_ldisc *ld, const unsigned char *p,
 EXPORT_SYMBOL_GPL(tty_ldisc_receive_buf);
 
 /**
- * @brief 
+ * @brief 将传入的head空间的中的count字节的数据通过port->client_ops->receive_buf进行处理
  * 
  * @param[] port 端口
  * @param[] head tty_buffer指针
@@ -502,6 +513,7 @@ receive_buf(struct tty_port *port, struct tty_buffer *head, int count)
 	/* 这里将p指针传递下去，也即buffer头的起始地址 */
 	n = port->client_ops->receive_buf(port, p, f, count);
 	if (n > 0)
+		/* 将p其实地址的n个字节清空 */
 		memset(p, 0, n);
 	return n;
 }
@@ -518,10 +530,21 @@ receive_buf(struct tty_port *port, struct tty_buffer *head, int count)
  *	Locking: takes buffer lock to ensure single-threaded flip buffer
  *		 'consumer'
  */
-
+/**
+ *	flush_to_ldisc
+ *	@work: 从工作队列传递的 tty 结构体。
+ *
+ *	此例程在软件中断中被调用，用于将数据从缓冲区链刷新到线路规程 (line discipline)。
+ *
+ *	对于每个 tty 实例，receive_buf 方法都是单线程的。
+ *
+ *	加锁：获取缓冲区锁以确保单线程的翻转缓冲区“消费者”。
+ */
 static void flush_to_ldisc(struct work_struct *work)
 {
+	/* 通过该work成员信息，获取到对应的tty_prot信息 */
 	struct tty_port *port = container_of(work, struct tty_port, buf.work);
+	/* 获取到该port的buffer */
 	struct tty_bufhead *buf = &port->buf;
 
 	mutex_lock(&buf->lock);
@@ -532,6 +555,7 @@ static void flush_to_ldisc(struct work_struct *work)
 		int count;
 
 		/* Ldisc or user is trying to gain exclusive access */
+		/* 线路规程或用户尝试获得独占访问权 */
 		if (atomic_read(&buf->priority))
 			break;
 
@@ -539,10 +563,17 @@ static void flush_to_ldisc(struct work_struct *work)
 		 * ensures commit value read is not stale if the head
 		 * is advancing to the next buffer
 		 */
+		/* 与 __tty_buffer_request_room() 中的 release 配对；
+		* 确保读取的提交值 (commit value) 不是过时的，如果头部 (head)
+		* 正在前进到下一个缓冲区。
+		*/
 		next = smp_load_acquire(&head->next);
 		/* paired w/ release in __tty_buffer_request_room() or in
 		 * tty_buffer_flush(); ensures we see the committed buffer data
 		 */
+		/* 与 __tty_buffer_request_room() 或
+		* tty_buffer_flush() 中的 release 配对；确保我们看到已提交的缓冲区数据
+		*/
 		/* 待发送的字符个数 */
 		count = smp_load_acquire(&head->commit) - head->read;
 		if (!count) {
@@ -555,9 +586,13 @@ static void flush_to_ldisc(struct work_struct *work)
 			continue;
 		}
 
+		/* 将传入的head空间的中的count字节的数据通过port->client_ops->receive_buf进行处理
+		返回处理的字节个数 */
 		count = receive_buf(port, head, count);
 		if (!count)
 			break;
+
+		/* 更新buff的起始地址 */
 		head->read += count;
 
 		if (need_resched())
@@ -640,6 +675,13 @@ int tty_insert_flip_string_and_push_buffer(struct tty_port *port,
  *	Must be called before the other tty buffer functions are used.
  */
 
+/**
+ *	tty_buffer_init		-	准备一个 tty 缓冲区结构
+ *	@port: 要初始化的 tty 端口
+ *
+ *	设置 tty 设备的缓冲区管理的初始状态。
+ *	必须在使用其他 tty 缓冲区函数之前调用。
+ */
 void tty_buffer_init(struct tty_port *port)
 {
 	struct tty_bufhead *buf = &port->buf;
@@ -652,6 +694,7 @@ void tty_buffer_init(struct tty_port *port)
 	init_llist_head(&buf->free);
 	atomic_set(&buf->mem_used, 0);
 	atomic_set(&buf->priority, 0);
+	/* 工作任务创建 */
 	INIT_WORK(&buf->work, flush_to_ldisc);
 	buf->mem_limit = TTYB_DEFAULT_MEM_LIMIT;
 }

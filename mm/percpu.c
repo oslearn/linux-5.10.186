@@ -1673,6 +1673,18 @@ static void pcpu_memcg_free_hook(struct pcpu_chunk *chunk, int off, size_t size)
  * RETURNS:
  * Percpu pointer to the allocated area on success, NULL on failure.
  */
+/* 
+`pcpu_alloc` - 每 CPU 分配器  
+`@size`：要分配的区域大小（以字节为单位）  
+`@align`：区域的对齐方式（最大为 `PAGE_SIZE`）  
+`@reserved`：如果可用，从保留的内存块中分配  
+`@gfp`：分配标志  
+
+分配一个大小为 `@size` 字节且按 `@align` 对齐的每 CPU 区域。如果 `@gfp` 不包含 `%GFP_KERNEL`，则分配是原子的。如果 `@gfp` 包含 `__GFP_NOWARN`，则在无效或分配失败时不会触发警告。
+
+**返回值：**  
+成功时返回指向分配区域的每 CPU 指针，失败时返回 `NULL`。
+ */
 static void __percpu *pcpu_alloc(size_t size, size_t align, bool reserved,
 				 gfp_t gfp)
 {
@@ -1900,6 +1912,13 @@ EXPORT_SYMBOL_GPL(__alloc_percpu_gfp);
  * @align: alignment of area (max PAGE_SIZE)
  *
  * Equivalent to __alloc_percpu_gfp(size, align, %GFP_KERNEL).
+ */
+/* 
+`__alloc_percpu` - 分配动态的每 CPU 区域  
+`@size`：要分配的区域大小（以字节为单位）  
+`@align`：区域的对齐方式（最大为 `PAGE_SIZE`）  
+
+等价于 `__alloc_percpu_gfp(size, align, %GFP_KERNEL)`。
  */
 void __percpu *__alloc_percpu(size_t size, size_t align)
 {

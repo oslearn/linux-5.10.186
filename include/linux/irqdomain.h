@@ -173,6 +173,7 @@ struct irq_domain_chip_generic;
 struct irq_domain {
 	struct list_head link;
 	const char *name;
+	/* 该domain的操作函数 */
 	const struct irq_domain_ops *ops;
 	/* 指向创建时传入的私有结构体 */
 	void *host_data;
@@ -192,16 +193,20 @@ struct irq_domain {
 #endif
 
 	/* reverse map data. The linear map gets appended to the irq_domain */
-	/* 该domain支持的硬件中断个数 */
+	/* 该domain支持的硬件中断个数 为配置的支持个数+1 */
 	irq_hw_number_t hwirq_max;
 
 	/* 直接映射中断个数 */
+	/* 这里一般应该都是0 */
 	unsigned int revmap_direct_max_irq;
 
 	/* 线性映射 */
+	/* 映射的大小 */
 	unsigned int revmap_size;
+	/* 保存映射关系的基数树 */
 	struct radix_tree_root revmap_tree;
 	struct mutex revmap_tree_mutex;
+	/* 边长数组，与该控制器支持的中断个数相关 在__irq_domain_create函数中进行的空间分配 */
 	unsigned int linear_revmap[];
 };
 
@@ -245,6 +250,7 @@ static inline struct device_node *irq_domain_get_of_node(struct irq_domain *d)
 	return to_of_node(d->fwnode);
 }
 
+/* 也即是否用使能通过domain进行hw到virq的转换 */
 #ifdef CONFIG_IRQ_DOMAIN
 struct fwnode_handle *__irq_domain_alloc_fwnode(unsigned int type, int id,
 						const char *name, phys_addr_t *pa);
@@ -330,6 +336,7 @@ static inline struct irq_domain *irq_find_matching_host(struct device_node *node
 	return irq_find_matching_fwnode(of_node_to_fwnode(node), bus_token);
 }
 
+/* 查找该节点对应的domain */
 static inline struct irq_domain *irq_find_host(struct device_node *node)
 {
 	struct irq_domain *d;
@@ -354,7 +361,7 @@ static inline struct irq_domain *irq_find_host(struct device_node *node)
  * @brief 
  * 
  * @param[] of_node 当前控制器对应的设备树节点
- * @param[] size 中断数
+ * @param[] size 该控制器支持的中断数
  * @param[] ops domain操作函数
  * @param[] host_data 控制器的私有结构体
  * @return struct irq_domain* 

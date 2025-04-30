@@ -138,6 +138,7 @@ EXPORT_SYMBOL(tty_std_termios);
    could do with some rationalisation such as pulling the tty proc function
    into this file */
 
+/* 保存了该系统支持的所有tty 驱动 tty_driver */
 LIST_HEAD(tty_drivers);			/* linked list of tty drivers */
 
 /* Mutex to protect creating and releasing a tty */
@@ -3129,6 +3130,7 @@ EXPORT_SYMBOL_GPL(tty_put_char);
 
 struct class *tty_class;
 
+/*  */
 static int tty_cdev_add(struct tty_driver *driver, dev_t dev,
 		unsigned int index, unsigned int count)
 {
@@ -3164,7 +3166,22 @@ static int tty_cdev_add(struct tty_driver *driver, dev_t dev,
  *
  *	Locking: ??
  */
-
+/**
+ *	tty_register_device - 注册一个 tty 设备
+ *	@driver: 描述该 tty 设备的 tty 驱动程序
+ *	@index: 该 tty 设备在 tty 驱动程序中的索引
+ *	@device: 与该 tty 设备关联的 struct device。
+ *		此字段是可选的，如果此 tty 设备没有已知的 struct device，
+ *		可以安全地将其设置为 NULL。
+ *
+ *	返回一个指向该 tty 设备的 struct device 的指针
+ *	（出错时返回 ERR_PTR(-EFOO)）。
+ *
+ *	如果 tty 驱动程序的标志设置了 TTY_DRIVER_DYNAMIC_DEV 位，则必须调用此函数来注册单个 tty 设备。
+ *	如果未设置该位，则 tty 驱动程序不应调用此函数。
+ *
+ *	锁定：??
+ */
 struct device *tty_register_device(struct tty_driver *driver, unsigned index,
 				   struct device *device)
 {
@@ -3198,6 +3215,24 @@ static void tty_device_create_release(struct device *dev)
  *
  *	Locking: ??
  */
+/**
+ *	tty_register_device_attr - 注册一个 tty 设备
+ *	@driver: 描述该 tty 设备的 tty 驱动程序
+ *	@index: 该 tty 设备在 tty 驱动程序中的索引
+ *	@device: 与该 tty 设备关联的 struct device。
+ *		此字段是可选的，如果此 tty 设备没有已知的 struct device，
+ *		可以安全地将其设置为 NULL。
+ *	@drvdata: 要设置到设备的驱动程序数据。
+ *	@attr_grp: 要设置到设备的属性组。
+ *
+ *	返回一个指向该 tty 设备的 struct device 的指针
+ *	（出错时返回 ERR_PTR(-EFOO)）。
+ *
+ *	如果 tty 驱动程序的标志设置了 TTY_DRIVER_DYNAMIC_DEV 位，则必须调用此函数来注册单个 tty 设备。
+ *	如果未设置该位，则 tty 驱动程序不应调用此函数。
+ *
+ *	锁定：??
+ */
 struct device *tty_register_device_attr(struct tty_driver *driver,
 				   unsigned index, struct device *device,
 				   void *drvdata,
@@ -3220,10 +3255,12 @@ struct device *tty_register_device_attr(struct tty_driver *driver,
 	else
 		tty_line_name(driver, index, name);
 
+	/* 分配设备结构体空间 */
 	dev = kzalloc(sizeof(*dev), GFP_KERNEL);
 	if (!dev)
 		return ERR_PTR(-ENOMEM);
 
+	/* 对设备的内容进行初始化 */
 	dev->devt = devt;
 	dev->class = tty_class;
 	dev->parent = device;
@@ -3234,6 +3271,7 @@ struct device *tty_register_device_attr(struct tty_driver *driver,
 
 	dev_set_uevent_suppress(dev, 1);
 
+	/* 注册设备  这里由于没有指定bus，因此仅进行设备注册 */
 	retval = device_register(dev);
 	if (retval)
 		goto err_put;
@@ -3299,6 +3337,15 @@ EXPORT_SYMBOL(tty_unregister_device);
  * This should not be called directly, some of the provided macros should be
  * used instead. Use IS_ERR and friends on @retval.
  */
+/**
+ * __tty_alloc_driver -- 分配 tty 驱动程序
+ * @lines: 此驱动程序最多可以处理的线路数
+ * @owner: 负责此驱动程序的模块
+ * @flags: 一些 TTY_DRIVER_* 标志，将设置在 driver->flags 中
+ *
+ * 不应直接调用此函数，而应使用一些提供的宏。
+ * 在 @retval 上使用 IS_ERR 和类似函数。
+ */
 struct tty_driver *__tty_alloc_driver(unsigned int lines, struct module *owner,
 		unsigned long flags)
 {
@@ -3319,6 +3366,7 @@ struct tty_driver *__tty_alloc_driver(unsigned int lines, struct module *owner,
 	driver->owner = owner;
 	driver->flags = flags;
 
+	/* 这里分配的空间本质上都是指针数组 */
 	if (!(flags & TTY_DRIVER_DEVPTS_MEM)) {
 		driver->ttys = kcalloc(lines, sizeof(*driver->ttys),
 				GFP_KERNEL);
@@ -3330,6 +3378,7 @@ struct tty_driver *__tty_alloc_driver(unsigned int lines, struct module *owner,
 		}
 	}
 
+	/* 这里分配的空间本质上都是指针数组 */
 	if (!(flags & TTY_DRIVER_DYNAMIC_ALLOC)) {
 		driver->ports = kcalloc(lines, sizeof(*driver->ports),
 				GFP_KERNEL);
@@ -3406,6 +3455,7 @@ EXPORT_SYMBOL(put_tty_driver);
 /*
  * Called by a tty driver to register itself.
  */
+/* tty驱动调用，用于注册自己 */
 int tty_register_driver(struct tty_driver *driver)
 {
 	int error;
@@ -3414,14 +3464,18 @@ int tty_register_driver(struct tty_driver *driver)
 	struct device *d;
 
 	if (!driver->major) {
+		/* 分配字符设备region 也即分配设备号给到dev */
 		error = alloc_chrdev_region(&dev, driver->minor_start,
 						driver->num, driver->name);
 		if (!error) {
+			/* 获取该驱动的主设备号，以及次设备号的起始值 */
 			driver->major = MAJOR(dev);
 			driver->minor_start = MINOR(dev);
 		}
 	} else {
+	/* 如果该驱动的主设备号不为NULL，则获取该设备的设备号 */
 		dev = MKDEV(driver->major, driver->minor_start);
+		/* 注册字符设备region */
 		error = register_chrdev_region(dev, driver->num, driver->name);
 	}
 	if (error < 0)
@@ -3434,6 +3488,7 @@ int tty_register_driver(struct tty_driver *driver)
 	}
 
 	mutex_lock(&tty_mutex);
+	/* 将该tty驱动添加到链表中 */
 	list_add(&driver->tty_drivers, &tty_drivers);
 	mutex_unlock(&tty_mutex);
 

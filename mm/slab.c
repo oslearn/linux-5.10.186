@@ -202,6 +202,7 @@ struct array_cache {
 	unsigned int batchcount;
 	/* 在从缓存移除一个对象时，将touched设置为1，而缓存收缩时, 则将touched设置为0。
 	这使得内核能够确认在缓存上一次收缩之后是否被访问过，也是缓存重要性的一个标志。 */
+	/* touched：标识对该内容进行了转移操作 */
 	unsigned int touched;
 	/* entry是一个伪数组, 其中并没有数组项, 只是为了便于访问内存中array_cache实例之后缓存中的各个对象而已. */
 	void *entry[];	/*
@@ -405,9 +406,13 @@ static int slab_max_order = SLAB_MAX_ORDER_LO;
 /* 是否通过命令行参数设置了slab允许的最大order 默认为false */
 static bool slab_max_order_set __initdata;
 
+/* 
+计算指定idx索引在该slab（page）中的起始地址
+ */
 static inline void *index_to_obj(struct kmem_cache *cache, struct page *page,
 				 unsigned int idx)
 {
+	/* 按obj的大小进行偏移 */
 	return page->s_mem + cache->size * idx;
 }
 
@@ -622,18 +627,29 @@ static noinline void cache_free_pfmemalloc(struct kmem_cache *cachep,
  *
  * Return the number of entries transferred.
  */
+/* 
+* 将一个数组缓存中的对象转移到另一个数组缓存中。
+* 锁定必须由调用者处理。
+*
+* 返回转移的条目数量。
+ */
+/* 将数组中的缓存对象从from转移到to中，最多转移max个对象
+ret：移动的个数 */
 static int transfer_objects(struct array_cache *to,
 		struct array_cache *from, unsigned int max)
 {
 	/* Figure out how many entries to transfer */
+	/* 三者中的最小值 */
 	int nr = min3(from->avail, max, to->limit - to->avail);
 
 	if (!nr)
 		return 0;
 
+	/* 拷贝 */
 	memcpy(to->entry + to->avail, from->entry + from->avail -nr,
 			sizeof(void *) *nr);
 
+	/* 更新两个数组的信息 */
 	from->avail -= nr;
 	to->avail += nr;
 	return nr;
@@ -1219,6 +1235,7 @@ out:
 /*
  * swap the static kmem_cache_node with kmalloced memory
  */
+/* 用 kmalloc 分配的内存替换静态的 kmem_cache_node。 */
 static void __init init_list(struct kmem_cache *cachep, struct kmem_cache_node *list,
 				int nodeid)
 {
@@ -1376,6 +1393,7 @@ void __init kmem_cache_init_late(void)
 	/* 6) resize the head arrays to their final sizes */
 	mutex_lock(&slab_mutex);
 	list_for_each_entry(cachep, &slab_caches, list)
+		/* ？ */
 		if (enable_cpucache(cachep, GFP_NOWAIT))
 			BUG();
 	mutex_unlock(&slab_mutex);
@@ -1388,6 +1406,7 @@ void __init kmem_cache_init_late(void)
 	 * Register a memory hotplug callback that initializes and frees
 	 * node.
 	 */
+	/* 注册一个内存热插拔回调函数，用于初始化和释放节点。 */
 	hotplug_memory_notifier(slab_memory_callback, SLAB_CALLBACK_PRI);
 #endif
 
@@ -1395,6 +1414,7 @@ void __init kmem_cache_init_late(void)
 	 * The reap timers are started later, with a module init call: That part
 	 * of the kernel is not yet operational.
 	 */
+	/* 收割定时器（reap timers）会在稍后通过模块初始化调用启动：因为内核的那部分功能尚未运行。 */
 }
 
 static int __init cpucache_init(void)
@@ -1455,6 +1475,9 @@ slab_out_of_memory(struct kmem_cache *cachep, gfp_t gfpflags, int nodeid)
  * did not request dmaable memory, we might get it, but that
  * would be relatively rare and ignorable.
  */
+/* * 与系统的页面分配器接口。无需持有 kmem_cache_node ->list_lock。
+
+* 如果我们请求了可 DMA 的内存，我们将会得到它。即使我们没有请求可 DMA 的内存，仍然可能获得，但这种情况相对较少且可以忽略。 */
 static struct page *kmem_getpages(struct kmem_cache *cachep, gfp_t flags,
 								int nodeid)
 {
@@ -1462,6 +1485,7 @@ static struct page *kmem_getpages(struct kmem_cache *cachep, gfp_t flags,
 
 	flags |= cachep->allocflags;
 
+	/*  */
 	page = __alloc_pages_node(nodeid, flags, cachep->gfporder);
 	if (!page) {
 		slab_out_of_memory(cachep, flags, nodeid);
@@ -2467,18 +2491,23 @@ static void *alloc_slabmgmt(struct kmem_cache *cachep,
 				   gfp_t local_flags, int nodeid)
 {
 	void *freelist;
+	/* 获取该page在线性映射下的虚拟地址 */
 	void *addr = page_address(page);
 
+	/* 计算第一个obj的起始地址，这里预留了着色区域 */
 	page->s_mem = addr + colour_off;
 	page->active = 0;
 
+	/* 如果使用obj作为freelist索引，则freelist为NULL */
 	if (OBJFREELIST_SLAB(cachep))
 		freelist = NULL;
 	else if (OFF_SLAB(cachep)) {
+	/* 使用外部内存，则进行分配 */
 		/* Slab management obj is off-slab. */
 		freelist = kmem_cache_alloc_node(cachep->freelist_cache,
 					      local_flags, nodeid);
 	} else {
+	/* 使用该page的末尾部分内存来作为freelist管理空间 */
 		/* We will use last bytes at the slab for freelist */
 		freelist = addr + (PAGE_SIZE << cachep->gfporder) -
 				cachep->freelist_size;
@@ -2487,6 +2516,7 @@ static void *alloc_slabmgmt(struct kmem_cache *cachep,
 	return freelist;
 }
 
+/* 通过freelist查找空闲的obj */
 static inline freelist_idx_t get_free_obj(struct page *page, unsigned int idx)
 {
 	return ((freelist_idx_t *)page->freelist)[idx];
@@ -2556,6 +2586,10 @@ union freelist_init_state {
  * Initialize the state based on the randomization methode available.
  * return true if the pre-computed list is available, false otherwize.
  */
+/* 
+根据可用的随机化方法初始化状态。
+如果预先计算的列表可用，则返回 true，否则返回 false。
+ */
 static bool freelist_state_initialize(union freelist_init_state *state,
 				struct kmem_cache *cachep,
 				unsigned int count)
@@ -2597,6 +2631,10 @@ static void swap_free_obj(struct page *page, unsigned int a, unsigned int b)
 /*
  * Shuffle the freelist initialization state based on pre-computed lists.
  * return true if the list was successfully shuffled, false otherwise.
+ */
+/* 
+根据预先计算的列表对空闲列表的初始化状态进行重新排序。
+如果列表成功重新排序，则返回 true，否则返回 false。
  */
 static bool shuffle_freelist(struct kmem_cache *cachep, struct page *page)
 {
@@ -2659,12 +2697,15 @@ static void cache_init_objs(struct kmem_cache *cachep,
 	void *objp;
 	bool shuffled;
 
+	/* debug相关 */
 	cache_init_objs_debug(cachep, page);
 
 	/* Try to randomize the freelist if enabled */
 	shuffled = shuffle_freelist(cachep, page);
 
+	/* 如果没有进行随机化，且使用obj进行存储 */
 	if (!shuffled && OBJFREELIST_SLAB(cachep)) {
+		/* 获取cachep->num - 1 索引的obj的起始地址 */
 		page->freelist = index_to_obj(cachep, page, cachep->num - 1) +
 						obj_offset(cachep);
 	}
@@ -2674,6 +2715,7 @@ static void cache_init_objs(struct kmem_cache *cachep,
 		objp = kasan_init_slab_obj(cachep, objp);
 
 		/* constructor could break poison info */
+		/* 构造函数可能会破坏毒化信息。 */
 		if (DEBUG == 0 && cachep->ctor) {
 			kasan_unpoison_object_data(cachep, objp);
 			cachep->ctor(objp);
@@ -2685,10 +2727,13 @@ static void cache_init_objs(struct kmem_cache *cachep,
 	}
 }
 
+/* 从传入的slab（page）中获取obj */
 static void *slab_get_obj(struct kmem_cache *cachep, struct page *page)
 {
 	void *objp;
 
+	/* get_free_obj(page, page->active) ：获取该slab中可用的obj的索引 */
+	/* 获取该obj在该slab中的起始地址 */
 	objp = index_to_obj(cachep, page, get_free_obj(page, page->active));
 	page->active++;
 
@@ -2723,6 +2768,10 @@ static void slab_put_obj(struct kmem_cache *cachep,
  * for the slab allocator to be able to lookup the cache and slab of a
  * virtual address for kfree, ksize, and slab debugging.
  */
+/* 
+将从地址 addr 开始的页面映射到指定的缓存（cache）和 slab。这是必需的，因为 slab 分配器需要能
+够根据虚拟地址查找对应的缓存和 slab，以支持 kfree、ksize 以及 slab 调试功能。
+ */
 static void slab_map_pages(struct kmem_cache *cache, struct page *page,
 			   void *freelist)
 {
@@ -2733,6 +2782,11 @@ static void slab_map_pages(struct kmem_cache *cache, struct page *page,
 /*
  * Grow (by 1) the number of slabs within a cache.  This is called by
  * kmem_cache_alloc() when there are no active objs left in a cache.
+ */
+/* * 增加缓存中 slabs 的数量（增加 1）。当缓存中没有活动对象时，这会被 kmem_cache_alloc() 调用。 */
+/* 
+cachep：待分配内存的kmem_cache
+nodeid：当前cpu对应的节点id
  */
 static struct page *cache_grow_begin(struct kmem_cache *cachep,
 				gfp_t flags, int nodeid)
@@ -2748,6 +2802,7 @@ static struct page *cache_grow_begin(struct kmem_cache *cachep,
 	 * Be lazy and only check for valid flags here,  keeping it out of the
 	 * critical path in kmem_cache_alloc().
 	 */
+	/* * 保持懒惰，只在此检查有效的标志，将其排除在 kmem_cache_alloc() 的关键路径之外。 */
 	if (unlikely(flags & GFP_SLAB_BUG_MASK))
 		flags = kmalloc_fix_flags(flags);
 
@@ -2762,6 +2817,7 @@ static struct page *cache_grow_begin(struct kmem_cache *cachep,
 	 * Get mem for the objs.  Attempt to allocate a physical page from
 	 * 'nodeid'.
 	 */
+	/* * 获取对象的内存。尝试从“nodeid”分配一个物理页面。 */
 	page = kmem_getpages(cachep, local_flags, nodeid);
 	if (!page)
 		goto failed;
@@ -2780,6 +2836,7 @@ static struct page *cache_grow_begin(struct kmem_cache *cachep,
 	if (offset >= cachep->colour)
 		offset = 0;
 
+	/* 计算该node对应的着色区在整个着色区的偏移？ */
 	offset *= cachep->colour_off;
 
 	/*
@@ -2790,12 +2847,13 @@ static struct page *cache_grow_begin(struct kmem_cache *cachep,
 	kasan_poison_slab(page);
 
 	/* Get slab management. */
+	/* 对该slab的freelist空间进行初始化 */
 	freelist = alloc_slabmgmt(cachep, page, offset,
 			local_flags & ~GFP_CONSTRAINT_MASK, page_node);
 	if (OFF_SLAB(cachep) && !freelist)
 		goto opps1;
 
-	/*  */
+	/* 对freelist管理空间进行保存 */
 	slab_map_pages(cachep, page, freelist);
 
 	/* 对该slab中的信息进行初始化 */
@@ -2934,6 +2992,7 @@ static inline void fixup_objfreelist_debug(struct kmem_cache *cachep,
 #endif
 }
 
+/* 将该slab（page）更新到对应的链表中去full/partial */
 static inline void fixup_slab_list(struct kmem_cache *cachep,
 				struct kmem_cache_node *n, struct page *page,
 				void **list)
@@ -2959,6 +3018,7 @@ static inline void fixup_slab_list(struct kmem_cache *cachep,
 }
 
 /* Try to find non-pfmemalloc slab if needed */
+/* 尽量找到非 pfmemalloc 的 slab（如果需要的话）。 */
 static noinline struct page *get_valid_first_slab(struct kmem_cache_node *n,
 					struct page *page, bool pfmemalloc)
 {
@@ -3002,7 +3062,7 @@ static noinline struct page *get_valid_first_slab(struct kmem_cache_node *n,
 }
 
 /* 
-从partial或者free队列中获取一个page
+从partial或者free队列中获取一个slab
 n:slab对应的node */
 static struct page *get_first_slab(struct kmem_cache_node *n, bool pfmemalloc)
 {
@@ -3013,11 +3073,13 @@ static struct page *get_first_slab(struct kmem_cache_node *n, bool pfmemalloc)
 	page = list_first_entry_or_null(&n->slabs_partial, struct page,
 					slab_list);
 	if (!page) {
+	/* 从partial中获取失败 */
 		n->free_touched = 1;
-		/* partial page为空，则从free中获取page */
+		/* partial page为空，则从free中获取slab */
 		page = list_first_entry_or_null(&n->slabs_free, struct page,
 						slab_list);
 		if (page)
+			/* 不为NULL，则空闲slabs个数-- */
 			n->free_slabs--;
 	}
 
@@ -3059,6 +3121,12 @@ static noinline void *cache_alloc_pfmemalloc(struct kmem_cache *cachep,
  * Slab list should be fixed up by fixup_slab_list() for existing slab
  * or cache_grow_end() for new slab
  */
+/* * 对于现有的 slab，slab 列表应该通过 fixup_slab_list() 进行修复，
+* 或者对于新的 slab，应该通过 cache_grow_end() 进行修复。 */
+
+/* 将slab(page)中的最多batchcount 个obj加入到array cache中
+ret：返回 剩余待加入 到ac中的obj个数
+ */
 static __always_inline int alloc_block(struct kmem_cache *cachep,
 		struct array_cache *ac, struct page *page, int batchcount)
 {
@@ -3068,11 +3136,13 @@ static __always_inline int alloc_block(struct kmem_cache *cachep,
 	 */
 	BUG_ON(page->active >= cachep->num);
 
+	/* 当该slab激活的obj小于该slab支持的obj个数，且批处理的个数不为0 */
 	while (page->active < cachep->num && batchcount--) {
 		STATS_INC_ALLOCED(cachep);
 		STATS_INC_ACTIVE(cachep);
 		STATS_SET_HIGH(cachep);
 
+		/* slab_get_obj(cachep, page)：从该slab（page）中获取一个空闲的obj对象，并在array cache中进行缓存 */
 		/* 更新percpu的array_cache */
 		ac->entry[ac->avail++] = slab_get_obj(cachep, page);
 	}
@@ -3095,52 +3165,71 @@ static void *cache_alloc_refill(struct kmem_cache *cachep, gfp_t flags)
 	struct page *page;
 
 	check_irq_off();
+	/* 获取当前cpu对应的节点id */
 	node = numa_mem_id();
 
+	/* 获取该kmem_cache在当前cpu对应的cache结构体 */
 	ac = cpu_cache_get(cachep);
 	batchcount = ac->batchcount;
+	/* 如果touched为0，且批处理的数量大于了限制值 */
 	if (!ac->touched && batchcount > BATCHREFILL_LIMIT) {
 		/*
 		 * If there was little recent activity on this cache, then
 		 * perform only a partial refill.  Otherwise we could generate
 		 * refill bouncing.
 		 */
+		/* 如果该缓存最近活动较少，则只进行部分补充。否则，我们可能会产生补充的反复跳动。 */
 		batchcount = BATCHREFILL_LIMIT;
 	}
-	/* 获取对应的node结构体 */
+	/* 获取该kmem_cache对应的kmem_cache_node结构体，也即cachep->node[node] */
+	/* 也即获取当前cpu对应的节点的kmem_cache_node结构体
+	可以看出，kmem_cache针对每个节点具有一个kmem_cache_node结构体 */
 	n = get_node(cachep, node);
 
 	BUG_ON(ac->avail > 0 || !n);
 	/* 尝试从共享的缓存中进行分配 */
+	/* 获取共享的array cache结构体指针 */
 	shared = READ_ONCE(n->shared);
+	/* 如果cache_node的空闲个数为0且 （共享array cache为空 或 共享的空闲obj个数为0） */
+	/* case：full、partial中可分配的个数为0、且共享的个数也为0 则直接进行空间分配 */
 	if (!n->free_objects && (!shared || !shared->avail))
+		/* 直接进行空间分配 */
 		goto direct_grow;
 
+	/* 也即cache_node的空闲个数不为0 或者cachenode 空闲个数为0，但是空闲array cache不为NULL且可用值不为0 */
 	spin_lock(&n->list_lock);
 	/* 获取node中的shared array_cache结构 */
 	shared = READ_ONCE(n->shared);
 
 	/* See if we can refill from the shared array */
+	/* shared不为NULL，且从shared中移动至少1个、最多batchcount个对象到ac中成功 */
+	/* case：从shared中移动到当前cpu的array cache */
 	if (shared && transfer_objects(ac, shared, batchcount)) {
+		/* 设置访问过shared标识 */
 		shared->touched = 1;
 		goto alloc_done;
 	}
 
+	/* shared为NULL 或者 从shared中转移到当前核array cache失败（shared中也是空的） */
+	/* case：从full、partial链表中获取obj并分配给该cpu的array cache */
 	while (batchcount > 0) {
 		/* Get slab alloc is to come from. */
-		/* 从node中的partial或者free中获取一个page */
+		/* 从cache node中的partial或者free中获取一个slab */
 		page = get_first_slab(n, false);
 		if (!page)
+		/* 从partial和free中均未找到空闲的slab */
 			goto must_grow;
 
 		check_spinlock_acquired(cachep);
 
+		/* 尝试将slab(page)中的至少batchcount个obj加入到ac中，返回剩余待加入的obj个数 */
 		batchcount = alloc_block(cachep, ac, page, batchcount);
-		/* 更新page到对应的链表 */
+		/* 更新slabs（page）到对应的链表 */
 		fixup_slab_list(cachep, n, page, &list);
 	}
 
 must_grow:
+/* 这里也即从full/partial中移动了ac->avail个obj到ac中，因此需要从kmem_cache_node中减少该指定个数 */
 	n->free_objects -= ac->avail;
 alloc_done:
 	spin_unlock(&n->list_lock);
@@ -3148,6 +3237,7 @@ alloc_done:
 
 direct_grow:
 	if (unlikely(!ac->avail)) {
+	/* 如果当前cache中可用的个数仍然为0，则需要进行空间分配了 */
 		/* Check if we can use obj in pfmemalloc slab */
 		if (sk_memalloc_socks()) {
 			void *obj = cache_alloc_pfmemalloc(cachep, n, flags);
@@ -3231,14 +3321,18 @@ static inline void *____cache_alloc(struct kmem_cache *cachep, gfp_t flags)
 
 	/* 获取当前cpu对应的cpu_cache，尝试从cpu中进行分配 */
 	ac = cpu_cache_get(cachep);
+	/* 当前可用的obj不为0 */
 	if (likely(ac->avail)) {
+		/* 从缓存中移除一个对象时，将该值设置为1 */
 		ac->touched = 1;
+		/* 获取一个obj，也即从cache中移除一个 */
 		objp = ac->entry[--ac->avail];
 
 		STATS_INC_ALLOCHIT(cachep);
 		goto out;
 	}
 
+	/* 也即当前slab中没有可用的对象 */
 	STATS_INC_ALLOCMISS(cachep);
 	objp = cache_alloc_refill(cachep, flags);
 	/*
@@ -3253,6 +3347,7 @@ out:
 	 * per-CPU caches is leaked, we need to make sure kmemleak doesn't
 	 * treat the array pointers as a reference to the object.
 	 */
+	/* * 为了避免误报，如果一个对象在某个每 CPU 的缓存中泄漏，我们需要确保 kmemleak 不会将数组指针视为对该对象的引用。 */
 	if (objp)
 		kmemleak_erase(&ac->entry[ac->avail]);
 	return objp;
@@ -3774,6 +3869,16 @@ EXPORT_SYMBOL(kmem_cache_alloc_trace);
  *
  * Return: pointer to the new object or %NULL in case of error
  */
+/* * kmem_cache_alloc_node - 在指定节点上分配一个对象
+ * @cachep: 要从中分配的缓存。
+ * @flags: 请参见 kmalloc()。
+ * @nodeid: 目标节点的节点编号。
+ *
+ * 与 kmem_cache_alloc 相同，但它将在给定的节点上分配内存，这可以提高 CPU 绑定结构的性能。
+ *
+ * 如果未设置 __GFP_THISNODE，则可以退回到其他节点。
+ *
+ * 返回：指向新对象的指针，若发生错误则返回 %NULL。 */
 void *kmem_cache_alloc_node(struct kmem_cache *cachep, gfp_t flags, int nodeid)
 {
 	void *ret = slab_alloc_node(cachep, flags, nodeid, _RET_IP_);

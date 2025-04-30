@@ -216,6 +216,7 @@ static struct irq_domain *__irq_domain_create(struct fwnode_handle *fwnode,
 	return domain;
 }
 
+/*  */
 static void __irq_domain_publish(struct irq_domain *domain)
 {
 	mutex_lock(&irq_domain_mutex);
@@ -418,6 +419,11 @@ EXPORT_SYMBOL_GPL(irq_domain_add_legacy);
  * irq_find_matching_fwspec() - Locates a domain for a given fwspec
  * @fwspec: FW specifier for an interrupt
  * @bus_token: domain-specific data
+ */
+/* 
+`irq_find_matching_fwspec()` - 根据给定的 `fwspec` 定位一个中断域  
+`@fwspec`: 中断的固件规范（FW specifier）  
+`@bus_token`: 特定于域的数据
  */
 struct irq_domain *irq_find_matching_fwspec(struct irq_fwspec *fwspec,
 					    enum irq_domain_bus_token bus_token)
@@ -729,6 +735,16 @@ static unsigned int irq_create_mapping_affinity_locked(struct irq_domain *domain
  * If the sense/trigger is to be specified, set_irq_type() should be called
  * on the number returned from that call.
  */
+/* 
+`irq_create_mapping_affinity()` - 将硬件中断映射到 Linux 的 IRQ 空间  
+`@domain`: 拥有此硬件中断的中断域，或者为 `NULL` 时表示默认域  
+`@hwirq`: 该域空间中的硬件中断号  
+`@affinity`: 中断亲和性（IRQ affinity）  
+
+ret：返回转换后的virq号
+每个硬件中断只允许有一个映射。返回一个 Linux IRQ 号。  
+如果需要指定触发方式或极性，应在返回的 IRQ 号上调用 `set_irq_type()`。
+ */
 unsigned int irq_create_mapping_affinity(struct irq_domain *domain,
 					 irq_hw_number_t hwirq,
 					 const struct irq_affinity_desc *affinity)
@@ -796,11 +812,11 @@ int irq_create_strict_mappings(struct irq_domain *domain, unsigned int irq_base,
 EXPORT_SYMBOL_GPL(irq_create_strict_mappings);
 
 /**
- * @brief 
+ * @brief 使用domain对配置的中断信息进行转换，获得转换后的 hwirq
  * 
- * @param[] d domain
+ * @param[] d domain 该中断控制器对应的domain
  * @param[] fwspec 该设备对应的中断控制器以及中断参数（irq等）
- * @param[] hwirq 硬件中断号
+ * @param[] hwirq 经过domain的转换机制转换后的 硬件中断号
  * @param[] type 中断类型
  * @return int 
  */
@@ -809,6 +825,7 @@ static int irq_domain_translate(struct irq_domain *d,
 				irq_hw_number_t *hwirq, unsigned int *type)
 {
 #ifdef CONFIG_IRQ_DOMAIN_HIERARCHY
+	/* 这里调用domain的转换函数 获取 经过domain转换后的hwirq号、以及type */
 	if (d->ops->translate)
 		return d->ops->translate(d, fwspec, hwirq, type);
 #endif
@@ -844,6 +861,9 @@ static void of_phandle_args_to_fwspec(struct device_node *np, const u32 *args,
 		fwspec->param[i] = args[i];
 }
 
+/* 根据irq_fwspec信息建立中断映射
+irq_fwspec中包括待注册中断的中断控制器（设备的父中断控制器）、以及cell参数信息
+ */
 unsigned int irq_create_fwspec_mapping(struct irq_fwspec *fwspec)
 {
 	struct irq_domain *domain;
@@ -870,6 +890,7 @@ unsigned int irq_create_fwspec_mapping(struct irq_fwspec *fwspec)
 	}
 
 	/* 通过domain对中断信息进行解析 */
+	/* 或者说这里是通过domian对配置的中断信息进行转换，获得转换后的硬件中断号hwirq以及type */
 	if (irq_domain_translate(domain, fwspec, &hwirq, &type))
 		return 0;
 
@@ -923,6 +944,7 @@ unsigned int irq_create_fwspec_mapping(struct irq_fwspec *fwspec)
 	}
 
 	/* 下面调用domain的alloc接口创建映射关系 */
+	/* 判断是否级联中断 */
 	if (irq_domain_is_hierarchy(domain)) {
 	/* 级联 */
 		virq = irq_domain_alloc_irqs_locked(domain, -1, 1, NUMA_NO_NODE,
@@ -954,10 +976,12 @@ out:
 }
 EXPORT_SYMBOL_GPL(irq_create_fwspec_mapping);
 
+/* struct of_phandle_args 中包含了父节点、以及传递给父节点的cells信息 */
 unsigned int irq_create_of_mapping(struct of_phandle_args *irq_data)
 {
 	struct irq_fwspec fwspec;
 
+	/* 对节点配置的中断信息进行转存到fwspec中 */
 	of_phandle_args_to_fwspec(irq_data->np, irq_data->args,
 				  irq_data->args_count, &fwspec);
 
@@ -994,6 +1018,11 @@ EXPORT_SYMBOL_GPL(irq_dispose_mapping);
  * irq_find_mapping() - Find a linux irq from a hw irq number.
  * @domain: domain owning this hardware interrupt
  * @hwirq: hardware irq number in that domain space
+ */
+/* 
+`irq_find_mapping()` - 根据硬件中断号查找对应的 Linux 中断号。  
+`@domain`: 拥有此硬件中断的中断域。  
+`@hwirq`: 该域空间中的硬件中断号。
  */
 unsigned int irq_find_mapping(struct irq_domain *domain,
 			      irq_hw_number_t hwirq)
@@ -1104,6 +1133,7 @@ int irq_domain_translate_onecell(struct irq_domain *d,
 {
 	if (WARN_ON(fwspec->param_count < 1))
 		return -EINVAL;
+	/* 直接返回的参数0的信息 */
 	*out_hwirq = fwspec->param[0];
 	*out_type = IRQ_TYPE_NONE;
 	return 0;

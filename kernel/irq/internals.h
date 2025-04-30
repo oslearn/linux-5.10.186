@@ -194,6 +194,7 @@ irq_put_desc_unlock(struct irq_desc *desc, unsigned long flags)
 	__irq_put_desc_unlock(desc, flags, false);
 }
 
+/* desc->irq_data(struct irq_data) -> common(struct irq_common_data) -> state_use_accessors(unsigned int) */
 #define __irqd_to_state(d) ACCESS_PRIVATE((d)->common, state_use_accessors)
 
 static inline unsigned int irqd_get(struct irq_data *d)
@@ -229,6 +230,8 @@ static inline void irqd_clear(struct irq_data *d, unsigned int mask)
 	__irqd_to_state(d) &= ~mask;
 }
 
+/* desc->irq_data(struct irq_data) -> common(struct irq_common_data) -> state_use_accessors(unsigned int)
+中设置指定标识 */
 static inline void irqd_set(struct irq_data *d, unsigned int mask)
 {
 	__irqd_to_state(d) |= mask;

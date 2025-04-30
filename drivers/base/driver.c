@@ -144,17 +144,27 @@ void driver_remove_groups(struct device_driver *drv,
  * since most of the things we have to do deal with the bus
  * structures.
  */
+/**
+ * driver_register - 使用总线注册驱动
+ * @drv: 要注册的驱动
+ *
+ * 我们将大部分工作交给 bus_add_driver() 调用来完成，
+ * 因为我们需要做的大部分事情都与总线结构有关。
+ */
+/* 也即这里是基于总线进行的驱动注册，该驱动对应的总线不能为NULL */
 int driver_register(struct device_driver *drv)
 {
 	int ret;
 	struct device_driver *other;
 
+	/* 如果该总线的私有数据为NULL，则说明该总线还未初始化，因此这里报错 */
 	if (!drv->bus->p) {
 		pr_err("Driver '%s' was unable to register with bus_type '%s' because the bus was not initialized.\n",
 			   drv->name, drv->bus->name);
 		return -EINVAL;
 	}
 
+	/* 这里是判断总线以及该驱动的处理函数是否都存在，如果都存在则可能存在问题？ */
 	if ((drv->bus->probe && drv->probe) ||
 	    (drv->bus->remove && drv->remove) ||
 	    (drv->bus->shutdown && drv->shutdown))

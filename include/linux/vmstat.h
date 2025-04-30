@@ -380,6 +380,7 @@ static inline void __dec_node_page_state(struct page *page,
 
 #define inc_node_page_state __inc_node_page_state
 #define dec_node_page_state __dec_node_page_state
+/* 对node中各类型内存的个数进行统计更新 */
 #define mod_node_page_state __mod_node_page_state
 
 #define inc_zone_state __inc_zone_state

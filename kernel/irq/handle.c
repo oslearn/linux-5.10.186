@@ -28,6 +28,12 @@ void (*handle_arch_irq)(struct pt_regs *) __ro_after_init;
  *
  * Handles spurious and unhandled IRQ's. It also prints a debugmessage.
  */
+/* 
+`handle_bad_irq` - 处理伪中断和未处理的中断  
+`@desc`: 中断的描述信息  
+
+处理伪中断和未处理的中断。它还会打印一条调试信息。
+ */
 void handle_bad_irq(struct irq_desc *desc)
 {
 	unsigned int irq = irq_desc_get_irq(desc);

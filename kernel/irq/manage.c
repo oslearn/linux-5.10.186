@@ -158,6 +158,7 @@ void synchronize_irq(unsigned int irq)
 EXPORT_SYMBOL(synchronize_irq);
 
 #ifdef CONFIG_SMP
+/* 表示指定cpu是否采用默认亲和性 */
 cpumask_var_t irq_default_affinity;
 
 static bool __irq_can_set_affinity(struct irq_desc *desc)

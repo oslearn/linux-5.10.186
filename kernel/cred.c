@@ -656,6 +656,7 @@ EXPORT_SYMBOL(cred_fscmp);
 /*
  * initialise the credentials stuff
  */
+/* 初始化证书相关内容 */
 void __init cred_init(void)
 {
 	/* allocate a slab in which we can store credentials */

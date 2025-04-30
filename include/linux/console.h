@@ -140,14 +140,34 @@ static inline int con_debug_leave(void)
 
 struct console {
 	char	name[16];
+	/* 输出日志信息的回调函数 */
 	void	(*write)(struct console *, const char *, unsigned);
 	int	(*read)(struct console *, char *, unsigned);
+	/* 获取该console对应的TTY driver，用于将console和对应的TTY设备绑定，这样控制台终端就可以和console共用同一个TTY设备了 */
 	struct tty_driver *(*device)(struct console *, int *);
 	void	(*unblank)(void);
+	/* 用于初始化console的回调函数，console driver可以在该回调函数中对硬件做出现动作。
+	可以不实现，如果实现，则必须返回0，否则该console不可用 */
 	int	(*setup)(struct console *, char *);
 	int	(*exit)(struct console *);
 	int	(*match)(struct console *, char *name, int idx, char *options);
+	/* 属性：
+		- CON_BOOT，该console是一个临时console，只在启动的时候使用，kernel会在
+		真正的console注册后，把它注销掉。
+
+		- CON_CONSDEV，表示该console会被用作控制台终端（和/dev/console对应），
+		对应命令行中的最后一个，例如“console=ttyXS0 console=ttyUSB2”中的ttyUSB2。
+
+		- CON_PRINTBUFFER，如果设置了该flag，kernel在该console被注册的时候，
+		会将那些被缓存到buffer中的之前的日志，统统输出到该console上。通常注册
+		的console，如串口console，都会设置该flag，以便可以看到console注册前的日志输出。
+
+		- CON_ENABLED，表示该console正在被使用。
+	 */
 	short	flags;
+	/* 用于与命令行的字段进行匹配，
+		- 如果name为“ttyXS”，index为大于等于0的数字（例如2），则可以和“console=ttyXS2”匹配；
+		- 如果name为“ttyXS”，index为小于0的数字（例如-1），则可以和“console=ttyXSn“（n=0,1,2…）任意一个匹配 */
 	short	index;
 	int	cflag;
 	uint	ispeed;
@@ -171,6 +191,7 @@ enum con_flush_mode {
 };
 
 extern int add_preferred_console(char *name, int idx, char *options);
+/* 控制台注册、注销接口 */
 extern void register_console(struct console *);
 extern int unregister_console(struct console *);
 extern struct console *console_drivers;

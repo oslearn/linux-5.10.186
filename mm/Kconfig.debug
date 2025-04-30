@@ -190,3 +190,7 @@ config PTDUMP_DEBUGFS
 	  kernel.
 
 	  If in doubt, say N.
+	#"通过 debugfs 导出内核页表布局到用户空间"
+	  #如果您想在 debugfs 文件中显示内核页表布局，请在此处选择 Y。
+      #该信息仅对从事内核架构特定领域的内核开发人员有用。
+      #在生产内核中启用此功能可能不是一个好主意

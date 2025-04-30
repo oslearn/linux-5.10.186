@@ -698,6 +698,14 @@ static inline int insert_entries(struct radix_tree_node *node,
  *
  *	Insert an item into the radix tree at position @index.
  */
+/* 
+`__radix_tree_insert` - 插入到基数树中  
+`@root`: 基数树的根节点  
+`@index`: 索引键  
+`@item`: 要插入的项  
+
+在位置 `@index` 处将一个项插入到基数树中。
+ */
 int radix_tree_insert(struct radix_tree_root *root, unsigned long index,
 			void *item)
 {
@@ -811,6 +819,16 @@ EXPORT_SYMBOL(radix_tree_lookup_slot);
  *	must manage lifetimes of leaf nodes (eg. RCU may also be used to free
  *	them safely). No RCU barriers are required to access or modify the
  *	returned item, however.
+ */
+/* 
+`radix_tree_lookup` - 在基数树中执行查找操作  
+`@root`: 基数树的根节点  
+`@index`: 索引键  
+
+在基数树 `@root` 中查找位于位置 `@index` 的项。  
+
+此函数可以在 `rcu_read_lock` 保护下调用，但调用者必须管理叶节点的生命周期（例如，
+可以使用 RCU 安全地释放它们）。然而，访问或修改返回的项时不需要任何 RCU 屏障。
  */
 void *radix_tree_lookup(const struct radix_tree_root *root, unsigned long index)
 {

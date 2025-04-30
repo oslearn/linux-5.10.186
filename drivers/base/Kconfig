@@ -43,6 +43,13 @@ config DEVTMPFS
 
 	  Notice: if CONFIG_TMPFS isn't enabled, the simpler ramfs
 	  file system will be used instead.
+	#维护一个 devtmpfs 文件系统以挂载到 /dev
+	  #这会在启动时创建一个早期的 tmpfs/ramfs 文件系统实例。
+      #在这个文件系统中，内核驱动核心为所有已注册的、且分配了主/次设备号的设备维护具有默认名称和权限的设备节点。
+      #用户空间可以根据需要修改文件系统内容，添加符号链接，并应用所需的权限。
+      #它提供了一个功能齐全的 /dev 目录，通常 udev 在其上运行，管理权限并添加有意义的符号链接。
+      #在非常有限的环境中，它可以在没有任何进一步帮助的情况下提供一个足够功能的 /dev。 它还允许简单的救援系统，并可靠地处理动态的主/次设备号。
+      #注意：如果未启用 CONFIG_TMPFS，则将使用更简单的 ramfs 文件系统代替。
 
 config DEVTMPFS_MOUNT
 	bool "Automount devtmpfs at /dev, after the kernel mounted the rootfs"

@@ -73,6 +73,7 @@ static u16 pl011_std_offsets[REG_ARRAY_SIZE] = {
 
 /* There is by now at least one vendor with differing details, so handle it */
 struct vendor_data {
+	/* 寄存器偏移信息 */
 	const u16		*reg_offset;
 	unsigned int		ifls;
 	unsigned int		fr_busy;
@@ -253,6 +254,7 @@ struct pl011_dmatx_data {
 /*
  * We wrap our port structure around the generic uart_port.
  */
+/* 我们将我们的端口结构体封装在通用的 uart_port 结构体周围。 */
 struct uart_amba_port {
 	struct uart_port	port;
 	const u16		*reg_offset;
@@ -2192,6 +2194,7 @@ static const struct uart_ops sbsa_uart_pops = {
 #endif
 };
 
+/* 保存了已初始化的uart_amba_port地址 */
 static struct uart_amba_port *amba_ports[UART_NR];
 
 #ifdef CONFIG_SERIAL_AMBA_PL011_CONSOLE
@@ -2540,6 +2543,7 @@ static struct uart_driver amba_reg = {
 	.cons			= AMBA_CONSOLE,
 };
 
+/*  */
 static int pl011_probe_dt_alias(int index, struct device *dev)
 {
 	struct device_node *np;
@@ -2550,10 +2554,12 @@ static int pl011_probe_dt_alias(int index, struct device *dev)
 	if (!IS_ENABLED(CONFIG_OF))
 		return ret;
 
+	/* 获取在设备树中的设备节点 */
 	np = dev->of_node;
 	if (!np)
 		return ret;
 
+	/* 获取设备树中该设备的别名id */
 	ret = of_alias_get_id(np, "serial");
 	if (ret < 0) {
 		seen_dev_without_alias = true;
@@ -2600,15 +2606,23 @@ static int pl011_find_free_port(void)
 	return -EBUSY;
 }
 
+/* 初始化port
+dev：对应的设备结构体
+uap：port amba port
+mmiobase：资源  struct amba_device.res
+index：该port对应的index
+ */
 static int pl011_setup_port(struct device *dev, struct uart_amba_port *uap,
 			    struct resource *mmiobase, int index)
 {
 	void __iomem *base;
 
+	/* 对硬件资源进行映射，返回映射后的地址 */
 	base = devm_ioremap_resource(dev, mmiobase);
 	if (IS_ERR(base))
 		return PTR_ERR(base);
 
+	/* 在设备树中的别名 */
 	index = pl011_probe_dt_alias(index, dev);
 
 	uap->old_cr = 0;
@@ -2630,15 +2644,18 @@ static int pl011_register_port(struct uart_amba_port *uap)
 	int ret, i;
 
 	/* Ensure interrupts from this UART are masked and cleared */
+	/* 确保来自此 UART 的中断被屏蔽和清除。 */
 	pl011_write(0, uap, REG_IMSC);
 	pl011_write(0xffff, uap, REG_ICR);
 
 	if (!amba_reg.state) {
+		/* uart驱动注册 */
 		ret = uart_register_driver(&amba_reg);
 		if (ret < 0) {
 			dev_err(uap->port.dev,
 				"Failed to register AMBA-PL011 driver\n");
 			for (i = 0; i < ARRAY_SIZE(amba_ports); i++)
+				/* 同时删除该uart_amba_port */
 				if (amba_ports[i] == uap)
 					amba_ports[i] = NULL;
 			return ret;
@@ -2658,10 +2675,12 @@ static int pl011_probe(struct amba_device *dev, const struct amba_id *id)
 	struct vendor_data *vendor = id->data;
 	int portnr, ret;
 
+	/* 获取一个未使用的port号 */
 	portnr = pl011_find_free_port();
 	if (portnr < 0)
 		return portnr;
 
+	/* 为该设备分配uart_amba_port结构体空间 */
 	uap = devm_kzalloc(&dev->dev, sizeof(struct uart_amba_port),
 			   GFP_KERNEL);
 	if (!uap)
@@ -2671,6 +2690,7 @@ static int pl011_probe(struct amba_device *dev, const struct amba_id *id)
 	if (IS_ERR(uap->clk))
 		return PTR_ERR(uap->clk);
 
+	/* 从设备商信息中获取基础信息并保存到port中 */
 	uap->reg_offset = vendor->reg_offset;
 	uap->vendor = vendor;
 	uap->fifosize = vendor->get_fifosize(dev);
@@ -2678,12 +2698,15 @@ static int pl011_probe(struct amba_device *dev, const struct amba_id *id)
 	uap->port.irq = dev->irq[0];
 	uap->port.ops = &amba_pl011_pops;
 
+	/*  */
 	snprintf(uap->type, sizeof(uap->type), "PL011 rev%u", amba_rev(dev));
 
+	/* 对 uart_amba_port 进行初始化 */
 	ret = pl011_setup_port(&dev->dev, uap, &dev->res, portnr);
 	if (ret)
 		return ret;
 
+	/* struct amba_device->dev->driver_data = &struct uart_amba_port;*/
 	amba_set_drvdata(dev, uap);
 
 	return pl011_register_port(uap);
@@ -2807,6 +2830,7 @@ static const struct acpi_device_id sbsa_uart_acpi_match[] = {
 };
 MODULE_DEVICE_TABLE(acpi, sbsa_uart_acpi_match);
 
+/* pl011驱动结构体定义 */
 static struct platform_driver arm_sbsa_uart_platform_driver = {
 	.probe		= sbsa_uart_probe,
 	.remove		= sbsa_uart_remove,
@@ -2840,6 +2864,7 @@ static const struct amba_id pl011_ids[] = {
 
 MODULE_DEVICE_TABLE(amba, pl011_ids);
 
+/*  */
 static struct amba_driver pl011_driver = {
 	.drv = {
 		.name	= "uart-pl011",
@@ -2855,6 +2880,7 @@ static int __init pl011_init(void)
 {
 	printk(KERN_INFO "Serial: AMBA PL011 UART driver\n");
 
+	/* 平台驱动注册 */
 	if (platform_driver_register(&arm_sbsa_uart_platform_driver))
 		pr_warn("could not register SBSA UART platform driver\n");
 	return amba_driver_register(&pl011_driver);

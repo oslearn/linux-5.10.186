@@ -1543,6 +1543,7 @@ static void __meminit __init_single_page(struct page *page, unsigned long pfn,
 #ifdef WANT_PAGE_VIRTUAL
 	/* The shift won't overflow because ZONE_NORMAL is below 4G. */
 	if (!is_highmem_idx(zone))
+		/* 如果不是高端内存，则设置该page页对应的虚拟起始地址 */
 		set_page_address(page, __va(pfn << PAGE_SHIFT));
 #endif
 }
@@ -4832,6 +4833,12 @@ restart:
 	 * Don't try this for allocations that are allowed to ignore
 	 * watermarks, as the ALLOC_NO_WATERMARKS attempt didn't yet happen.
 	 */
+/* 
+* 对于代价较高的分配，首先尝试直接压缩，因为我们很可能拥有足够的基础页面，而不需要回收。
+对于不可移动的高阶分配，也要这样做，因为压缩会通过从相同迁移类型的块中迁移来尝试防止永久性碎片化。
+
+* 不要对允许忽略水位线的分配尝试此操作，因为 ALLOC_NO_WATERMARKS 的尝试还没有发生。
+ */
 	if (can_direct_reclaim &&
 			(costly_order ||
 			   (order > 0 && ac->migratetype != MIGRATE_MOVABLE))
@@ -5032,6 +5039,10 @@ got_pg:
 	return page;
 }
 
+/* 
+struct alloc_context数据结构是伙伴系统分配函数中用于保存相关参数的数据结构，
+对于该结构gfp_zone()函数从分配掩码中计算出zone的zoneidx，并放到high_zoneidx成员中。
+ */
 static inline bool prepare_alloc_pages(gfp_t gfp_mask, unsigned int order,
 		int preferred_nid, nodemask_t *nodemask,
 		struct alloc_context *ac, gfp_t *alloc_mask,
@@ -5062,6 +5073,7 @@ static inline bool prepare_alloc_pages(gfp_t gfp_mask, unsigned int order,
 
 	might_sleep_if(gfp_mask & __GFP_DIRECT_RECLAIM);
 
+	/* 检查内存分配是否可行，如果不可行就直接返回，即以失败告终，否则就继续执行内存分配 */
 	if (should_fail_alloc_page(gfp_mask, order))
 		return false;
 
@@ -5075,6 +5087,7 @@ static inline bool prepare_alloc_pages(gfp_t gfp_mask, unsigned int order,
 	 * also used as the starting point for the zonelist iterator. It
 	 * may get reset for allocations that ignore memory policies.
 	 */
+	/* * 首选区域用于统计，但关键是它也作为 zonelist 迭代器的起始点。对于忽略内存策略的分配，它可能会被重置。 */
 	ac->preferred_zoneref = first_zones_zonelist(ac->zonelist,
 					ac->highest_zoneidx, ac->nodemask);
 
@@ -5084,6 +5097,7 @@ static inline bool prepare_alloc_pages(gfp_t gfp_mask, unsigned int order,
 /*
  * This is the 'heart' of the zoned buddy allocator.
  */
+/* * 这是zoned伙伴分配器的“核心”。 */
 struct page *
 __alloc_pages_nodemask(gfp_t gfp_mask, unsigned int order, int preferred_nid,
 							nodemask_t *nodemask)
@@ -5105,6 +5119,7 @@ __alloc_pages_nodemask(gfp_t gfp_mask, unsigned int order, int preferred_nid,
 
 	gfp_mask &= gfp_allowed_mask;
 	alloc_mask = gfp_mask;
+	/* 对传输的flags进行解析，在ac中保存分配参数 */
 	if (!prepare_alloc_pages(gfp_mask, order, preferred_nid, nodemask, &ac, &alloc_mask, &alloc_flags))
 		return NULL;
 
@@ -5112,6 +5127,7 @@ __alloc_pages_nodemask(gfp_t gfp_mask, unsigned int order, int preferred_nid,
 	 * Forbid the first pass from falling back to types that fragment
 	 * memory until all local zones are considered.
 	 */
+	/* 禁止第一遍回退到会导致内存碎片化的类型，直到考虑所有本地区域。 */
 	alloc_flags |= alloc_flags_nofragment(ac.preferred_zoneref->zone, gfp_mask);
 
 	/* First allocation attempt */
@@ -5178,7 +5194,7 @@ EXPORT_SYMBOL(get_zeroed_page);
 
 static inline void free_the_page(struct page *page, unsigned int order)
 {
-	/* 释放单个页面 */
+	/* 释放单个页面,直接加入到per cpu的链表中，后续可以实现快速分配 */
 	if (order == 0)		/* Via pcp? */
 		free_unref_page(page);
 	else

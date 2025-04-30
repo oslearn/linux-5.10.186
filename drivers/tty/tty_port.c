@@ -80,7 +80,9 @@ EXPORT_SYMBOL_GPL(tty_port_default_client_ops);
  */
 void tty_port_init(struct tty_port *port)
 {
+	/* 清空该结构体 */
 	memset(port, 0, sizeof(*port));
+	/*  */
 	tty_buffer_init(port);
 	init_waitqueue_head(&port->open_wait);
 	init_waitqueue_head(&port->delta_msr_wait);
@@ -89,7 +91,9 @@ void tty_port_init(struct tty_port *port)
 	spin_lock_init(&port->lock);
 	port->close_delay = (50 * HZ) / 100;
 	port->closing_wait = (3000 * HZ) / 100;
+	/* tty客户端的处理函数 */
 	port->client_ops = &tty_port_default_client_ops;
+	/* 设置该port的引用计数为1 */
 	kref_init(&port->kref);
 }
 EXPORT_SYMBOL(tty_port_init);

@@ -1606,8 +1606,11 @@ out:
 
 int (*platform_notify)(struct device *dev) = NULL;
 int (*platform_notify_remove)(struct device *dev) = NULL;
+/* /sys/dev */
 static struct kobject *dev_kobj;
+/* /sys/dev/char */
 struct kobject *sysfs_dev_char_kobj;
+/* /sys/dev/block */
 struct kobject *sysfs_dev_block_kobj;
 
 static DEFINE_MUTEX(device_hotplug_lock);
@@ -2471,6 +2474,22 @@ static void klist_children_put(struct klist_node *n)
  * NOTE: Use put_device() to give up your reference instead of freeing
  * @dev directly once you have called this function.
  */
+/**
+ * device_initialize - 初始化设备结构。
+ * @dev: 设备。
+ *
+ * 此函数通过初始化设备的字段来准备设备以供其他层使用。
+ * 如果由 device_register() 调用，则是该函数的第一部分，
+ * 但它也可以单独调用，因此可以使用 @dev 的字段。
+ * 特别是，在调用此函数后，可以使用 get_device()/put_device()
+ * 对 @dev 进行引用计数。
+ *
+ * 除了明确设置为其他值的字段外，@dev 中的所有字段都必须由调用者初始化为 0。
+ * 最简单的方法是使用 kzalloc() 来分配包含 @dev 的结构。
+ *
+ * 注意：一旦调用了此函数，请使用 put_device() 来放弃你的引用，
+ * 而不是直接释放 @dev。
+ */
 void device_initialize(struct device *dev)
 {
 	/* 设备的kobj的kset为设备的kset */
@@ -2739,11 +2758,14 @@ static void cleanup_glue_dir(struct device *dev, struct kobject *glue_dir)
  */
 static int device_add_class_symlinks(struct device *dev)
 {
+	/* 获取设备在设备树中的节点 */
 	struct device_node *of_node = dev_of_node(dev);
 	int error;
 
 	/* 这里完全不懂啊 */
 	if (of_node) {
+	/* 如果是在设备树中进行定义的设备，则创建对该设备树的软连接 */
+		/* 在设备节点下创建对于该设备的软连接，名字为of_node */
 		error = sysfs_create_link(&dev->kobj, of_node_kobj(of_node), "of_node");
 		if (error)
 			dev_warn(dev, "Error %d creating of_node link\n",error);
@@ -2753,12 +2775,14 @@ static int device_add_class_symlinks(struct device *dev)
 	if (!dev->class)
 		return 0;
 
+	/* 创建对该class的软连接 */
 	error = sysfs_create_link(&dev->kobj,
 				  &dev->class->p->subsys.kobj,
 				  "subsystem");
 	if (error)
 		goto out_devnode;
 
+	/* 创建对该设备父设备的软连接 */
 	if (dev->parent && device_is_not_partition(dev)) {
 		error = sysfs_create_link(&dev->kobj, &dev->parent->kobj,
 					  "device");
@@ -2773,6 +2797,7 @@ static int device_add_class_symlinks(struct device *dev)
 #endif
 
 	/* link in the class directory pointing to the device */
+	/* class中创建对该设备的软连接 */
 	error = sysfs_create_link(&dev->class->p->subsys.kobj,
 				  &dev->kobj, dev_name(dev));
 	if (error)
@@ -2945,13 +2970,17 @@ int device_add(struct device *dev)
 	 * some day, we need to initialize the name. We prevent reading back
 	 * the name, and force the use of dev_name()
 	 */
+/*
+ * 对于静态分配的设备，这些设备应该在某一天全部转换，
+ * 我们需要初始化名称。我们阻止读取名称，并强制使用 dev_name()。
+ */
 	if (dev->init_name) {
 		dev_set_name(dev, "%s", dev->init_name);
 		dev->init_name = NULL;
 	}
 
 	/* subsystems can specify simple device enumeration */
-	/* 如果设备的名字为空，中线和总线名字不为空，则设置设备名为总线名+设备id */
+	/* 如果设备的名字为空且总线和总线名字不为空，则设置设备名为总线名+设备id */
 	if (!dev_name(dev) && dev->bus && dev->bus->dev_name)
 		dev_set_name(dev, "%s%u", dev->bus->dev_name, dev->id);
 
@@ -3005,7 +3034,7 @@ int device_add(struct device *dev)
 	error = device_add_attrs(dev);
 	if (error)
 		goto AttrsError;
-	/* 为当前设备创建bus 属性，并将当前设备添加到总线上 */
+	/* 如果总线不为NULL，则将该设备添加到对应的总线上，并建立设备与总线的软连接 */
 	error = bus_add_device(dev);
 	if (error)
 		goto BusError;
@@ -3031,6 +3060,7 @@ int device_add(struct device *dev)
 	/* Notify clients of device addition.  This call must come
 	 * after dpm_sysfs_add() and before kobject_uevent().
 	 */
+	/* 通知客户端设备添加事件。此调用必须在 dpm_sysfs_add() 之后，kobject_uevent() 之前进行。*/
 	/* 如果总线不为空，则 */
 	if (dev->bus)
 		blocking_notifier_call_chain(&dev->bus->p->bus_notifier,
@@ -3051,6 +3081,18 @@ int device_add(struct device *dev)
 	 * waiting consumers can link to it before the driver is bound to the
 	 * device and the driver sync_state callback is called for this device.
 	 */
+/*
+ * 检查是否有其他设备（消费者）一直在等待
+ * 此设备（供应商）被添加，以便他们可以创建一个设备
+ * 链接到它。
+ *
+ * 这需要在 device_pm_add() 之后发生，因为 device_link_add()
+ * 要求供应商在调用之前注册。
+ *
+ * 但这也需要在 bus_probe_device() 之前发生，以确保
+ * 等待的消费者可以在驱动程序绑定到
+ * 设备并且为此设备调用驱动程序 sync_state 回调之前链接到它。
+ */
 	if (dev->fwnode && !dev->fwnode->dev) {
 		dev->fwnode->dev = dev;
 		fw_devlink_link_device(dev);
@@ -3070,6 +3112,7 @@ int device_add(struct device *dev)
 			       &dev->class->p->klist_devices);
 
 		/* notify any interfaces that the device is here */
+		/* 通知所有接口，该设备已存在 */
 		list_for_each_entry(class_intf,
 				    &dev->class->p->interfaces, node)
 			if (class_intf->add_dev)
@@ -3128,6 +3171,20 @@ EXPORT_SYMBOL_GPL(device_add);
  * NOTE: _Never_ directly free @dev after calling this function, even
  * if it returned an error! Always use put_device() to give up the
  * reference initialized in this function instead.
+ */
+/**
+ * device_register - 向系统注册一个设备。
+ * @dev: 指向设备结构的指针
+ *
+ * 这分两个清晰的步骤进行 - 初始化设备并将其添加到系统中。
+ * 这两个步骤可以分开调用，但这是最简单和最常见的做法。
+ * 也就是说，只有在你明确需要使用并在添加到层次结构之前
+ * 引用计数设备时，才应该分别调用这两个辅助函数。
+ *
+ * 更多信息请参见 device_initialize() 和 device_add() 的 kerneldoc。
+ *
+ * 注意：在调用此函数后，_永远不要_直接释放 @dev，即使它返回了错误！
+ * 始终使用 put_device() 来放弃在此函数中初始化的引用。
  */
 int device_register(struct device *dev)
 {
@@ -3502,7 +3559,7 @@ int __init devices_init(void)
 	return 0;
 
  char_kobj_err:
-	kobject_put(sysfs_dev_block_kobj);
+	kobject_put(sysfs_dev_block_kobj); 
  block_kobj_err:
 	kobject_put(dev_kobj);
  dev_kobj_err:

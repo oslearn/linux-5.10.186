@@ -12,6 +12,7 @@
 #include <linux/export.h>
 #include "base.h"
 
+/* /sys/hypervisor */
 struct kobject *hypervisor_kobj;
 EXPORT_SYMBOL_GPL(hypervisor_kobj);
 

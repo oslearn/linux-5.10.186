@@ -1568,6 +1568,7 @@ static inline struct mem_cgroup *page_memcg_rcu(struct page *page)
  */
 #include <linux/vmstat.h>
 
+/* 低端内存，或者该页对应的虚拟地址 */
 static __always_inline void *lowmem_page_address(const struct page *page)
 {
 	return page_to_virt(page);
@@ -1582,6 +1583,7 @@ static inline void *page_address(const struct page *page)
 {
 	return page->virtual;
 }
+/* 如果不是高端内存，则设置该page页对应的虚拟起始地址 */
 static inline void set_page_address(struct page *page, void *address)
 {
 	page->virtual = address;

@@ -21,6 +21,10 @@
  * the end of the array by the linker, thanks to being part of a
  * special section.
  */
+/* 
+这个特殊的 `of_device_id` 是所有中断控制器（irqchips）的 `of_device_id[]` 数组
+末尾的哨兵（sentinel）。由于它位于一个特殊的段（section）中，链接器会自动将其放置在数组的末尾。
+ */
 static const struct of_device_id
 irqchip_of_match_end __used __section("__irqchip_of_table_end");
 

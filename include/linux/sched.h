@@ -641,6 +641,7 @@ struct wake_q_node {
 	struct wake_q_node *next;
 };
 
+/* 进程结构体 用于完整的描述一个进程的所有信息 */
 struct task_struct {
 #ifdef CONFIG_THREAD_INFO_IN_TASK
 	/*
@@ -759,7 +760,7 @@ struct task_struct {
 	struct rb_node			pushable_dl_tasks;
 #endif
 
-	/* 页表？ */
+	/* 内存管理结构体 */
 	struct mm_struct		*mm;
 	struct mm_struct		*active_mm;
 

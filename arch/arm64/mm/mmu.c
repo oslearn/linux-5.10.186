@@ -1498,6 +1498,8 @@ int __init arch_ioremap_pud_supported(void)
 	 * Only 4k granule supports level 1 block mappings.
 	 * SW table walks can't handle removal of intermediate entries.
 	 */
+	/* * 仅 4k 粒度支持一级块映射。
+	* 软件表遍历无法处理中间条目的删除。 */
 	return IS_ENABLED(CONFIG_ARM64_4K_PAGES) &&
 	       !IS_ENABLED(CONFIG_PTDUMP_DEBUGFS);
 }

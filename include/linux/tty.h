@@ -31,6 +31,7 @@
  */
 #define __DISABLED_CHAR '\0'
 
+/* tty缓存区  */
 struct tty_buffer {
 	union {
 		/* 使用情况下连接到下一个buf */
@@ -46,7 +47,7 @@ struct tty_buffer {
 	int commit;
 	/* 读指针 */
 	int read;
-	/* 用于标识改包tty_buf是否包含符号 */
+	/* 用于标识该包tty_buf是否包含符号 */
 	int flags;
 	/* Data points here */
 	/* 数据空间，变长数组 */
@@ -73,6 +74,7 @@ static inline char *flag_buf_ptr(struct tty_buffer *b, int ofs)
 	return (char *)char_buf_ptr(b, ofs) + b->size;
 }
 
+/* tty buffer管理结构体 */
 struct tty_bufhead {
 	struct tty_buffer *head;	/* Queue head */
 	struct work_struct work;
@@ -80,6 +82,7 @@ struct tty_bufhead {
 	atomic_t	   priority;
 	struct tty_buffer sentinel;
 	struct llist_head free;		/* Free queue head */
+	/* 该buffer使用的空间大小 */
 	atomic_t	   mem_used;    /* In-use buffers excluding free list */
 	int		   mem_limit;
 	struct tty_buffer *tail;	/* Active buffer */
@@ -190,7 +193,31 @@ struct signal_struct;
  * of the tty object but in many cases port -> tty mappings are valid only
  * until a hangup so don't use the wrong path.
  */
+/* 
+* 端口级别信息。每个设备都维护自己的端口级别信息，因此为那些希望使用通用支持例程的端口提供一个通用结构体。
+ *
+ * tty 端口的生命周期与 tty 不同，因此必须分开保存。
+ * 此外，请注意 tty -> port 的映射在 tty 对象的生命周期内有效，但在许多情况下，port -> tty 的映射仅在挂断之前有效，因此请不要使用错误的路径。
+ */
+/* 
+蜗牛理解：
+TTY struct是TTY设备的“动态抽象”，保存了TTY设备访问过程中的一些临时信息，
+这些信息是有生命周期的：从打开TTY设备开始，到关闭TTY设备结束；
 
+TTY port是TTY设备固有属性的“静态抽象”，保存了该设备的一些固定不变的属性值，
+例如是否是一个控制台设备（console）、打开关闭时是否需要一些delay操作、等等；
+
+另外（这一点很重要），TTY core负责的是逻辑上的抽象，并不关心这些固有属性。
+因此从层次上看，这些属性完全可以由具体的TTY driver自行维护；
+
+不过，由于不同TTY设备的属性有很多共性，如果每个TTY driver都维护一个私有的数据结构，
+将带来代码的冗余。所以TTY framework就将这些共同的属性抽象出来，保存在struct tty_port数据
+结构中，同时提供一些通用的操作接口，供具体的TTY driver使用；
+
+因此，总结来说：TTY struct是TTY core的一个数据结构，由TTY core提供并使用，必要的时候可以
+借给具体的TTY driver使用；TTY port是TTY driver的一个数据结构，由TTY core提供，由
+具体的TTY driver使用，TTY core完全不关心。
+ */
 struct tty_port;
 
 struct tty_port_operations {
@@ -218,11 +245,16 @@ struct tty_port_client_operations {
 
 extern const struct tty_port_client_operations tty_port_default_client_ops;
 
+/* 
+和TTY struct类似，也是TTY device的一种抽象
+
+ */
 struct tty_port {
 	struct tty_bufhead	buf;		/* Locked internally */
 	struct tty_struct	*tty;		/* Back pointer */
 	struct tty_struct	*itty;		/* internal back ptr */
 	const struct tty_port_operations *ops;	/* Port operations */
+	/* 端口客户端操作 */
 	const struct tty_port_client_operations *client_ops; /* Port client operations */
 	spinlock_t		lock;		/* Lock protecting tty field */
 	int			blocked_open;	/* Waiting to open */
@@ -277,12 +309,20 @@ struct tty_port {
 
 struct tty_operations;
 
+/* TTY设备在TTY core中的内部表示 
+从TTY driver的角度看，它和文件句柄的功能类似，用于指代某个TTY设备
+从TTY core的角度看，它是一个比较复杂的数据结构，保存了TTY设备生命周期中的很多中间变量
+ */
 struct tty_struct {
 	int	magic;
 	struct kref kref;
+	/* 设备指针 */
 	struct device *dev;
+	/* 对应的tty驱动 */
 	struct tty_driver *driver;
+	/* 该设备的tty操作函数集指针 */
 	const struct tty_operations *ops;
+	/* 该设备的编号（如tty0、tty1中的0、1） */
 	int index;
 
 	/* Protects ldisc changes: Lock tty not pty */
@@ -335,6 +375,7 @@ struct tty_struct {
 	int write_cnt;
 	/* If the tty has a pending do_SAK, queue it here - akpm */
 	struct work_struct SAK_work;
+	/* 该设备对应的struct tty_port */
 	struct tty_port *port;
 } __randomize_layout;
 

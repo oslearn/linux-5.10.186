@@ -113,6 +113,7 @@ void devm_iounmap(struct device *dev, void __iomem *addr)
 }
 EXPORT_SYMBOL(devm_iounmap);
 
+/* 根据资源res，对指定设备dev的资源进行ioremap映射，返回映射后的地址 */
 static void __iomem *
 __devm_ioremap_resource(struct device *dev, const struct resource *res,
 			enum devm_ioremap_type type)
@@ -143,6 +144,7 @@ __devm_ioremap_resource(struct device *dev, const struct resource *res,
 		return IOMEM_ERR_PTR(-EBUSY);
 	}
 
+	/* 进行IO映射 */
 	dest_ptr = __devm_ioremap(dev, res->start, size, type);
 	if (!dest_ptr) {
 		dev_err(dev, "ioremap failed for resource %pR\n", res);
@@ -171,6 +173,23 @@ __devm_ioremap_resource(struct device *dev, const struct resource *res,
  *
  * Return: a pointer to the remapped memory or an ERR_PTR() encoded error code
  * on failure.
+ */
+/**
+ * devm_ioremap_resource() - 检查、请求区域并 ioremap 资源
+ * @dev: 用于处理资源的通用设备
+ * @res: 要处理的资源
+ *
+ * 检查资源是否为有效的内存区域，请求该内存区域并进行 ioremap 操作。
+ * 所有操作都由设备管理，并在驱动程序分离时撤销。
+ *
+ * 用法示例：
+ *
+ *	res = platform_get_resource(pdev, IORESOURCE_MEM, 0);
+ *	base = devm_ioremap_resource(&pdev->dev, res);
+ *	if (IS_ERR(base))
+ *		return PTR_ERR(base);
+ *
+ * 返回：指向重新映射的内存的指针，如果失败，则返回 ERR_PTR() 编码的错误代码。
  */
 void __iomem *devm_ioremap_resource(struct device *dev,
 				    const struct resource *res)

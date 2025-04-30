@@ -103,6 +103,7 @@
  * VMAP'd stacks are allocated at page granularity, so we must ensure that such
  * stacks are a multiple of page size.
  */
+/* 通过 `VMAP` 分配的栈是以页面粒度分配的，因此我们必须确保这些栈的大小是页面大小的倍数。 */
 #if defined(CONFIG_VMAP_STACK) && (MIN_THREAD_SHIFT < PAGE_SHIFT)
 #define THREAD_SHIFT		PAGE_SHIFT
 #else
@@ -325,6 +326,8 @@ static inline void *phys_to_virt(phys_addr_t x)
 /* 仅针对的是内存镜像区间的地址转换 */
 #define __pa_symbol(x)		__phys_addr_symbol(RELOC_HIDE((unsigned long)(x), 0))
 #define __pa_nodebug(x)		__virt_to_phys_nodebug((unsigned long)(x))
+/* 通过物理地址获取对应的虚拟地址  这里获取的地址是线性映射下的虚拟地址
+在获取page对应的虚拟地址时会使用到 */
 #define __va(x)			((void *)__phys_to_virt((phys_addr_t)(x)))
 #define pfn_to_kaddr(pfn)	__va((pfn) << PAGE_SHIFT)
 #define virt_to_pfn(x)		__phys_to_pfn(__virt_to_phys((unsigned long)(x)))

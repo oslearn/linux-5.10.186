@@ -290,17 +290,25 @@ struct tty_operations {
 	int (*proc_show)(struct seq_file *, void *);
 } __randomize_layout;
 
+/* tty设备驱动 */
 struct tty_driver {
 	int	magic;		/* magic number for this structure */
 	struct kref kref;	/* Reference management */
+	/* 字符设备？ */
 	struct cdev **cdevs;
 	struct module	*owner;
+	/* 该TTY driver的名称，在软件内部使用 */
 	const char	*driver_name;
+	/* 该TTY driver所驱动的TTY devices的名称，会体现到sysfs以及/dev/等文件系统下 */
 	const char	*name;
 	int	name_base;	/* offset of printed name */
+	/* 该TTY driver所驱动的TTY devices的在字符设备中的主次设备号。
+	因为一个tty driver可以支持多个tty device，因此次设备号只指定了一个start number  */
 	int	major;		/* major device number */
 	int	minor_start;	/* start of minor device number */
+	/* 该driver所驱动的tty device的个数，可以在tty driver注册的时候指定，也可以让TTY core自行维护 */
 	unsigned int	num;	/* number of devices allocated */
+	/* TTY driver的类型 */
 	short	type;		/* type of tty driver */
 	short	subtype;	/* subtype of tty driver */
 	struct ktermios init_termios; /* Initial termios */
@@ -311,15 +319,20 @@ struct tty_driver {
 	/*
 	 * Pointer to the tty data structures
 	 */
+	/* 指针数组 */
+	/* TTY设备在TTY core中的内部表示 */
 	struct tty_struct **ttys;
+	/* 也是TTY device的一种抽象 */
 	struct tty_port **ports;
 	struct ktermios **termios;
+	/* 存放tty driver的私有数据 */
 	void *driver_state;
 
 	/*
 	 * Driver methods
 	 */
 
+	/* tty driver的操作函数集 */
 	const struct tty_operations *ops;
 	struct list_head tty_drivers;
 } __randomize_layout;
@@ -342,6 +355,10 @@ extern void tty_driver_kref_put(struct tty_driver *driver);
 /*
  * DEPRECATED Do not use this in new code, use tty_alloc_driver instead.
  * (And change the return value checks.)
+ */
+/*
+ * 已弃用：请勿在新代码中使用此函数，请改用 tty_alloc_driver。
+ * (并更改返回值检查。)
  */
 static inline struct tty_driver *alloc_tty_driver(unsigned int lines)
 {

@@ -7,6 +7,9 @@
  * in the platform. It is used to size the static irq_map array,
  * so don't make it too big.
  */
+/* 
+`NR_IRQS` 是平台中可以处理的中断数量的上限。它用于确定静态 `irq_map` 数组的大小，因此不要将其设置得过大。
+ */
 #ifndef NR_IRQS
 #define NR_IRQS 64
 #endif

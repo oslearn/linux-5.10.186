@@ -185,6 +185,7 @@ void __init of_core_init(void)
 
 	/* Symlink in /proc as required by userspace ABI */
 	if (of_root)
+		/* 在/proc下创建对/sys/firmware/devicetree/base的软连接 */
 		proc_symlink("device-tree", NULL, "/sys/firmware/devicetree/base");
 }
 
@@ -613,6 +614,11 @@ static bool __of_device_is_available(const struct device_node *device)
  *
  *  Returns true if the status property is absent or set to "okay" or "ok",
  *  false otherwise
+ */
+/* 
+`of_device_is_available` - 检查设备是否可用  
+`@device`: 要检查可用性的节点  
+如果 `status` 属性不存在或被设置为 `"okay"` 或 `"ok"`，则返回 `true`，否则返回 `false`。
  */
 bool of_device_is_available(const struct device_node *device)
 {
@@ -1132,6 +1138,15 @@ EXPORT_SYMBOL(of_match_node);
  *
  *	Returns a node pointer with refcount incremented, use
  *	of_node_put() on it when done.
+ */
+/* 
+`of_find_matching_node_and_match` - 根据 `of_device_id` 匹配表查找节点。  
+`@from`: 开始搜索的节点，或者为 `NULL`。传递的节点不会被搜索，只有下一个节点会被搜索；
+通常，你会传递上一次调用返回的结果。`of_node_put()` 会在其上调用。  
+`@matches`: 要搜索的 `of` 设备匹配结构数组。      也即待匹配的数组，也即注册的中断控制器列表 
+`@match`: 更新为指向匹配成功的匹配表条目。         返回匹配成功的项
+
+**返回值**: 返回一个引用计数已增加的节点指针，使用完成后需调用 `of_node_put()` 释放引用。
  */
 struct device_node *of_find_matching_node_and_match(struct device_node *from,
 					const struct of_device_id *matches,
@@ -2041,6 +2056,14 @@ void of_alias_scan(void * (*dt_alloc)(u64 size, u64 align))
  *
  * The function travels the lookup table to get the alias id for the given
  * device_node and alias stem.  It returns the alias id if found.
+ */
+/**
+ * of_alias_get_id - 获取给定 device_node 的别名 ID
+ * @np:		指向给定 device_node 的指针
+ * @stem:	给定 device_node 的别名词干
+ *
+ * 该函数遍历查找表，以获取给定 device_node 和别名词干的别名 ID。
+ * 如果找到，则返回别名 ID。
  */
 int of_alias_get_id(struct device_node *np, const char *stem)
 {

@@ -25,9 +25,16 @@
  * Call the driver model init functions to initialize their
  * subsystems. Called early from init/main.c.
  */
+/**
+ * driver_init - 初始化驱动模型。
+ *
+ * 调用驱动模型初始化函数来初始化它们的子系统。
+ * 在 init/main.c 中早期被调用。
+ */
 void __init driver_init(void)
 {
 	/* These are the core pieces */
+	/* 挂载devtmpfs文件系统 */
 	devtmpfs_init();
 	/* 设备初始化 */
 	devices_init();
@@ -41,6 +48,7 @@ void __init driver_init(void)
 	 * core core pieces.
 	 */
 	of_core_init();
+	/* 平台总线注册 */
 	platform_bus_init();
 	cpu_dev_init();
 	memory_dev_init();

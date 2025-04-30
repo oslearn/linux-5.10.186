@@ -555,17 +555,21 @@ struct kmem_cache_node {
 	struct list_head slabs_partial;	/* partial list first, better asm code */
 	struct list_head slabs_full;
 	struct list_head slabs_free;
+	/* 该cache node下的总slab个数 */
 	unsigned long total_slabs;	/* length of all slab lists */
+	/* 该cache node下的free slab的个数 */
 	unsigned long free_slabs;	/* length of free slab list only */
-	/* 空闲对象数？ */
+	/* 表示的是partial、full两类链表中可用的obj个数 */
 	unsigned long free_objects;
 	/* 空闲对象个数限制，应该是大于了该值怎会进行空间释放 */
 	unsigned int free_limit;
+	/* 应该是该cache node 着色区的个数 */
 	unsigned int colour_next;	/* Per-node cache coloring */
 	/* 共享的cache区间指针 */
 	struct array_cache *shared;	/* shared per node */
 	struct alien_cache **alien;	/* on other nodes */
 	unsigned long next_reap;	/* updated without locking */
+	/* 标识访问了空闲slab */
 	int free_touched;		/* updated without locking */
 #endif
 

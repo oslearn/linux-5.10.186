@@ -93,7 +93,13 @@ static int find_dynamic_major(void)
  * with given major.
  *
  */
-
+/*
+ * 注册一个指定次设备号范围的独立主设备号。
+ *
+ * 如果 major == 0，这个函数将会动态分配一个未被使用的主设备号。
+ * 如果 major > 0，这个函数将会尝试预留给定主设备号的次设备号范围。
+ *
+ */
 /**
  * @brief ？？？？
  * 
@@ -209,6 +215,15 @@ __unregister_chrdev_region(unsigned major, unsigned baseminor, int minorct)
  * Return value is zero on success, a negative error code on failure.
  * 
  */
+/**
+ * register_chrdev_region() - 注册一个设备号范围
+ * @from: 所需设备号范围中的第一个；必须包含主设备号。
+ * @count: 所需的连续设备号数量
+ * @name: 设备或驱动程序的名称。
+ *
+ * 返回值：成功时为零，失败时为负错误码。
+ * 
+ */
 int register_chrdev_region(dev_t from, unsigned count, const char *name)
 {
 	struct char_device_struct *cd;
@@ -245,6 +260,15 @@ fail:
  * Allocates a range of char device numbers.  The major number will be
  * chosen dynamically, and returned (along with the first minor number)
  * in @dev.  Returns zero or a negative error code.
+ */
+/**
+ * alloc_chrdev_region() - 注册一个字符设备编号范围
+ * @dev: 输出参数，用于存放分配的第一个编号
+ * @baseminor: 请求的次设备号范围中的第一个次设备号
+ * @count: 需要的次设备号数量
+ * @name: 相关设备或驱动程序的名称
+ *
+ * 分配一个字符设备编号范围。主设备号将会被动态选择，并且（与第一个次设备号一起）返回到 @dev 中。 返回零或一个负的错误码。
  */
 int alloc_chrdev_region(dev_t *dev, unsigned baseminor, unsigned count,
 			const char *name)

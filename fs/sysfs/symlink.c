@@ -86,6 +86,12 @@ static int sysfs_do_create_link(struct kobject *kobj, struct kobject *target,
  *	@target:	object we're pointing to.
  *	@name:		name of the symlink.
  */
+/**
+ *  sysfs_create_link - 在两个对象之间创建符号链接。
+ *  @kobj:  我们要在其目录中创建链接的对象。
+ *  @target: 我们要指向的对象。
+ *  @name:   符号链接的名称。
+ */
 int sysfs_create_link(struct kobject *kobj, struct kobject *target,
 		      const char *name)
 {

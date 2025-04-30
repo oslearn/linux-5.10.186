@@ -817,6 +817,7 @@ int __platform_driver_register(struct platform_driver *drv,
 				struct module *owner)
 {
 	drv->driver.owner = owner;
+	/* 定义了该驱动所属的总线，这里为平台总线类型 */
 	drv->driver.bus = &platform_bus_type;
 	drv->driver.probe = platform_drv_probe;
 	drv->driver.remove = platform_drv_remove;
@@ -1366,6 +1367,7 @@ static const struct dev_pm_ops platform_dev_pm_ops = {
 	USE_PLATFORM_PM_SLEEP_OPS
 };
 
+/* 平台总线类型，在初始化阶段进行注册 */
 struct bus_type platform_bus_type = {
 	.name		= "platform",
 	.dev_groups	= platform_dev_groups,
@@ -1408,6 +1410,7 @@ int __init platform_bus_init(void)
 		put_device(&platform_bus);
 		return error;
 	}
+	/* 平台总线注册 */
 	error =  bus_register(&platform_bus_type);
 	if (error)
 		device_unregister(&platform_bus);

@@ -185,6 +185,7 @@ EXPORT_SYMBOL(jiffies_64);
  */
 #define WHEEL_SIZE	(LVL_SIZE * LVL_DEPTH)
 
+/* arm64 qemu中默认为y */
 #ifdef CONFIG_NO_HZ_COMMON
 # define NR_BASES	2
 # define BASE_STD	0
@@ -1313,6 +1314,7 @@ static void del_timer_wait_running(struct timer_list *timer)
 	}
 }
 #else
+/* 未配置CONFIG_PREEMPT_RT */
 static inline void timer_base_init_expiry_lock(struct timer_base *base) { }
 static inline void timer_base_lock_expiry(struct timer_base *base) { }
 static inline void timer_base_unlock_expiry(struct timer_base *base) { }
@@ -1472,6 +1474,7 @@ static void expire_timers(struct timer_base *base, struct hlist_head *head)
 	}
 }
 
+/*  */
 static int collect_expired_timers(struct timer_base *base,
 				  struct hlist_head *heads)
 {
@@ -1731,19 +1734,28 @@ void update_process_times(int user_tick)
  * __run_timers - run all expired timers (if any) on this CPU.
  * @base: the timer vector to be processed.
  */
+/* 
+* __run_timers - 运行所有已过期的定时器（如果有的话）在这个 CPU 上。
+ * @base: 要处理的定时器向量。
+ */
+/* 也即这里对指定定时器上的任务进行处理 */
 static inline void __run_timers(struct timer_base *base)
 {
 	struct hlist_head heads[LVL_DEPTH];
 	int levels;
 
+	/* 如果当前时间小于到期时间，则返回 */
 	if (time_before(jiffies, base->next_expiry))
 		return;
 
 	timer_base_lock_expiry(base);
 	raw_spin_lock_irq(&base->lock);
 
+	/* 检查到期的定时器任务 */
 	while (time_after_eq(jiffies, base->clk) &&
 	       time_after_eq(jiffies, base->next_expiry)) {
+
+		/* 感觉这里像是对时钟树进行的遍历 */
 		levels = collect_expired_timers(base, heads);
 		/*
 		 * The two possible reasons for not finding any expired
@@ -1755,6 +1767,7 @@ static inline void __run_timers(struct timer_base *base)
 		WARN_ON_ONCE(!levels && !base->next_expiry_recalc
 			     && base->timers_pending);
 		base->clk++;
+		/* 计算下次到期时间 */
 		base->next_expiry = __next_timer_interrupt(base);
 
 		while (levels--)
@@ -1767,8 +1780,10 @@ static inline void __run_timers(struct timer_base *base)
 /*
  * This function runs timers and the timer-tq in bottom half context.
  */
+/* 此函数在下半部（bottom half）上下文中运行定时器和定时器任务队列（timer-tq）。 */
 static __latent_entropy void run_timer_softirq(struct softirq_action *h)
 {
+	/* 获取该cpu的标准定时器 */
 	struct timer_base *base = this_cpu_ptr(&timer_bases[BASE_STD]);
 
 	__run_timers(base);
@@ -2028,6 +2043,7 @@ static void __init init_timer_cpu(int cpu)
 		raw_spin_lock_init(&base->lock);
 		base->clk = jiffies;
 		base->next_expiry = base->clk + NEXT_TIMER_MAX_DELTA;
+		/* 初始化锁，仅在开启CONFIG_PREEMPT_RT时执行 */
 		timer_base_init_expiry_lock(base);
 	}
 }
@@ -2046,7 +2062,7 @@ void __init init_timers(void)
 {
 	init_timer_cpus();
 	posix_cputimers_init_work();
-	/* 软中断注册 */
+	/* 定时器软中断处理函数注册注册 */
 	open_softirq(TIMER_SOFTIRQ, run_timer_softirq);
 }
 

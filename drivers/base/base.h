@@ -38,16 +38,24 @@
  * driver core should ever touch these fields.
  */
 struct subsys_private {
+	/* 直接是kset 也即对应到该私有数据对应的kobj */
 	struct kset subsys;
+	/* 对应到设备 kset目录 */
 	struct kset *devices_kset;
 	struct list_head interfaces;
 	struct mutex mutex;
 
+	/* 对应的driver 的 kset目录 */
 	struct kset *drivers_kset;
+	/* 设备链表 */
 	struct klist klist_devices;
+	/* 驱动链表 */
 	struct klist klist_drivers;
+	/* 总线通知 */
 	struct blocking_notifier_head bus_notifier;
+	/* 是否支持自动探测 */
 	unsigned int drivers_autoprobe:1;
+	/* 对应的总线 */
 	struct bus_type *bus;
 
 	struct kset glue_dirs;
@@ -171,6 +179,7 @@ static inline void module_remove_driver(struct device_driver *drv) { }
 #endif
 
 #ifdef CONFIG_DEVTMPFS
+/* 默认开启，也及提供 /dev 目录 */
 extern int devtmpfs_init(void);
 #else
 static inline int devtmpfs_init(void) { return 0; }

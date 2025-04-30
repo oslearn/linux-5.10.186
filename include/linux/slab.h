@@ -163,6 +163,12 @@ int kmem_cache_shrink(struct kmem_cache *);
  * f.e. add ____cacheline_aligned_in_smp to the struct declaration
  * then the objects will be properly aligned in SMP configurations.
  */
+/* 
+请使用此宏来创建 slab 缓存。只需指定结构体的名称，以及可能的一些上述列出的标志即可。
+
+结构体的对齐方式决定了对象的对齐方式。例如，如果在结构体声明中添加 ____cacheline_aligned_in_smp，
+那么在 SMP（对称多处理器）配置中，对象将会被正确对齐。
+ */
 #define KMEM_CACHE(__struct, __flags)					\
 		kmem_cache_create(#__struct, sizeof(struct __struct),	\
 			__alignof__(struct __struct), (__flags), NULL)
@@ -681,6 +687,11 @@ static inline void *kmem_cache_zalloc(struct kmem_cache *k, gfp_t flags)
  * @size: how many bytes of memory are required.
  * @flags: the type of memory to allocate (see kmalloc).
  */
+/* 
+kzalloc - 分配内存。分配的内存会被初始化为零。
+@size：需要分配的内存字节数。
+@flags：要分配的内存类型（参见 kmalloc）。
+ */
 static inline void *kzalloc(size_t size, gfp_t flags)
 {
 	return kmalloc(size, flags | __GFP_ZERO);
@@ -691,6 +702,12 @@ static inline void *kzalloc(size_t size, gfp_t flags)
  * @size: how many bytes of memory are required.
  * @flags: the type of memory to allocate (see kmalloc).
  * @node: memory node from which to allocate
+ */
+/* 
+`kzalloc_node` - 从特定的内存节点分配已清零的内存。  
+`@size`：需要分配的内存字节数。  
+`@flags`：要分配的内存类型（参见 `kmalloc`）。  
+`@node`：从中分配内存的内存节点。
  */
 static inline void *kzalloc_node(size_t size, gfp_t flags, int node)
 {

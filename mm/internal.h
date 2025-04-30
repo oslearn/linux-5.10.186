@@ -134,6 +134,16 @@ extern pmd_t *mm_find_pmd(struct mm_struct *mm, unsigned long address);
  * in __alloc_pages_slowpath(). All other functions pass the whole structure
  * by a const pointer.
  */
+/* 
+用于保存在分配过程中涉及的函数之间传递的几乎不可变的分配参数的结构体，包括 `alloc_pages` 系列函数。
+
+- **nodemask**、**migratetype** 和 **highest_zoneidx** 仅在 `__alloc_pages_nodemask()` 
+中初始化一次，之后永远不会改变。
+  
+- **zonelist**、**preferred_zone** 和 **highest_zoneidx** 首先在 `__alloc_pages_nodemask()`
+ 中为快速路径设置，之后可能会在 `__alloc_pages_slowpath()` 中更改。
+ 所有其他函数都通过一个常量指针传递整个结构体。
+ */
 struct alloc_context {
 	/* 指向每一个内存节点中的对应的zonelist */
 	struct zonelist *zonelist;

@@ -75,7 +75,7 @@ static inline bool radix_tree_is_internal_node(void *ptr)
 #define ROOT_TAG_SHIFT	(__GFP_BITS_SHIFT)
 
 #define RADIX_TREE_INIT(name, mask)	XARRAY_INIT(name, mask)
-
+/* 定义基数树、用于保存键值对 */
 #define RADIX_TREE(name, mask) \
 	struct radix_tree_root name = RADIX_TREE_INIT(name, mask)
 

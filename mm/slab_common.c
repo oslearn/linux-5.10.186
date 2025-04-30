@@ -748,6 +748,14 @@ const struct kmalloc_info_struct kmalloc_info[] __initconst = {
  * Make sure that nothing crazy happens if someone starts tinkering
  * around with ARCH_KMALLOC_MINALIGN
  */
+/* 
+如果我们对 kmalloc 数组有特殊的大对齐要求，则需要修补 size_index 表。似乎只有在 MIPS 
+架构上才会出现这种情况。标准架构不会在此生成任何代码。
+
+由于我们处理较小缓存的索引确定方式，最大允许的对齐值为 256 字节。
+
+如果有人开始调整 ARCH_KMALLOC_MINALIGN，确保不会发生任何异常情况。
+ */
 void __init setup_kmalloc_cache_index_table(void)
 {
 	unsigned int i;
@@ -802,6 +810,7 @@ new_kmalloc_cache(int idx, enum kmalloc_cache_type type, slab_flags_t flags)
  * may already have been created because they were needed to
  * enable allocations for slab creation.
  */
+/* * 创建 kmalloc 数组。一些常规的 kmalloc 数组可能已经被创建，因为它们在 slab 创建时需要进行分配。 */
 void __init create_kmalloc_caches(slab_flags_t flags)
 {
 	int i;
@@ -818,6 +827,7 @@ void __init create_kmalloc_caches(slab_flags_t flags)
 			 * These have to be created immediately after the
 			 * earlier power of two caches
 			 */
+			/* * 不是以二的幂为大小的缓存。这些缓存必须在之前的二次幂缓存创建之后立即创建。 */
 			if (KMALLOC_MIN_SIZE <= 32 && i == 6 &&
 					!kmalloc_caches[type][1])
 				new_kmalloc_cache(1, type, flags);

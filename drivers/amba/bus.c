@@ -212,6 +212,12 @@ static const struct dev_pm_ops amba_pm = {
  * DMA configuration for platform and AMBA bus is same. So here we reuse
  * platform's DMA config routine.
  */
+/*
+ * Primecell 设备是 Advanced Microcontroller Bus Architecture (高级微控制器总线架构) 的一部分，
+ * 因此我们将总线称为 "amba"。
+ * 平台和 AMBA 总线的 DMA 配置是相同的。 因此，在这里我们重用
+ * 平台的 DMA 配置例程。
+ */
 struct bus_type amba_bustype = {
 	.name		= "amba",
 	.dev_groups	= amba_dev_groups,
@@ -331,6 +337,13 @@ static void amba_shutdown(struct device *dev)
  *	Register an AMBA device driver with the Linux device model
  *	core.  If devices pre-exist, the drivers probe function will
  *	be called.
+ */
+/* 
+* amba_driver_register - 注册一个 AMBA 设备驱动程序
+ * @drv: amba 设备驱动程序结构体
+ *
+ * 将 AMBA 设备驱动程序注册到 Linux 设备模型核心。
+ * 如果设备已经存在，将会调用驱动程序的 probe 函数。
  */
 int amba_driver_register(struct amba_driver *drv)
 {

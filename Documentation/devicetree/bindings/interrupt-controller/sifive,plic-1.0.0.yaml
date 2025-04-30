@@ -67,6 +67,7 @@ properties:
     $ref: "/schemas/types.yaml#/definitions/uint32"
     description:
       Specifies how many external interrupts are supported by this controller.
+      指定该控制器支持多少个外部中断。
 
 required:
   - compatible

@@ -159,12 +159,25 @@ struct hrtimer_sleeper {
  * @get_time:		function to retrieve the current time of the clock
  * @offset:		offset of this clock to the monotonic base
  */
+/* 
+`struct hrtimer_clock_base` - 特定时钟的定时器基结构  
+`@cpu_base`: 每个 CPU 的时钟基  
+`@index`: 用于在将定时器移动到另一个 CPU 的基时，支持每 CPU 的时钟类型索引  
+`@clockid`: 支持每 CPU 的时钟 ID  
+`@seq`: 围绕 `__run_hrtimer` 的顺序计数器（seqcount）  
+`@running`: 指向当前正在运行的高精度定时器（hrtimer）的指针  
+`@active`: 存储活动定时器的红黑树根节点  
+`@get_time`: 用于获取该时钟当前时间的函数  
+`@offset`: 该时钟相对于单调时钟基的偏移量
+ */
 struct hrtimer_clock_base {
+	/* 保存的是每个cpu的时钟基、这里有如下多种类型的时钟基 */
 	struct hrtimer_cpu_base	*cpu_base;
 	unsigned int		index;
 	clockid_t		clockid;
 	seqcount_raw_spinlock_t	seq;
 	struct hrtimer		*running;
+	/* 活动定时器的红黑树节点 */
 	struct timerqueue_head	active;
 	ktime_t			(*get_time)(void);
 	ktime_t			offset;
@@ -214,6 +227,31 @@ enum  hrtimer_base_type {
  *	 Do not dereference the pointer because it is not reliable on
  *	 cross cpu removals.
  */
+/* 
+`struct hrtimer_cpu_base` - 每个 CPU 的时钟基结构  
+`@lock`: 保护基结构、相关时钟基和定时器的锁  
+`@cpu`: CPU 编号  
+`@active_bases`: 标记包含活动定时器的基的位域  
+`@clock_was_set_seq`: 时钟设置事件的序列计数器  
+`@hres_active`: 高分辨率模式的状态  
+`@in_hrtirq`: 当前正在执行 `hrtimer_interrupt()`  
+`@hang_detected`: 上一次 hrtimer 中断检测到挂起（hang）  
+`@softirq_activated`: 显示软中断是否已触发——如果已触发，则不需要更新与软中断相关的设置  
+`@nr_events`: hrtimer 中断事件的总数  
+`@nr_retries`: hrtimer 中断重试的总数  
+`@nr_hangs`: hrtimer 中断挂起的总数  
+`@max_hang_time`: 在 `hrtimer_interrupt` 中花费的最大时间  
+`@softirq_expiry_lock`: 在基于软中断的 hrtimer 过期时获取的锁  
+`@timer_waiters`: 表示有一个 `hrtimer_cancel()` 调用正在等待定时器回调完成  
+`@expires_next`: 下一个事件的绝对时间，用于远程 hrtimer 插入；这是总的最早到期时间（硬 hrtimer 和软 hrtimer 均考虑在内）  
+`@next_timer`: 指向最早到期的定时器的指针  
+`@softirq_expires_next`: 检查软队列是否也需要过期的时间  
+`@softirq_next_timer`: 指向最早到期的基于软中断的定时器的指针  
+`@clock_base`: 此 CPU 的时钟基数组  
+
+**注意**: `next_timer` 只是 `__remove_hrtimer()` 的一种优化。不要解引用该指针，因为在跨 CPU 删除时它是不可靠的。
+ */
+/*  */
 struct hrtimer_cpu_base {
 	raw_spinlock_t			lock;
 	unsigned int			cpu;

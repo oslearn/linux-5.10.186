@@ -81,6 +81,16 @@ static void knode_kill(struct klist_node *knode)
  * functions that take and release references on the embedding
  * objects.
  */
+/**
+ * klist_init - 初始化一个 klist 结构。
+ * @k: 我们正在初始化的 klist。
+ * @get: 用于嵌入对象的 get 函数 (如果没有则为 NULL)
+ * @put: 用于嵌入对象的 put 函数 (如果没有则为 NULL)
+ *
+ * 初始化 klist 结构。如果 klist_node 结构将嵌入到引用计数的对象中
+ * (为了安全删除是必需的)，那么 get/put 参数用于初始化函数，
+ * 这些函数获取和释放对嵌入对象的引用。
+ */
 void klist_init(struct klist *k, void (*get)(struct klist_node *),
 		void (*put)(struct klist_node *))
 {
@@ -131,6 +141,12 @@ EXPORT_SYMBOL_GPL(klist_add_head);
  * @n: node we're adding.
  * @k: klist it's going on.
  */
+/**
+ * klist_add_tail - 初始化一个 klist_node 并将其添加到末尾。
+ * @n: 我们要添加的节点。
+ * @k: 它要添加到的 klist。
+ */
+/* 将n添加到k list的末尾 */
 void klist_add_tail(struct klist_node *n, struct klist *k)
 {
 	klist_node_init(k, n);

@@ -18,7 +18,9 @@ struct klist_node;
 struct klist {
 	spinlock_t		k_lock;
 	struct list_head	k_list;
+	/* 获取节点函数 */
 	void			(*get)(struct klist_node *);
+	/* 释放节点函数 */
 	void			(*put)(struct klist_node *);
 } __attribute__ ((aligned (sizeof(void *))));
 

@@ -884,6 +884,7 @@ static void __init mm_init(void)
 	vmalloc_init();
 	ioremap_huge_init();
 	/* Should be run before the first non-init thread is created */
+	/* 应该在第一个非初始化线程创建之前运行。 */
 	init_espfix_bsp();
 	/* Should be run after espfix64 is set up. */
 	pti_init();
@@ -1401,9 +1402,14 @@ static void __init do_initcalls(void)
  *
  * Now we can finally start doing some real work..
  */
+/* 
+好的，机器现在已经初始化完毕。 还没有触及任何设备，但是CPU子系统已经启动并运行，并且内存和进程管理工作正常。
+现在我们终于可以开始做一些真正的工作了..
+ */
 static void __init do_basic_setup(void)
 {
 	cpuset_init_smp();
+	/* 设备及驱动相关初始化 */
 	driver_init();
 	init_irq_proc();
 	do_ctors();

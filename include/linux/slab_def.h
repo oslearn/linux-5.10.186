@@ -19,20 +19,25 @@ struct kmem_cache {
 	unsigned int shared;
 
 	/* 成员大小 */
+	/* 在slab中计算成员的起始地址的时候，会根据s_sem+size*idx 计算 */
 	unsigned int size;
 	struct reciprocal_value reciprocal_buffer_size;
 /* 2) touched by every alloc & free from the backend */
 
 	slab_flags_t flags;		/* constant flags */
+	/* 每个slab支持的对象个数 指定order内存的可容纳对象数 */
 	unsigned int num;		/* # of objs per slab */
 
 /* 3) cache_grow/shrink */
 	/* order of pgs per slab (2^n) */
+	/* 每个slab对应的order大小 */
 	unsigned int gfporder;
 
 	/* force GFP flags, e.g. GFP_DMA */
+	/* 分配order大小的空间时的内存分配的标识 */
 	gfp_t allocflags;
 
+	/* 该kmem_cache允许的着色区个数 */
 	size_t colour;			/* cache colouring range */
 	/* 着色区长度，这里本质上就是L1 cache的倍数长度，最小是1 L1cacheline */
 	unsigned int colour_off;	/* colour offset */
@@ -41,6 +46,8 @@ struct kmem_cache {
 	unsigned int freelist_size;
 
 	/* constructor func */
+	/* 为该slab分配order大小的空间后，会依次对该slab的num个obj进行初始化
+	若该函数指针不为NULL，则调用 */
 	void (*ctor)(void *obj);
 
 /* 4) cache creation/removal */

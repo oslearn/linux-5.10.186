@@ -2064,11 +2064,14 @@ SYSCALL_DEFINE2(nanosleep_time32, struct old_timespec32 __user *, rqtp,
 /*
  * Functions related to boot-time initialization:
  */
+/* 与启动时初始化相关的函数： */
 int hrtimers_prepare_cpu(unsigned int cpu)
 {
+	/* 获取每cpu的hrtimer */
 	struct hrtimer_cpu_base *cpu_base = &per_cpu(hrtimer_bases, cpu);
 	int i;
 
+	/*  */
 	for (i = 0; i < HRTIMER_MAX_CLOCK_BASES; i++) {
 		struct hrtimer_clock_base *clock_b = &cpu_base->clock_base[i];
 

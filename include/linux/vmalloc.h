@@ -48,7 +48,9 @@ struct notifier_block;		/* in notifier.h */
 #define IOREMAP_MAX_ORDER	(7 + PAGE_SHIFT)	/* 128 pages */
 #endif
 
+/* 该架构体记录了虚拟地址与物理地址对应的一块内存 */
 struct vm_struct {
+	/* 用于将一个的vm区间按地址循序进行串联起来 */
 	struct vm_struct	*next;
 	/* 虚拟地址 */
 	void			*addr;
@@ -56,6 +58,7 @@ struct vm_struct {
 	unsigned long		size;
 	unsigned long		flags;
 	/* 依次保存具体分配的page，该数组空间通过kmalloc分配 */
+	/* 数组指针，用于保存page的地址，也即虚拟地址连续，但是物理地址可能是按page离散的 */
 	struct page		**pages;
 	/* 实际的物理pages数 */
 	unsigned int		nr_pages;
@@ -63,10 +66,12 @@ struct vm_struct {
 	const void		*caller;
 };
 
+/* ？？？？ */
 struct vmap_area {
 	unsigned long va_start;
 	unsigned long va_end;
 
+	/* 用于红黑树管理 */
 	struct rb_node rb_node;         /* address sorted rbtree */
 	struct list_head list;          /* address sorted list */
 
@@ -77,6 +82,12 @@ struct vmap_area {
 	 *    2) in "busy" tree (root is free_vmap_area_root)
 	 *    3) in purge list  (head is vmap_purge_list)
 	 */
+/* 
+以下三个变量可以被压缩打包，因为一个 `vmap_area` 对象始终处于以下三种状态之一：  
+1) 在“空闲”树中（根为 `vmap_area_root`）  
+2) 在“忙碌”树中（根为 `free_vmap_area_root`）  
+3) 在清理列表中（头为 `vmap_purge_list`）
+ */
 	union {
 		unsigned long subtree_max_size; /* in "free" tree */
 		struct vm_struct *vm;           /* in "busy" tree */

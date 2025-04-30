@@ -1147,6 +1147,7 @@ static void posix_cpu_timer_wait_running_nsleep(struct k_itimer *timr)
 /*
  * Clear existing posix CPU timers task work.
  */
+/* 清除现有的 POSIX CPU 定时器任务工作。 */
 void clear_posix_cputimers_work(struct task_struct *p)
 {
 	/*
@@ -1164,6 +1165,9 @@ void clear_posix_cputimers_work(struct task_struct *p)
 /*
  * Initialize posix CPU timers task work in init task. Out of line to
  * keep the callback static and to avoid header recursion hell.
+ */
+/* 
+在初始化任务中初始化 POSIX CPU 定时器的任务工作。将其放在外部定义以保持回调函数的静态属性，并避免头文件递归包含的问题。
  */
 void __init posix_cputimers_init_work(void)
 {

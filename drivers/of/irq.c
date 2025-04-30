@@ -33,10 +33,19 @@
  * This function is a wrapper that chains of_irq_parse_one() and
  * irq_create_of_mapping() to make things easier to callers
  */
+/* 
+`irq_of_parse_and_map` - 解析并将中断映射到 Linux 的虚拟中断（virq）空间  
+`@dev`: 待建立中断映射的设备  
+`@index`: 该设备中所配置的中断控制器父节点的索引 
+
+该函数是一个封装器，它将 `of_irq_parse_one()` 和 `irq_create_of_mapping()` 组合在一起，以便为调用者简化操作。
+ */
+
 unsigned int irq_of_parse_and_map(struct device_node *dev, int index)
 {
 	struct of_phandle_args oirq;
 
+	/* 获取设备树中该设备中断配置信息中 索引index 对应的父节点以及cells中的信息 */
 	if (of_irq_parse_one(dev, index, &oirq))
 		return 0;
 
@@ -51,6 +60,13 @@ EXPORT_SYMBOL_GPL(irq_of_parse_and_map);
  * Returns a pointer to the interrupt parent node, or NULL if the interrupt
  * parent could not be determined.
  */
+/* 
+`of_irq_find_parent` - 给定一个设备节点，找到其中断父节点  
+`@child`: 指向设备节点的指针  
+
+返回一个指向中断父节点的指针。如果无法确定中断父节点，则返回 `NULL`。
+ */
+/* 查找指定节点的中断父节点，通过该节点指定的 "interrupt-parent"标识 或者 PHANDLE标识 */
 struct device_node *of_irq_find_parent(struct device_node *child)
 {
 	struct device_node *p;
@@ -71,6 +87,7 @@ struct device_node *of_irq_find_parent(struct device_node *child)
 		of_node_put(child);
 		child = p;
 	} while (p && of_get_property(p, "#interrupt-cells", NULL) == NULL);
+	/* 当获取的父节点不为NULL 且 父节点的 #interrupt-cells 属性为NULL，则继续 */
 
 	return p;
 }
@@ -302,6 +319,8 @@ of_irq_parse_one - 解析设备节点的中断信息
 并返回可用于获取Linux IRQ号的中断规范。
  */
 /* 这里返回的out_irq中的np 感觉像是该设备对应的中断控制器所在节点 */
+/* 这里本质上就是对该节点所挂载的中断控制器信息进行解析，比如一个plic控制器设备，可能会挂在到多个核上，因此这里就是
+获取设备device中配置的第index个父中断控制器的信息，包括父设备节点、该配置项参数个数，以及参数值 */
 int of_irq_parse_one(struct device_node *device, int index, struct of_phandle_args *out_irq)
 {
 	struct device_node *p;
@@ -325,7 +344,7 @@ int of_irq_parse_one(struct device_node *device, int index, struct of_phandle_ar
 	这种写法可以直接解析出父控制器，以及当前控制器在副控制器中的cell信息 */
 	/* 这里也即解析interrupts-extended list中的第index个的信息
 	interrupts-extended = <&intc1 5 1>, <&intc2 1 0>;
-	以上为例，之类index如果为1，则解析的是intc2 的1 0 */
+	以上为例，这里index如果为1，则解析的是intc2 的1 0 */
 	res = of_parse_phandle_with_args(device, "interrupts-extended",
 					"#interrupt-cells", index, out_irq);
 	if (!res)
@@ -349,7 +368,9 @@ int of_irq_parse_one(struct device_node *device, int index, struct of_phandle_ar
 
 	/* Copy intspec into irq structure */
 	out_irq->np = p;
+	/* 参数个数 */
 	out_irq->args_count = intsize;
+	/* 参数数组 */
 	for (i = 0; i < intsize; i++) {
 		res = of_property_read_u32_index(device, "interrupts",
 						 (index * intsize) + i,
@@ -464,7 +485,20 @@ EXPORT_SYMBOL_GPL(of_irq_get_byname);
  */
 /* 计算节点使用的 IRQ 数 */
 /**
- * @brief 
+ * @brief 换句话说就是获取该irq控制器所绑定到的父控制器节点的个数 如下设备树信息：
+ 则这里返回的值为9？
+		plic0: interrupt-controller@c000000 {
+			#interrupt-cells = <1>;
+			compatible = "sifive,plic-1.0.0";
+			reg = <0x0 0xc000000 0x0 0x4000000>;
+			riscv,ndev = <53>;
+			interrupt-controller;
+			interrupts-extended = <
+				&cpu0_intc 0xffffffff
+				&cpu1_intc 0xffffffff &cpu1_intc 9
+				&cpu2_intc 0xffffffff &cpu2_intc 9
+				&cpu3_intc 0xffffffff &cpu3_intc 9
+				&cpu4_intc 0xffffffff &cpu4_intc 9>;
  * 
  * @param[] dev 传入的中断控制器节点
  * @return int 
@@ -503,8 +537,10 @@ EXPORT_SYMBOL_GPL(of_irq_to_resource_table);
 
 struct of_intc_desc {
 	struct list_head	list;
+	/* 初始化回调函数，来源于驱动注册时传入的初始化函数 */
 	of_irq_init_cb_t	irq_init_cb;
 	struct device_node	*dev;
+	/* 父中断节点 */
 	struct device_node	*interrupt_parent;
 };
 
@@ -514,6 +550,12 @@ struct of_intc_desc {
  *
  * This function scans the device tree for matching interrupt controller nodes,
  * and calls their initialization functions in order with parents first.
+ */
+/* 
+`of_irq_init` - 扫描设备树并初始化匹配的中断控制器  
+`@matches`: 以 0 结尾的数组，包含要匹配的节点以及要调用的初始化函数  
+
+此函数扫描设备树以查找匹配的中断控制器节点，并按父节点优先的顺序调用它们的初始化函数。
  */
 void __init of_irq_init(const struct of_device_id *matches)
 {
@@ -525,11 +567,15 @@ void __init of_irq_init(const struct of_device_id *matches)
 	INIT_LIST_HEAD(&intc_desc_list);
 	INIT_LIST_HEAD(&intc_parent_list);
 
+	/* 对设备树中的节点与注册的中断控制器进行匹配，查找匹配的节点 */
 	for_each_matching_node_and_match(np, matches, &match) {
+		/* 检查该节点是否包含 interrupt-controller 属性 或 是否可用
+		不存在该属性或者不可用，则跳过 */
 		if (!of_property_read_bool(np, "interrupt-controller") ||
 				!of_device_is_available(np))
 			continue;
 
+		/* 如果该注册的中断控制器驱动的data为空，则报警并跳过 */
 		if (WARN(!match->data, "of_irq_init: no init function for %s\n",
 			 match->compatible))
 			continue;
@@ -538,17 +584,23 @@ void __init of_irq_init(const struct of_device_id *matches)
 		 * Here, we allocate and populate an of_intc_desc with the node
 		 * pointer, interrupt-parent device_node etc.
 		 */
+		/* 在此处，我们分配并填充一个 `of_intc_desc` 结构体，其中包含节点指针、
+		中断父设备节点（interrupt-parent device_node）等信息。 */
 		desc = kzalloc(sizeof(*desc), GFP_KERNEL);
 		if (!desc) {
+			/* 释放对该节点的引用 */
 			of_node_put(np);
 			goto err;
 		}
 
 		desc->irq_init_cb = match->data;
+		/* 获取该设备节点 */
 		desc->dev = of_node_get(np);
+		/* 获取父中断节点 */
 		desc->interrupt_parent = of_irq_find_parent(np);
 		if (desc->interrupt_parent == np)
 			desc->interrupt_parent = NULL;
+		/* 添加到链表中 */
 		list_add_tail(&desc->list, &intc_desc_list);
 	}
 
@@ -557,25 +609,43 @@ void __init of_irq_init(const struct of_device_id *matches)
 	 * That one goes first, followed by the controllers that reference it,
 	 * followed by the ones that reference the 2nd level controllers, etc.
 	 */
+	/* 
+	根中断控制器是没有 `interrupt-parent` 的控制器。  
+	它排在第一位，接着是引用它的控制器，  
+	然后是引用第二级控制器的控制器，依此类推。
+	 */
 	while (!list_empty(&intc_desc_list)) {
 		/*
 		 * Process all controllers with the current 'parent'.
 		 * First pass will be looking for NULL as the parent.
 		 * The assumption is that NULL parent means a root controller.
 		 */
+		/* 
+		处理所有当前“父节点”为指定值的控制器。  
+		第一次遍历将寻找父节点为 `NULL` 的控制器。  
+		这里的假设是，`NULL` 父节点表示一个根控制器。
+		 */
+		/* 遍历intc_desc_list中的中断控制器节点，对控制器节点的父节点为parent的节点进行处理 */
 		list_for_each_entry_safe(desc, temp_desc, &intc_desc_list, list) {
 			int ret;
 
+			/* 如果parent就是其自身的话，则跳过 */
+			/* 第一次进来的时候 parent为NULL，因此需要该循环会查找到 root 中断控制器节点
+			后续会依次进行二级、三级中断的查询 */
 			if (desc->interrupt_parent != parent)
 				continue;
 
+			/* 将该节点添加到链表的末尾 */
 			list_del(&desc->list);
 
+			/* desc->dev -> flags 中设置 OF_POPULATED 标识 */
 			of_node_set_flag(desc->dev, OF_POPULATED);
 
 			pr_debug("of_irq_init: init %pOF (%p), parent %p\n",
 				 desc->dev,
 				 desc->dev, desc->interrupt_parent);
+
+			/* 调用中断控制器的初始化函数进行初始化 */
 			ret = desc->irq_init_cb(desc->dev,
 						desc->interrupt_parent);
 			if (ret) {
@@ -588,26 +658,51 @@ void __init of_irq_init(const struct of_device_id *matches)
 			 * This one is now set up; add it to the parent list so
 			 * its children can get processed in a subsequent pass.
 			 */
+			/* * 这个已经设置好了；将其添加到父列表中，以便它的子项可以在后续处理中被处理。 */
 			list_add_tail(&desc->list, &intc_parent_list);
 		}
 
 		/* Get the next pending parent that might have children */
+		/* 从intc_parent_list中获取下一个可能有子项的待处理父项 */
+		/* 
+						1
+					  /   \
+					 2     3
+					/  \  /  \
+				   4    5 6   7  8  9
+			这里对不处于中断树中的节点8 9等进行删除，
+			因为这里每次都会尝试获取一个节点，因此对于最终无父节点的节点，则会直接删除 */
 		desc = list_first_entry_or_null(&intc_parent_list,
 						typeof(*desc), list);
 		if (!desc) {
 			pr_err("of_irq_init: children remain, but no parents\n");
 			break;
 		}
+		/* 对处理过的节点从parnet链表中删除 */
 		list_del(&desc->list);
 		parent = desc->dev;
+		/* 释放该结构体空间 */
 		kfree(desc);
 	}
 
+	/* 至此，则依次从root中断控制器到二级、三级中断控制器调用 init函数进行了初始化 */
+
+	/* 从链表中删除没有父节点的中断控制器节点 */
+	/* 
+					1
+				  /   \
+				 2     3
+			    /  \  /  \
+			   4    5 6   7  8  9
+		这里也即对4 5 6 7几个保存在intc_parent_list，但是没有子节点的中断控制器信息进行删除
+		这几个中断控制器在前面是初始化了的
+	 */
 	list_for_each_entry_safe(desc, temp_desc, &intc_parent_list, list) {
 		list_del(&desc->list);
 		kfree(desc);
 	}
 err:
+	/* 这里对异常的情况下的节点进行删除 */
 	list_for_each_entry_safe(desc, temp_desc, &intc_desc_list, list) {
 		list_del(&desc->list);
 		of_node_put(desc->dev);

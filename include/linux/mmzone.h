@@ -219,6 +219,9 @@ enum node_stat_item {
  * measured in pages). This defines the API part, the internal representation
  * might be different.
  */
+/* 
+如果该值以字节为单位进行测量（大多数 vmstat 值是以页为单位测量的），则返回 true。这定义了 API 的部分，内部表示可能有所不同。
+ */
 static __always_inline bool vmstat_item_in_bytes(int idx)
 {
 	/*
@@ -229,6 +232,14 @@ static __always_inline bool vmstat_item_in_bytes(int idx)
 	 * Per-memcg and per-lruvec counters track memory, consumed
 	 * by individual slab objects. These counters are actually
 	 * byte-precise.
+	 */
+	/* 
+	全局和每个节点（per-node）的 slab 计数器跟踪 slab 页面。
+	预计这些值的变化是 PAGE_SIZE 的倍数。
+	内部存储的值以页面为单位。
+
+	每个内存控制组（per-memcg）和每个 LRU 链表向量（per-lruvec）的计数器跟踪单个 slab 对象所消耗的内存。
+	这些计数器实际上是精确到字节的。
 	 */
 	return (idx == NR_SLAB_RECLAIMABLE_B ||
 		idx == NR_SLAB_UNRECLAIMABLE_B);
@@ -892,6 +903,7 @@ typedef struct pglist_data {
 	/* Per-node vmstats */
 	/* 指向该cpu的node状态结构体 */
 	struct per_cpu_nodestat __percpu *per_cpu_nodestats;
+	/* 管理该node下各种类型类型的数量 */
 	atomic_long_t		vm_stat[NR_VM_NODE_STAT_ITEMS];
 } pg_data_t;
 

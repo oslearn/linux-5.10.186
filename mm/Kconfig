@@ -206,6 +206,14 @@ config MEMORY_HOTREMOVE
 # at the same time (e.g. copy_page_range()).
 # DEBUG_SPINLOCK and DEBUG_LOCK_ALLOC spinlock_t also enlarge struct page.
 #
+#高度多线程的应用程序可能会受益于将整个内存管理（mm-wide）范围的 page_table_lock 进行拆分，
+#这样可以减少对用户地址空间不同部分进行缺页处理时的竞争。可以在达到此 NR_CPUS 数量时进行拆分。
+#默认值为 4，以便进行更广泛的测试，尽管 8 可能更为合适。
+#ARM 的 adjust_pte（如果使用 VIPT 则不适用）依赖于整个内存管理范围的 page_table_lock。
+#PA-RISC 7xxx 的 spinlock_t 会将 struct page 的大小从 32 字节增加到 44 字节。
+#SPARC32 在单个页面中分配多个页表（pte tables），因此每个页面的锁会导致问题，特别是在需要同时
+#锁定多个表时（例如 copy_page_range()）。
+#DEBUG_SPINLOCK 和 DEBUG_LOCK_ALLOC 的 spinlock_t 也会增大 struct page。
 config SPLIT_PTLOCK_CPUS
 	int
 	default "999999" if !MMU

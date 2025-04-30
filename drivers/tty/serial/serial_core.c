@@ -558,6 +558,7 @@ static int uart_put_char(struct tty_struct *tty, unsigned char c)
 	unsigned long flags;
 	int ret = 0;
 
+	/* 缓存？ */
 	circ = &state->xmit;
 	port = uart_port_lock(state, flags);
 	if (!circ->buf) {
@@ -565,6 +566,7 @@ static int uart_put_char(struct tty_struct *tty, unsigned char c)
 		return 0;
 	}
 
+	/* 将要发送的内容存到state->xmit->buf 循环缓冲区中 */
 	if (port && uart_circ_chars_free(circ) != 0) {
 		circ->buf[circ->head] = c;
 		circ->head = (circ->head + 1) & (UART_XMIT_SIZE - 1);
@@ -2570,6 +2572,7 @@ static void uart_poll_put_char(struct tty_driver *driver, int line, char ch)
 }
 #endif
 
+/* 串口操作函数，似乎这个还不是最后的层级。下面还有port->ops->func */
 static const struct tty_operations uart_ops = {
 	.install	= uart_install,
 	.open		= uart_open,
@@ -2626,6 +2629,16 @@ static const struct tty_port_operations uart_port_ops = {
  *	drv->port should be NULL, and the per-port structures should be
  *	registered using uart_add_one_port after this call has succeeded.
  */
+/**
+ *	uart_register_driver - 向 uart 核心层注册一个驱动
+ *	@drv: 底层驱动结构体
+ *
+ *	向核心驱动注册一个 uart 驱动。 我们反过来向 tty 层注册，并初始化每个端口的核心驱动状态。
+ *
+ *	我们在 /proc/tty/driver 中有一个 proc 文件，其名称与普通驱动程序相同。
+ *
+ *	drv->port 应该为 NULL，并且在成功调用此函数后，应使用 uart_add_one_port 注册每个端口的结构。
+ */
 /* 该函数针对该驱动分配state空间，并进行了tty_port的初始化 */
 int uart_register_driver(struct uart_driver *drv)
 {
@@ -2669,10 +2682,12 @@ int uart_register_driver(struct uart_driver *drv)
 	 */
 	for (i = 0; i < drv->nr; i++) {
 		struct uart_state *state = drv->state + i;
+		/* 获取到指定state对应的port结构体指针 */
 		struct tty_port *port = &state->port;
 
 		/* 这里的tty_port为uart_state中的一个成员，这里负责对该tty_port进行初始化，同时还会初始化tty_buffer相关的work */
 		tty_port_init(port);
+		/* tty port的ops */
 		port->ops = &uart_port_ops;
 	}
 
@@ -2963,7 +2978,15 @@ static const struct attribute_group tty_dev_attr_group = {
  *	level uart drivers to expand uart_port, rather than having yet
  *	more levels of structures.
  */
-
+/**
+ *	uart_add_one_port - 附加一个驱动程序定义的端口结构
+ *	@drv: 指向该端口的 uart 底层驱动程序结构的指针
+ *	@uport: 用于该端口的 uart 端口结构。
+ *
+ *	这允许驱动程序向核心驱动程序注册其自己的 uart_port 结构。
+ *	主要目的是允许底层 uart 驱动程序扩展 uart_port，而不是拥有
+ *	更多层次的结构。
+ */
 
 /**
  * @brief 因此该函数是实现struct uart_8250_port与uart_driver绑定的关键函数

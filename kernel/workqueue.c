@@ -5952,6 +5952,14 @@ static void __init wq_numa_init(void)
  * items.  Actual work item execution starts only after kthreads can be
  * created and scheduled right before early initcalls.
  */
+/* 
+* workqueue_init_early - 工作队列子系统的早期初始化
+ *
+ * 这是两阶段工作队列子系统初始化的第一部分，在基本的
+ * 内存分配、cpu屏蔽和idr准备好后立即调用。它设置所有数据结构和系统工作队列，
+ * 并允许早期引导代码创建工作队列以及排队/取消工作项目。
+ * 实际的工作项执行仅在 kthreads 可以被创建并调度在早期初始化调用之前开始。
+ */
 void __init workqueue_init_early(void)
 {
 	int std_nice[NR_STD_WORKER_POOLS] = { 0, HIGHPRI_NICE_LEVEL };

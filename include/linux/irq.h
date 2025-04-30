@@ -143,6 +143,18 @@ struct irq_domain;
  * @msi_desc:		MSI descriptor
  * @ipi_offset:		Offset of first IPI target cpu in @affinity. Optional.
  */
+/* 
+struct irq_common_data - 所有 irqchip 共享的每个中断（IRQ）数据
+@state_use_accessors: 用于 IRQ 芯片函数的状态信息。
+            使用访问器函数来处理它。
+@node:		用于负载均衡的节点索引。
+@handler_data:	IRQ 芯片方法的每个 IRQ 数据。
+@affinity:	在 SMP（对称多处理器）系统中，IRQ 的亲和性。如果这是一个与 IPI（处理器间中断）相关的 IRQ，则这是可以发送 IPI 的 CPU 掩码。
+@effective_affinity: 在 SMP 系统中的有效 IRQ 亲和性，因为某些 IRQ 芯片不允许多个 CPU 目标。它是 @affinity 的子集。
+@msi_desc:	MSI 描述符。
+@ipi_offset:	@affinity 中第一个 IPI 目标 CPU 的偏移量。可选。
+ */
+/* 中断描述符中的data */
 struct irq_common_data {
 	/* 中断状态信息，标准或者公共的状态信息 */
 
@@ -290,6 +302,7 @@ static inline bool irqd_trigger_type_was_set(struct irq_data *d)
 	return __irqd_to_state(d) & IRQD_DEFAULT_TRIGGER_SET;
 }
 
+/* irq_data->common->state_use_accessors */
 static inline u32 irqd_get_trigger_type(struct irq_data *d)
 {
 	return __irqd_to_state(d) & IRQD_TRIGGER_MASK;
@@ -752,6 +765,10 @@ irq_set_handler(unsigned int irq, irq_flow_handler_t handle)
  * Set a highlevel chained flow handler for a given IRQ.
  * (a chained handler is automatically enabled and set to
  *  IRQ_NOREQUEST, IRQ_NOPROBE, and IRQ_NOTHREAD)
+ */
+/* 
+为给定的 IRQ 设置一个高层级的链式流处理程序。  
+（链式处理程序会自动被启用，并设置为 `IRQ_NOREQUEST`、`IRQ_NOPROBE` 和 `IRQ_NOTHREAD`）。
  */
 
 /* 注册指定号的中断处理函数：irq：中断号， handle：中断处理函数 */

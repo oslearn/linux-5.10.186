@@ -26,6 +26,13 @@
  * @compstr: compatible string of the irqchip driver
  * @fn: initialization function
  */
+/* 
+这个宏必须被不同的中断控制器（irqchip）驱动程序使用，以声明它们的设备树（DT）兼容字符串与其初始化函数之间的关联。
+
+`@name`：在同一个文件中的所有 `IRQCHIP_DECLARE` 中必须唯一的名称。  
+`@compstr`：中断控制器驱动程序的兼容字符串。  
+`@fn`：初始化函数。
+ */
 #define IRQCHIP_DECLARE(name, compat, fn) OF_DECLARE_2(irqchip, name, compat, fn)
 
 extern int platform_irqchip_probe(struct platform_device *pdev);

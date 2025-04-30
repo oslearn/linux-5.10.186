@@ -214,6 +214,11 @@ static inline void lockdep_init_map(struct lockdep_map *lock, const char *name,
  * of dependencies wrong: they are either too broad (they need a class-split)
  * or they are too narrow (they suffer from a false class-split):
  */
+/* 
+重新初始化一个锁键（lock key）——适用于以下情况：存在特殊的锁定机制或锁的特殊初始化，
+导致验证器对依赖关系的范围判断错误：要么范围过于宽泛（需要进行类分割），要么范围过于狭窄（因错误的类分割而受到影响）。
+ */
+/* 用于死锁检测 依赖 CONFIG_LOCKDEP 宏 */
 #define lockdep_set_class(lock, key)				\
 	lockdep_init_map_type(&(lock)->dep_map, #key, key, 0,	\
 			      (lock)->dep_map.wait_type_inner,	\

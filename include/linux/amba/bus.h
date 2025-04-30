@@ -73,8 +73,11 @@ struct amba_device {
 	char			*driver_override;
 };
 
+/* amba类型驱动私有结构体 */
 struct amba_driver {
+	/* 驱动结构体 */
 	struct device_driver	drv;
+	/* 探测函数 */
 	int			(*probe)(struct amba_device *, const struct amba_id *);
 	void			(*remove)(struct amba_device *);
 	void			(*shutdown)(struct amba_device *);

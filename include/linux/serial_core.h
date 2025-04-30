@@ -106,7 +106,9 @@ typedef unsigned int __bitwise upstat_t;
 
 struct uart_port {
 	spinlock_t		lock;			/* port lock */
+
 	unsigned long		iobase;			/* in/out[bwl] */
+	/* ioremap映射后的基地址 */
 	unsigned char __iomem	*membase;		/* read/write[bwl] */
 	unsigned int		(*serial_in)(struct uart_port *, int);
 	void			(*serial_out)(struct uart_port *, int, int);
@@ -242,6 +244,7 @@ struct uart_port {
 	unsigned int		minor;
 	resource_size_t		mapbase;		/* for ioremap */
 	resource_size_t		mapsize;
+	/* 该port对应的设备结构体 */
 	struct device		*dev;			/* parent device */
 
 	unsigned long		sysrq;			/* sysrq timeout */
@@ -329,6 +332,7 @@ struct uart_driver {
 	const char		*dev_name;
 	int			 major;
 	int			 minor;
+	/*  */
 	int			 nr;
 	struct console		*cons;
 

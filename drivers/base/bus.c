@@ -193,6 +193,7 @@ static const struct kset_uevent_ops bus_uevent_ops = {
 	.filter = bus_uevent_filter,
 };
 
+/* sys下的bus目录 */
 static struct kset *bus_kset;
 
 /* Manually detach a device from its associated driver. */
@@ -459,6 +460,14 @@ EXPORT_SYMBOL_GPL(bus_for_each_drv);
  * - Create links to device's bus.
  * - Add the device to its bus's list of devices.
  */
+/**
+ * bus_add_device - 将设备添加到总线
+ * @dev: 被添加的设备
+ *
+ * - 添加设备的总线属性。
+ * - 创建到设备总线的链接。
+ * - 将设备添加到其总线的设备列表中。
+ */
 int bus_add_device(struct device *dev)
 {
 	/* 增加对当前总线的引用计数 */
@@ -471,11 +480,14 @@ int bus_add_device(struct device *dev)
 		error = device_add_groups(dev, bus->dev_groups);
 		if (error)
 			goto out_put;
-		/* 创建连接 */
+		/* 总线目录下创建该设备的软连接 */
+		/* /sys/bus/platform/devices/serial8250 -> ../../../devices/platform/serial8250 */
 		error = sysfs_create_link(&bus->p->devices_kset->kobj,
 						&dev->kobj, dev_name(dev));
 		if (error)
 			goto out_groups;
+		/* 在该设备下创建subsystem文件对该总线文件进行软链接 */
+		/* /sys/devices/platform/serial8250/subsystem -> ../../../bus/platform */
 		error = sysfs_create_link(&dev->kobj,
 				&dev->bus->p->subsys.kobj, "subsystem");
 		if (error)
@@ -501,19 +513,28 @@ out_put:
  *
  * - Automatically probe for a driver if the bus allows it.
  */
+/**
+ * bus_probe_device - 为新设备探测驱动程序
+ * @dev: 要探测的设备
+ *
+ * - 如果总线允许，则自动探测驱动程序。
+ */
 void bus_probe_device(struct device *dev)
 {
+	/* 获取该设备对应的总线 */
 	struct bus_type *bus = dev->bus;
 	struct subsys_interface *sif;
 
 	if (!bus)
 		return;
 
+	/* 如果该总线支持自动探测，则进行探测 */
 	if (bus->p->drivers_autoprobe)
 	/* 如果使能了自动探测， */
 		device_initial_probe(dev);
 
 	mutex_lock(&bus->p->mutex);
+
 	list_for_each_entry(sif, &bus->p->interfaces, node)
 		if (sif->add_dev)
 			sif->add_dev(dev, sif);
@@ -587,10 +608,12 @@ static int add_probe_files(struct bus_type *bus)
 
 	/* 创建驱动probe文件
 	文件名为drivers_probe drivers_probe_show drivers_probe_store */
+	/* 创建属性文件 */
 	retval = bus_create_file(bus, &bus_attr_drivers_probe);
 	if (retval)
 		goto out;
 
+	/* 创建属性文件 */
 	retval = bus_create_file(bus, &bus_attr_drivers_autoprobe);
 	if (retval)
 		bus_remove_file(bus, &bus_attr_drivers_probe);
@@ -618,27 +641,33 @@ static DRIVER_ATTR_WO(uevent);
  * bus_add_driver - Add a driver to the bus.
  * @drv: driver.
  */
+/* 总线下添加驱动 */
 int bus_add_driver(struct device_driver *drv)
 {
 	struct bus_type *bus;
 	struct driver_private *priv;
 	int error = 0;
 
+	/* 获取对应的总线 */
 	bus = bus_get(drv->bus);
 	if (!bus)
 		return -EINVAL;
 
 	pr_debug("bus: '%s': add driver %s\n", bus->name, drv->name);
 
+	/* 分配驱动私有数据结构体 */
 	priv = kzalloc(sizeof(*priv), GFP_KERNEL);
 	if (!priv) {
 		error = -ENOMEM;
 		goto out_put_bus;
 	}
+	/* 初始化设备链表 */
 	klist_init(&priv->klist_devices, NULL, NULL);
 	priv->driver = drv;
 	drv->p = priv;
+	/* 可以看到该驱动的kset为对应总线下的驱动kset */
 	priv->kobj.kset = bus->p->drivers_kset;
+	/*  */
 	error = kobject_init_and_add(&priv->kobj, &driver_ktype, NULL,
 				     "%s", drv->name);
 	if (error)
@@ -828,6 +857,13 @@ static struct bus_attribute bus_attr_uevent = __ATTR(uevent, S_IWUSR, NULL,
  * infrastructure, then register the children subsystems it has:
  * the devices and drivers that belong to the subsystem.
  */
+/**
+ * bus_register - 注册一个 driver-core 子系统
+ * @bus: 要注册的总线
+ *
+ * 一旦我们有了总线，我们就将该总线注册到 kobject 基础设施中，
+ * 然后注册它拥有的子系统：属于该子系统的设备和驱动程序。
+ */
 int bus_register(struct bus_type *bus)
 {
 	int retval;
@@ -845,6 +881,7 @@ int bus_register(struct bus_type *bus)
 	BLOCKING_INIT_NOTIFIER_HEAD(&priv->bus_notifier);
 
 	/* 设置名字 */
+	/* 注意，这里并没有创建kobject，仅是设置name */
 	retval = kobject_set_name(&priv->subsys.kobj, "%s", bus->name);
 	if (retval)
 		goto out;
@@ -885,7 +922,7 @@ int bus_register(struct bus_type *bus)
 	klist_init(&priv->klist_devices, klist_devices_get, klist_devices_put);
 	klist_init(&priv->klist_drivers, NULL, NULL);
 
-	/* 添加probe相关的文件 */
+	/* 添加probe相关的属性文件 */
 	retval = add_probe_files(bus);
 	if (retval)
 		goto bus_probe_files_fail;
@@ -1199,6 +1236,21 @@ err_dev:
  * add the subsystem-wide attributes should be added to the subsystem
  * directory itself and not some create fake root-device placed in
  * /sys/devices/system/<name>.
+ */
+/**
+ * subsys_system_register - 在 /sys/devices/system/ 注册一个子系统
+ * @subsys: 系统子系统
+ * @groups: 根设备的默认属性
+ *
+ * 所有 'system' 子系统都有一个 /sys/devices/system/<name> 根设备，
+ * 其名称为子系统的名称。根设备可以携带子系统范围的属性。
+ * 所有注册的设备都位于这个单一根设备之下，并以子系统名称命名，
+ * 并附加一个简单的枚举数字。注册的设备没有显式命名；
+ * 只需要设置设备中的 'id'。
+ *
+ * 不要将此接口用于任何新的东西，它仅是为了与不好的想法兼容而存在。
+ * 新的子系统应该使用普通的子系统；并且子系统范围的属性应该添加到子系统
+ * 目录本身，而不是在 /sys/devices/system/<name> 中创建一些伪造的根设备。
  */
 int subsys_system_register(struct bus_type *subsys,
 			   const struct attribute_group **groups)

@@ -457,6 +457,7 @@ int __init devtmpfs_init(void)
 				PTR_ERR(mnt));
 		return PTR_ERR(mnt);
 	}
+	/* 注册文件系统 */
 	err = register_filesystem(&dev_fs_type);
 	if (err) {
 		printk(KERN_ERR "devtmpfs: unable to register devtmpfs "
@@ -464,6 +465,7 @@ int __init devtmpfs_init(void)
 		return err;
 	}
 
+	/* 创建线程 */
 	thread = kthread_run(devtmpfsd, &err, "kdevtmpfs");
 	if (!IS_ERR(thread)) {
 		wait_for_completion(&setup_done);

@@ -759,6 +759,12 @@ EXPORT_SYMBOL_GPL(device_get_named_child_node);
  *
  * Returns the fwnode handle.
  */
+/* 
+`fwnode_handle_get` - 获取对设备节点的引用  
+`@fwnode`: 指向要获取引用的设备节点的指针。  
+
+返回值：返回 `fwnode` 句柄。
+ */
 /* 对指定节点增加一次引用计数 */
 struct fwnode_handle *fwnode_handle_get(struct fwnode_handle *fwnode)
 {

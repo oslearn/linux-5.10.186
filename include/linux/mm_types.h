@@ -122,10 +122,13 @@ struct page {
 #endif
 				};
 			};
+			/* 保存该slab对应的kmem_cache */
 			struct kmem_cache *slab_cache; /* not slob */
 			/* Double-word boundary */
+			/* 三种场景下均保存freelist的起始地址 obj场景是在cache_init_objs函数中赋值的 */
 			void *freelist;		/* first free object */
 			union {
+				/* 预留着色区域后的该slab的第一个obj的起始地址 */
 				void *s_mem;	/* slab: first object */
 				unsigned long counters;		/* SLUB */
 				struct {			/* SLUB */
@@ -363,6 +366,8 @@ struct vm_area_struct {
 
 	/* Function pointers to deal with this struct. */
 	/* 针对该虚拟地址区间的操作函数 */
+	/* 其内部可引出所有针对这个区域可以使用的系统调用函数。这样，进程对某一虚
+	拟内存区域的任何操作需要用到的信息，都可以从vm_area_struct中获得 */
 	const struct vm_operations_struct *vm_ops;
 
 	/* Information about our backing store: */
@@ -396,6 +401,7 @@ struct core_state {
 };
 
 struct kioctx_table;
+/* 用于描述进程的内存信息 */
 struct mm_struct {
 	struct {
 		/* 所有VMA形成一个单链表 */
@@ -468,6 +474,7 @@ struct mm_struct {
 		/* 总共使用的页表数量 */
 		atomic_long_t pgtables_bytes;	/* PTE page table pages */
 #endif
+		/* 已经建立映射的vma个数 */
 		int map_count;			/* number of VMAs */
 
 		spinlock_t page_table_lock; /* Protects page tables and some

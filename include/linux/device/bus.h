@@ -108,6 +108,7 @@ struct bus_type {
 
 	const struct iommu_ops *iommu_ops;
 
+	/* 私有数据 */
 	struct subsys_private *p;
 	struct lock_class_key lock_key;
 

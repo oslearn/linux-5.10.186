@@ -402,6 +402,17 @@ EXPORT_SYMBOL(kobject_set_name);
  * to kobject_put(), not by a call to kfree directly to ensure that all of
  * the memory is cleaned up properly.
  */
+/* 
+* kobject_init() - 初始化 kobject 结构。
+ * @kobj: 指向要初始化的 kobject 的指针
+ * @ktype: 指向该 kobject 的 ktype 的指针。
+ *
+ * 此函数将正确初始化一个 kobject，以便可以将其传递给 kobject_add() 调用。
+ *
+ * 调用此函数后，必须通过调用 kobject_put() 来清理 kobject，
+ * 而不是直接调用 kfree，以确保所有内存得到正确清理。
+ */
+/* kobject是sysfs的核心 */
 void kobject_init(struct kobject *kobj, struct kobj_type *ktype)
 {
 	char *err_str;
@@ -484,6 +495,28 @@ static __printf(3, 0) int kobject_add_varg(struct kobject *kobj,
  *         when the use of the object is finished in order to properly free
  *         everything.
  */
+/**
+ * kobject_add() - 主要的 kobject 添加函数。
+ * @kobj: 要添加的 kobject
+ * @parent: 指向 kobject 父对象的指针。
+ * @fmt: 用于命名 kobject 的格式。
+ *
+ * kobject 的名称在此函数中设置并添加到 kobject 层次结构中。
+ *
+ * 如果设置了 @parent，则 @kobj 的父对象将设置为它。
+ * 如果 @parent 为 NULL，则 @kobj 的父对象将设置为与分配给此 kobject 的 kset 关联的 kobject。
+ * 如果没有为 kobject 分配 kset，则 kobject 将位于 sysfs 树的根目录中。
+ *
+ * 请注意，此调用不会创建任何 "add" uevent，调用者应设置对象的所有必要的 sysfs 文件，然后调用
+ * kobject_uevent() 并使用 UEVENT_ADD 参数，以确保用户空间正确地收到此 kobject 创建的通知。
+ *
+ * 返回值：如果此函数返回错误，则必须调用 kobject_put() 以正确清理与该对象关联的内存。
+ *         在任何情况下，都不应使用 kfree() 直接释放传递给此函数的 kobject，否则可能会导致内存泄漏。
+ *
+ *         如果此函数返回成功，也必须调用 kobject_put()，以便正确清理与该对象关联的内存。
+ *
+ *         简而言之，一旦调用了此函数，当对象的使用完成时，必须调用 kobject_put()，以便正确释放所有内容。
+ */
 int kobject_add(struct kobject *kobj, struct kobject *parent,
 		const char *fmt, ...)
 {
@@ -522,6 +555,18 @@ EXPORT_SYMBOL(kobject_add);
  * properly clean up the memory associated with the object.  This is the
  * same type of error handling after a call to kobject_add() and kobject
  * lifetime rules are the same here.
+ */
+/**
+ * kobject_init_and_add() - 初始化一个 kobject 结构体并将其添加到 kobject 层级结构中。
+ * @kobj: 指向要初始化的 kobject 的指针
+ * @ktype: 指向此 kobject 的 ktype 的指针。
+ * @parent: 指向此 kobject 的父对象的指针。
+ * @fmt: kobject 的名称。
+ *
+ * 此函数结合了对 kobject_init() 和 kobject_add() 的调用。
+ *
+ * 如果此函数返回错误，则必须调用 kobject_put() 以正确清理与该对象关联的内存。
+ * 这与调用 kobject_add() 后的错误处理类型相同，并且此处的 kobject 生命周期规则也相同。
  */
 int kobject_init_and_add(struct kobject *kobj, struct kobj_type *ktype,
 			 struct kobject *parent, const char *fmt, ...)
@@ -866,6 +911,17 @@ struct kobject *kobject_create(void)
  *
  * If the kobject was not able to be created, NULL will be returned.
  */
+/**
+ * kobject_create_and_add() - 动态创建 struct kobject 并将其注册到 sysfs。
+ * @name: kobject 的名称
+ * @parent: 此 kobject 的父 kobject，如果存在。
+ *
+ * 此函数动态地创建一个 kobject 结构，并将其注册到 sysfs 中。
+ * 当你完成对此结构的使用后，调用 kobject_put()，
+ * 当该结构不再使用时，它将被动态释放。
+ *
+ * 如果无法创建 kobject，则将返回 NULL。
+ */
 struct kobject *kobject_create_and_add(const char *name, struct kobject *parent)
 {
 	struct kobject *kobj;
@@ -1076,15 +1132,20 @@ static struct kset *kset_create(const char *name,
  *
  * If the kset was not able to be created, NULL will be returned.
  */
-
 /**
- * @brief 
- * 
- * @param[] name kset名字
- * @param[] uevent_ops 操作方法
- * @param[] parent_kobj 父对象
- * @return struct kset* 创建的kset对象
+ * kset_create_and_add() - 动态创建 struct kset 并将其添加到 sysfs。
+ *
+ * @name: kset 的名称
+ * @uevent_ops: kset 的 struct kset_uevent_ops
+ * @parent_kobj: 此 kset 的父 kobject，如果存在。
+ *
+ * 此函数动态地创建一个 kset 结构，并将其注册到 sysfs 中。
+ * 当你完成对此结构的使用后，调用 kset_unregister()，
+ * 当该结构不再使用时，它将被动态释放。
+ *
+ * 如果无法创建 kset，则将返回 NULL。
  */
+/* 也即在/sys下创建目录 */
 struct kset *kset_create_and_add(const char *name,
 				 const struct kset_uevent_ops *uevent_ops,
 				 struct kobject *parent_kobj)

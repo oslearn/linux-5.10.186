@@ -82,6 +82,7 @@ static struct kobj_type class_ktype = {
 };
 
 /* Hotplug events for classes go to the class subsys */
+/* 对应到/sys/class目录 */
 static struct kset *class_kset;
 
 

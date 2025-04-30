@@ -124,8 +124,9 @@ config NO_HZ_FULL
 	 This is implemented at the expense of some overhead in user <-> kernel
 	 transitions: syscalls, exceptions and interrupts. Even when it's
 	 dynamically off.
-	 #尽可能自适应地关闭时钟，即使CPU正在运行任务。通常这需要在CPU上运行一个单独的任务。
-	 #当任务主要在用户空间运行并且内核活动较少时，运行无时钟模式的机会最大化。
+	 #全动态滴答系统（无滴答）
+	 #尽可能在允许的情况下自适应地尝试关闭周期性定时器（tick），即使 CPU 正在运行任务。
+	 #通常这需要在 CPU 上仅运行单个任务。当任务主要在用户空间中运行且内核活动较少时，无时钟运行的可能性最大。
 
 	 #您需要在nohz_full启动参数中填写所需的动态时钟CPU范围。
 	 #这是以用户与内核转换（如系统调用、异常和中断）中的一些开销为代价实现的。即使在动态关闭时也是如此。

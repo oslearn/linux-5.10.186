@@ -50,6 +50,11 @@ int riscv_of_processor_hartid(struct device_node *node)
  * To achieve this, we walk up the DT tree until we find an active
  * RISC-V core (HART) node and extract the cpuid from it.
  */
+/* 
+查找给定设备树（DT）节点所属的 CPU DT 节点的核心 ID（hart ID）。
+
+为实现此目的，我们沿着设备树向上遍历，直到找到一个活动的 RISC-V 核心（HART）节点，并从中提取 `cpuid`。
+ */
 int riscv_of_parent_hartid(struct device_node *node)
 {
 	for (; node; node = node->parent) {

@@ -52,10 +52,46 @@ struct pt_regs;
  * @debugfs_file:	dentry for the debugfs file
  * @name:		flow handler name for /proc/interrupts output
  */
+/* 
+```c
+struct irq_desc - 中断描述符
+@irq_common_data:	传递给芯片函数的每个中断和芯片数据
+@kstat_irqs:		每个 CPU 的中断统计信息
+@handle_irq:		高层级的中断事件处理程序
+@action:		中断动作链
+@status_use_accessors:	状态信息
+@core_internal_state__do_not_mess_with_it: 核心内部状态信息（不要随意修改）
+@depth:		禁用深度，用于嵌套的 irq_disable() 调用
+@wake_depth:		启用深度，用于多个 irq_set_irq_wake() 调用者
+@tot_count:		非每 CPU 中断的统计字段
+@irq_count:		用于检测中断停滞的统计字段
+@last_unhandled:	未处理计数的老化定时器
+@irqs_unhandled:	用于伪中断未处理的统计字段
+@threads_handled:	用于延迟检测线程化处理程序伪中断的统计字段
+@threads_handled_last: 用于延迟检测线程化处理程序伪中断的比较字段
+@lock:		SMP 环境下的锁
+@affinity_hint:	提示用户空间首选的中断亲和性
+@affinity_notify:	通知中断亲和性变化的上下文
+@pending_mask:		待重新平衡的中断
+@threads_oneshot:	用于处理共享单次触发线程的位域
+@threads_active:	当前正在运行的 irqaction 线程数量
+@wait_for_threads:	sync_irq 等待线程化处理程序的等待队列
+@nr_actions:		在此描述符上安装的动作数量
+@no_suspend_depth:	设置了 IRQF_NO_SUSPEND 标志的 irq 描述符上的 irqactions 数量
+@force_resume_depth:	设置了 IRQF_FORCE_RESUME 标志的 irq 描述符上的 irqactions 数量
+@rcu:		用于延迟释放的 RCU 头部
+@kobj:		用于在 sysfs 中表示此结构的 kobject
+@request_mutex:	保护请求/释放操作的互斥锁，在锁定 desc->lock 之前使用
+@dir:		/proc/irq/ procfs 条目
+@debugfs_file:	debugfs 文件的 dentry
+@name:		用于 /proc/interrupts 输出的流处理程序名称
+```
+ */
 struct irq_desc {
 	struct irq_common_data	irq_common_data;
 	/* irq数据 */
 	struct irq_data		irq_data;
+	/* percpu变量 */
 	unsigned int __percpu	*kstat_irqs;
 	/* 对应的中断处理函数 */
 	irq_flow_handler_t	handle_irq;
@@ -82,6 +118,7 @@ struct irq_desc {
 #endif
 	unsigned long		threads_oneshot;
 	atomic_t		threads_active;
+	/* 等待队列 */
 	wait_queue_head_t       wait_for_threads;
 #ifdef CONFIG_PM_SLEEP
 	unsigned int		nr_actions;
