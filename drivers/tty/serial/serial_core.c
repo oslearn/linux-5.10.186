@@ -100,6 +100,9 @@ static inline struct uart_port *uart_port_check(struct uart_state *state)
  * This routine is used by the interrupt handler to schedule processing in
  * the software interrupt portion of the driver.
  */
+/*
+ * 这个例程被中断处理程序用来调度驱动程序的软件中断部分的后续处理。
+ */
 void uart_write_wakeup(struct uart_port *port)
 {
 	struct uart_state *state = port->state;
@@ -123,12 +126,16 @@ static void uart_stop(struct tty_struct *tty)
 	uart_port_unlock(port, flags);
 }
 
+/* 调用串口驱动函数将字符写入到串口fifo
+并使能发送中断 */
 static void __uart_start(struct tty_struct *tty)
 {
 	struct uart_state *state = tty->driver_data;
 	struct uart_port *port = state->uart_port;
 
+	/* port不为NUL、且未关闭该串口发送功能 */
 	if (port && !uart_tx_stopped(port))
+		/* 发送字符，并根据需要使能发送中断掩码 */
 		port->ops->start_tx(port);
 }
 
@@ -139,6 +146,7 @@ static void uart_start(struct tty_struct *tty)
 	unsigned long flags;
 
 	port = uart_port_lock(state, flags);
+	/* 调用串口驱动函数将字符写入到串口fifo 并使能发送中断  */
 	__uart_start(tty);
 	uart_port_unlock(port, flags);
 }
@@ -210,6 +218,7 @@ static int uart_port_startup(struct tty_struct *tty, struct uart_state *state,
 		free_page(page);
 	}
 
+	/* 初始化串口 */
 	retval = uport->ops->startup(uport);
 	if (retval == 0) {
 		if (uart_console(uport) && uport->cons->cflag) {
@@ -498,6 +507,7 @@ uart_get_divisor(struct uart_port *port, unsigned int baud)
 EXPORT_SYMBOL(uart_get_divisor);
 
 /* Caller holds port mutex */
+/* 修改波特率 */
 static void uart_change_speed(struct tty_struct *tty, struct uart_state *state,
 					struct ktermios *old_termios)
 {
@@ -544,7 +554,7 @@ static void uart_change_speed(struct tty_struct *tty, struct uart_state *state,
 }
 
 /**
- * @brief 
+ * @brief 将字符c保存到state中的xmit循环缓存区中
  * 
  * @param[] tty 
  * @param[] c 
@@ -558,7 +568,7 @@ static int uart_put_char(struct tty_struct *tty, unsigned char c)
 	unsigned long flags;
 	int ret = 0;
 
-	/* 缓存？ */
+	/* 循环缓存区 */
 	circ = &state->xmit;
 	port = uart_port_lock(state, flags);
 	if (!circ->buf) {
@@ -578,9 +588,11 @@ static int uart_put_char(struct tty_struct *tty, unsigned char c)
 
 static void uart_flush_chars(struct tty_struct *tty)
 {
+	/* 调用串口驱动函数将字符写入到串口fifo 并使能发送中断 */
 	uart_start(tty);
 }
 
+/* 写数据到循环缓存区中，后续串口发送中断会从该缓存区中读内容发送 */
 static int uart_write(struct tty_struct *tty,
 					const unsigned char *buf, int count)
 {
@@ -599,7 +611,9 @@ static int uart_write(struct tty_struct *tty,
 		return -EL3HLT;
 	}
 
+	/* 持锁并增加port的引用计数 */
 	port = uart_port_lock(state, flags);
+	/* 获取该port的循环缓存区 */
 	circ = &state->xmit;
 	if (!circ->buf) {
 		uart_port_unlock(port, flags);
@@ -607,6 +621,7 @@ static int uart_write(struct tty_struct *tty,
 	}
 
 	while (port) {
+		/* 获取该循环缓存区的剩余空间大小 */
 		c = CIRC_SPACE_TO_END(circ->head, circ->tail, UART_XMIT_SIZE);
 		if (count < c)
 			c = count;
@@ -620,6 +635,7 @@ static int uart_write(struct tty_struct *tty,
 	}
 
 	__uart_start(tty);
+	/* 释放锁并释放port的引用计数 */
 	uart_port_unlock(port, flags);
 	return ret;
 }
@@ -696,6 +712,7 @@ EXPORT_SYMBOL_GPL(uart_xchar_out);
  * This function is used to send a high-priority XON/XOFF character to
  * the device
  */
+/* 发送高优先级字符到设备 */
 static void uart_send_xchar(struct tty_struct *tty, char ch)
 {
 	struct uart_state *state = tty->driver_data;
@@ -706,12 +723,15 @@ static void uart_send_xchar(struct tty_struct *tty, char ch)
 	if (!port)
 		return;
 
+	/* 调用port的send_xchar函数   pl011中为NULL */
 	if (port->ops->send_xchar)
 		port->ops->send_xchar(port, ch);
 	else {
 		spin_lock_irqsave(&port->lock, flags);
+		/* 设置port的x_char字符为ch */
 		port->x_char = ch;
 		if (ch)
+			/* 调用port的启动发送函数，发送xmit中的数据 */
 			port->ops->start_tx(port);
 		spin_unlock_irqrestore(&port->lock, flags);
 	}
@@ -2577,8 +2597,11 @@ static const struct tty_operations uart_ops = {
 	.install	= uart_install,
 	.open		= uart_open,
 	.close		= uart_close,
+	/* 写数据到uart_state的xmit循环缓存区中，并调用state->uart_port->ops->start_tx(port)从缓存中发送字符到串口fifo中 */
 	.write		= uart_write,
+	/* 将字符c保存到state中的xmit循环缓存区中 */
 	.put_char	= uart_put_char,
+	/* 调用串口驱动函数从uart_state的xmit中将字符写入到串口fifo（port->ops->start_tx） 并使能发送中断 */
 	.flush_chars	= uart_flush_chars,
 	.write_room	= uart_write_room,
 	.chars_in_buffer= uart_chars_in_buffer,
@@ -3022,6 +3045,7 @@ int uart_add_one_port(struct uart_driver *drv, struct uart_port *uport)
 	}
 
 	/* Link the port to the driver state table and vice versa */
+	/* 将端口链接到驱动程序状态表，反之亦然 */
 	atomic_set(&state->refcount, 1);
 	init_waitqueue_head(&state->remove_wait);
 	/* 将驱动与port绑定起来 */
@@ -3031,8 +3055,9 @@ int uart_add_one_port(struct uart_driver *drv, struct uart_port *uport)
 
 	state->pm_state = UART_PM_STATE_UNDEFINED;
 	uport->cons = drv->cons;
+	/* 设备号？ */
 	uport->minor = drv->tty_driver->minor_start + uport->line;
-	/* 这里也就是决定了串口的名字为ttyS0-n */
+	/* 这里也就是决定了串口的名字为ttyAMA[0-n] */
 	uport->name = kasprintf(GFP_KERNEL, "%s%d", drv->dev_name,
 				drv->tty_driver->name_base + uport->line);
 	if (!uport->name) {
@@ -3300,14 +3325,26 @@ EXPORT_SYMBOL_GPL(uart_handle_cts_change);
  * @ch: character to push
  * @flag: flag for the character (see TTY_NORMAL and friends)
  */
+/**
+ * uart_insert_char - 将一个字符推送到 UART 层
+ *
+ * 用户负责在完成插入后调用 tty_flip_buffer_push。
+ *
+ * @port: 对应的端口
+ * @status: 串口 RX 缓冲区状态 (对于 8250 是 LSR)
+ * @overrun: @status 中溢出位的掩码
+ * @ch: 要推送的字符
+ * @flag: 字符的标志（参见 TTY_NORMAL 和相关宏）
+ */
 void uart_insert_char(struct uart_port *port, unsigned int status,
 		 unsigned int overrun, unsigned int ch, unsigned int flag)
 {
 	struct tty_port *tport = &port->state->port;
 
-	/* 这里忽略溢出的情况，并判断当前状态是否有需要忽略的状态，运算结果为0表示没有需要忽略的错误发生 */
+	/* 这里忽略溢出的情况，并判断当前状态是否有需要忽略的状态，运算结果为0表示没有除溢出外的需要忽略的错误发生 */
+	/* 也即无异常状态，或者不存在除以除外的可忽略异常状态 */
 	if ((status & port->ignore_status_mask & ~overrun) == 0)
-		/*  */
+		/* 也即该字符未发生除溢出之外的异常，则将该字符写入到缓存中 */
 		if (tty_insert_flip_char(tport, ch, flag) == 0)
 			/* 这里如果写缓存失败，则统计移除 */
 			++port->icount.buf_overrun;
@@ -3350,6 +3387,18 @@ static DECLARE_WORK(sysrq_enable_work, uart_sysrq_on);
  *	Returns false if @ch is out of enabling sequence and should be
  *	handled some other way, true if @ch was consumed.
  */
+/**
+ *	uart_try_toggle_sysrq - 从串口启用 SysRq
+ *	@port: 在接收到 BREAK 信号后遇到字符的 uart_port 结构体
+ *	@ch: 接收到 BREAK 信号后序列中的新字符
+ *
+ *	当在端口上满足所需序列时，启用 magic SysRq
+ *	(参见 CONFIG_MAGIC_SYSRQ_SERIAL_SEQUENCE)。
+ *
+ *	如果 @ch 不在启用序列中且应该以其他方式处理，则返回 false，
+ *	如果 @ch 被消耗了，则返回 true。
+ */
+/* 从这里可以看出，sysrq可能是通过break异常触发的 */
 bool uart_try_toggle_sysrq(struct uart_port *port, unsigned int ch)
 {
 	int sysrq_toggle_seq_len = strlen(sysrq_toggle_seq);

@@ -1041,6 +1041,12 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	 * we've done PCI setups etc, and console_init() must be aware of
 	 * this. But we do want output early, in case something goes wrong.
 	 */
+	/*
+	* 警告！现在是早期阶段。 我们在完成PCI设置等操作之前就启用了控制台，
+	* 并且console_init()必须意识到这一点。 但我们确实希望尽早有输出，
+	* 以防出现问题。
+	*/
+	/* 注册线路规程处理函数 */
 	console_init();
 	if (panic_later)
 		panic("Too many boot %s vars at `%s'", panic_later,
@@ -1096,9 +1102,12 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	dbg_late_init();
 	/*  */
 	vfs_caches_init();
+	/*  */
 	pagecache_init();
+	/*  */
 	signals_init();
 	seq_file_init();
+	/*  */
 	proc_root_init();
 	nsfs_init();
 	cpuset_init();

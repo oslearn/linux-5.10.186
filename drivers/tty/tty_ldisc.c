@@ -44,6 +44,7 @@ enum {
 
 static DEFINE_RAW_SPINLOCK(tty_ldiscs_lock);
 /* Line disc dispatch table */
+/* 保存所有线路规程操作函数 */
 static struct tty_ldisc_ops *tty_ldiscs[NR_LDISCS];
 
 /**
@@ -58,7 +59,17 @@ static struct tty_ldisc_ops *tty_ldiscs[NR_LDISCS];
  *	Locking:
  *		takes tty_ldiscs_lock to guard against ldisc races
  */
-
+/**
+ *  tty_register_ldisc  -  注册一个线路规程
+ *  @disc: 线路规程编号
+ *  @new_ldisc: 指向线路规程对象的指针
+ *
+ *  将一个新的线路规程安装到内核中。 该规程被设置为未被引用，然后从此刻起可供内核使用。
+ *
+ *  锁定：
+ *      使用 tty_ldiscs_lock 来防止线路规程竞争
+ */
+/* 注册一个线路规程操作函数集 */
 int tty_register_ldisc(int disc, struct tty_ldisc_ops *new_ldisc)
 {
 	unsigned long flags;
@@ -107,6 +118,7 @@ int tty_unregister_ldisc(int disc)
 }
 EXPORT_SYMBOL(tty_unregister_ldisc);
 
+/* 获取指定索引的线路规程操作函数 */
 static struct tty_ldisc_ops *get_ldops(int disc)
 {
 	unsigned long flags;
@@ -126,6 +138,7 @@ static struct tty_ldisc_ops *get_ldops(int disc)
 	return ret;
 }
 
+/* 释放线路规程的操作函数 */
 static void put_ldops(struct tty_ldisc_ops *ldops)
 {
 	unsigned long flags;
@@ -155,9 +168,25 @@ static void put_ldops(struct tty_ldisc_ops *ldops)
  *	Locking:
  *		takes tty_ldiscs_lock to guard against ldisc races
  */
-
+/**
+ *  tty_ldisc_get     -  获取线路规程的引用
+ *  @disc: 规程编号
+ *
+ *  获取线路规程的引用。 处理引用计数和模块锁定计数。
+ *
+ *  返回: -EINVAL 如果规程索引不在 [N_TTY..NR_LDISCS] 范围内，或者
+ *           如果规程未注册
+ *       -EAGAIN 如果 request_module() 加载或注册规程失败
+ *       -ENOMEM 如果分配失败
+ *
+ *       否则，返回指向规程的指针并增加引用计数
+ *
+ *  锁定:
+ *      获取 tty_ldiscs_lock 以防止规程竞争
+ */
 static int tty_ldisc_autoload = IS_BUILTIN(CONFIG_LDISC_AUTOLOAD);
 
+/* 根据传入的线路规程号，将tty与指定线路规程操作函数绑定，并返回 */
 static struct tty_ldisc *tty_ldisc_get(struct tty_struct *tty, int disc)
 {
 	struct tty_ldisc *ld;
@@ -184,6 +213,7 @@ static struct tty_ldisc *tty_ldisc_get(struct tty_struct *tty, int disc)
 	 * There is no way to handle allocation failure of only 16 bytes.
 	 * Let's simplify error handling and save more memory.
 	 */
+	/* 分配tty线路规程结构体，并保存线路规程操作函数以及tty */
 	ld = kmalloc(sizeof(struct tty_ldisc), GFP_KERNEL | __GFP_NOFAIL);
 	ld->ops = ldops;
 	ld->tty = tty;
@@ -195,6 +225,11 @@ static struct tty_ldisc *tty_ldisc_get(struct tty_struct *tty, int disc)
  *	tty_ldisc_put		-	release the ldisc
  *
  *	Complement of tty_ldisc_get().
+ */
+/**
+ *  tty_ldisc_put        -   释放 ldisc
+ *
+ *  tty_ldisc_get() 的互补操作。
  */
 static void tty_ldisc_put(struct tty_ldisc *ld)
 {
@@ -260,6 +295,22 @@ const struct seq_operations tty_ldiscs_seq_ops = {
  *	function to wait for any ldisc lifetime events to finish.
  */
 
+/**
+ *  tty_ldisc_ref_wait - 等待 tty 线路规程
+ *  @tty: tty 设备
+ *
+ *  解除对终端线路规程的引用，并获取对它的一个引用。 如果线路规程正在变更中，
+ *  则耐心等待，直到它完成变更。
+ *
+ *  返回值： 如果 tty 已经被挂断，并且没有使用新的文件描述符重新打开，则返回 NULL。
+ *  否则，返回有效的线路规程引用。
+ *
+ *  注意： 不能从 IRQ/timer 上下文中调用。 调用者还必须小心不要持有其他锁，
+ *  这些锁会与线路规程的更改发生死锁，例如现有的线路规程引用（我们会检查这种情况）。
+ *
+ *  注意： 文件操作例程（read/poll/write）应使用此函数来等待任何线路规程生命周期事件完成。
+ */
+/* 也即获取线路规程的读信号量 */
 struct tty_ldisc *tty_ldisc_ref_wait(struct tty_struct *tty)
 {
 	struct tty_ldisc *ld;
@@ -304,6 +355,12 @@ EXPORT_SYMBOL_GPL(tty_ldisc_ref);
  *	be called in IRQ context.
  */
 
+/**
+ *  tty_ldisc_deref - 释放 tty 线路规程引用
+ *  @ld: 要释放的引用
+ *
+ *  撤销 tty_ldisc_ref 或 tty_ldisc_ref_wait 的影响。 可以在 IRQ 上下文中调用。
+ */
 void tty_ldisc_deref(struct tty_ldisc *ld)
 {
 	ldsem_up_read(&ld->tty->ldisc_sem);
@@ -500,7 +557,14 @@ static void tty_ldisc_close(struct tty_struct *tty, struct tty_ldisc *ld)
  *	Helper to try and recover a tty when switching back to the old
  *	ldisc fails and we need something attached.
  */
-
+/**
+ *  tty_ldisc_failto   -   ldisc 回退的助手函数
+ *  @tty: 要在其上打开 ldisc 的 tty
+ *  @ld: 我们尝试回退到的 ldisc
+ *
+ *  当切换回旧的 ldisc 失败并且我们需要附加某些东西时，
+ *  尝试恢复 tty 的助手函数。
+ */
 static int tty_ldisc_failto(struct tty_struct *tty, int ld)
 {
 	struct tty_ldisc *disc = tty_ldisc_get(tty, ld);
@@ -551,7 +615,16 @@ static void tty_ldisc_restore(struct tty_struct *tty, struct tty_ldisc *old)
  *	overlapping ldisc change (including on the other end of pty pairs),
  *	the close of one side of a tty/pty pair, and eventually hangup.
  */
-
+/**
+ *  tty_set_ldisc        -   设置线路规程
+ *  @tty: 要设置的终端
+ *  @disc: 线路规程编号
+ *
+ *  设置 tty 线的规程。 必须从进程上下文中调用。 ldisc 更改逻辑必须保护自身免受任何
+ *  重叠的 ldisc 更改（包括 pty 对的另一端），关闭 tty/pty 对的一侧，
+ *  并最终挂断。
+ */
+/* 设置线路规程 */
 int tty_set_ldisc(struct tty_struct *tty, int disc)
 {
 	int retval;
@@ -587,6 +660,7 @@ int tty_set_ldisc(struct tty_struct *tty, int disc)
 	tty_ldisc_close(tty, old_ldisc);
 
 	/* Now set up the new line discipline. */
+	/* 设置tty对应的线路规程 */
 	tty->ldisc = new_ldisc;
 	tty_set_termios_ldisc(tty, disc);
 
@@ -769,7 +843,15 @@ void tty_ldisc_hangup(struct tty_struct *tty, bool reinit)
  *	line disciplines and bind them to the tty. This has no locking issues
  *	as the device isn't yet active.
  */
-
+/**
+ *  tty_ldisc_setup         -   打开线路规程
+ *  @tty: 正在关闭的 tty
+ *  @o_tty: pty/tty 对的配对 tty
+ *
+ *  在 tty/pty 对的初始打开期间调用，以便设置线路规程并将它们绑定到 tty。
+ *  这没有锁定问题，因为设备尚未激活。
+ */
+/* 开启线路规程 */
 int tty_ldisc_setup(struct tty_struct *tty, struct tty_struct *o_tty)
 {
 	int retval = tty_ldisc_open(tty, tty->ldisc);
@@ -828,11 +910,14 @@ EXPORT_SYMBOL_GPL(tty_ldisc_release);
  *	the tty structure is not completely set up when this call is made.
  */
 
+/* 获取指定tty的线路规程 */
 int tty_ldisc_init(struct tty_struct *tty)
 {
+	/* 获取tty线路规程结构体 */
 	struct tty_ldisc *ld = tty_ldisc_get(tty, N_TTY);
 	if (IS_ERR(ld))
 		return PTR_ERR(ld);
+	/* 设置该tty的线路规程文件 */
 	tty->ldisc = ld;
 	return 0;
 }

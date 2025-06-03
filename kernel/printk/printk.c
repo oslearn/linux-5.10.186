@@ -219,6 +219,7 @@ int devkmsg_sysctl_set_loglvl(struct ctl_table *table, int write,
 }
 
 /* Number of registered extended console drivers. */
+/* 已注册的扩展控制台驱动程序的数量。 */
 static int nr_ext_console_drivers;
 
 /*
@@ -428,6 +429,7 @@ static u64 clear_seq;
 #define LOG_ALIGN __alignof__(unsigned long)
 #define __LOG_BUF_LEN (1 << CONFIG_LOG_BUF_SHIFT)
 #define LOG_BUF_LEN_MAX (u32)(1 << 31)
+/* 默认为128kb */
 static char __log_buf[__LOG_BUF_LEN] __aligned(LOG_ALIGN);
 static char *log_buf = __log_buf;
 static u32 log_buf_len = __LOG_BUF_LEN;
@@ -442,11 +444,14 @@ static u32 log_buf_len = __LOG_BUF_LEN;
 #if CONFIG_LOG_BUF_SHIFT <= PRB_AVGBITS
 #error CONFIG_LOG_BUF_SHIFT value too small.
 #endif
+/* 定义一个环形缓存区 */
 _DEFINE_PRINTKRB(printk_rb_static, CONFIG_LOG_BUF_SHIFT - PRB_AVGBITS,
 		 PRB_AVGBITS, &__log_buf[0]);
 
+/* 动态的循环缓存区、启动阶段分配 */
 static struct printk_ringbuffer printk_rb_dynamic;
 
+/* 唤醒缓存区指针 */
 static struct printk_ringbuffer *prb = &printk_rb_static;
 
 /*
@@ -506,41 +511,59 @@ static int log_store(u32 caller_id, int facility, int level,
 		     const struct dev_printk_info *dev_info,
 		     const char *text, u16 text_len)
 {
+	/* 用于存储环形缓冲区预留信息的结构体。 */
 	struct prb_reserved_entry e;
+	/* 用于存储日志记录的结构体。 */
 	struct printk_record r;
+	/*  截断提示消息的长度，初始值为 0 */
 	u16 trunc_msg_len = 0;
 
+	/* 初始化日志记录 r，设置其文本缓冲区长度为 text_len。 */
 	prb_rec_init_wr(&r, text_len);
 
+	/* 尝试在环形缓冲区 prb 中为日志记录 r 预留空间。 */
 	if (!prb_reserve(&e, prb, &r)) {
+	/* 如果预留失败（缓冲区已满或空间不足） */
 		/* truncate the message if it is too long for empty buffer */
+		/* 调用 truncate_msg 截断消息，并计算截断提示消息的长度。 */
 		truncate_msg(&text_len, &trunc_msg_len);
+		/* 重新初始化日志记录 r，设置其文本缓冲区长度为截断后的消息长度加上截断提示消息的长度。 */
 		prb_rec_init_wr(&r, text_len + trunc_msg_len);
 		/* survive when the log buffer is too small for trunc_msg */
+		/* 再次尝试预留空间。 如果仍然失败，则放弃记录日志，返回 0。  这保证了即使缓冲区非常小，也能容纳 trunc_msg。 */
 		if (!prb_reserve(&e, prb, &r))
 			return 0;
 	}
 
 	/* fill message */
+	/* 将日志消息复制到日志记录 r 的文本缓冲区中。 */
 	memcpy(&r.text_buf[0], text, text_len);
 	if (trunc_msg_len)
+		/*  如果存在截断提示消息，则将其复制到文本缓冲区的末尾。 */
 		memcpy(&r.text_buf[text_len], trunc_msg, trunc_msg_len);
 	r.info->text_len = text_len + trunc_msg_len;
 	r.info->facility = facility;
+	/* 设置日志级别 */
 	r.info->level = level & 7;
 	r.info->flags = flags & 0x1f;
+	/* 设置时间戳，如果提供了时间戳，则使用提供的，否则使用本地时钟。 */
 	if (ts_nsec > 0)
 		r.info->ts_nsec = ts_nsec;
 	else
 		r.info->ts_nsec = local_clock();
 	r.info->caller_id = caller_id;
 	if (dev_info)
+		/* 如果提供了设备信息，则将其复制到日志记录 r 的信息结构体中。 */
 		memcpy(&r.info->dev_info, dev_info, sizeof(r.info->dev_info));
+
+	/* 根据日志标志 flags 提交数据。 */
 
 	/* A message without a trailing newline can be continued. */
 	if (!(flags & LOG_NEWLINE))
+		/* 如果 flags 中不包含 LOG_NEWLINE，则调用 prb_commit(&e)，表示消息可能需要继续，稍后会添加更多内容。 */
 		prb_commit(&e);
 	else
+		/* 如果 flags 中包含 LOG_NEWLINE，则调用 prb_final_commit(&e)，表示消息已完成，可以立即最终确定。 */
 		prb_final_commit(&e);
 
 	return (text_len + trunc_msg_len);
@@ -595,6 +618,7 @@ static void append_char(char **pp, char *e, char c)
 		*(*pp)++ = c;
 }
 
+/* 也即获取需要输出的额外的信息：调用者以及时间信息 */
 static ssize_t info_print_ext_header(char *buf, size_t size,
 				     struct printk_info *info)
 {
@@ -603,6 +627,7 @@ static ssize_t info_print_ext_header(char *buf, size_t size,
 #ifdef CONFIG_PRINTK_CALLER
 	u32 id = info->caller_id;
 
+	/* 输出调用者信息 */
 	snprintf(caller, sizeof(caller), ",caller=%c%u",
 		 id & 0x80000000 ? 'C' : 'T', id & ~0x80000000);
 #else
@@ -611,6 +636,7 @@ static ssize_t info_print_ext_header(char *buf, size_t size,
 
 	do_div(ts_usec, 1000);
 
+	/* 输出时间信息 */
 	return scnprintf(buf, size, "%u,%llu,%llu,%c%s;",
 			 (info->facility << 3) | info->level, info->seq,
 			 ts_usec, info->flags & LOG_CONT ? 'c' : '-', caller);
@@ -659,11 +685,13 @@ static ssize_t msg_print_ext_body(char *buf, size_t size,
 {
 	ssize_t len;
 
+	/* 追加换行信息 */
 	len = msg_add_ext_text(buf, size, text, text_len, '\n');
 
 	if (!dev_info)
 		goto out;
 
+	/* 追加设备、系统信息 */
 	len += msg_add_dict_text(buf + len, size - len, "SUBSYSTEM",
 				 dev_info->subsystem);
 	len += msg_add_dict_text(buf + len, size - len, "DEVICE",
@@ -1115,6 +1143,7 @@ static unsigned int __init add_to_rb(struct printk_ringbuffer *rb,
 
 static char setup_text_buf[LOG_LINE_MAX] __initdata;
 
+/* 初始化logbuf，并将静态缓存区中的信息拷贝到动态分配的空间中 */
 void __init setup_log_buf(int early)
 {
 	struct printk_info *new_infos;
@@ -1152,6 +1181,7 @@ void __init setup_log_buf(int early)
 		return;
 	}
 
+	/* 分配空间 */
 	new_log_buf = memblock_alloc(new_log_buf_len, LOG_ALIGN);
 	if (unlikely(!new_log_buf)) {
 		pr_err("log_buf_len: %lu text bytes not available\n",
@@ -1177,6 +1207,7 @@ void __init setup_log_buf(int early)
 
 	prb_rec_init_rd(&r, &info, &setup_text_buf[0], sizeof(setup_text_buf));
 
+	/* 结合上面分配的空间、对信息进行初始化 */
 	prb_init(&printk_rb_dynamic,
 		 new_log_buf, ilog2(new_log_buf_len),
 		 new_descs, ilog2(new_descs_count),
@@ -1189,6 +1220,7 @@ void __init setup_log_buf(int early)
 	new_log_buf_len = 0;
 
 	free = __LOG_BUF_LEN;
+	/* 将静态空间中的内容拷贝到动态缓存区 */
 	prb_for_each_record(0, &printk_rb_static, seq, &r)
 		free -= add_to_rb(&printk_rb_dynamic, &r);
 
@@ -1232,6 +1264,7 @@ module_param(ignore_loglevel, bool, S_IRUGO | S_IWUSR);
 MODULE_PARM_DESC(ignore_loglevel,
 		 "ignore loglevel setting (prints all kernel messages to the console)");
 
+/* 打印等级判断，该等级是否大于允许的日志等级、以及是否使能了忽略日志 */
 static bool suppress_message_printing(int level)
 {
 	return (level >= console_loglevel && !ignore_loglevel);
@@ -1359,6 +1392,19 @@ static size_t info_print_prefix(const struct printk_info  *info, bool syslog,
  * prefixes and the newline. The terminator is not counted. The dropped
  * line(s) are not counted.
  */
+/*
+ * 为打印准备记录。文本在给定的缓冲区内移动，以避免需要额外的缓冲区。执行以下操作：
+ *
+ *   - 为每行添加前缀。
+ *   - 删除不再适合缓冲区的截断行。
+ *   - 添加在 vprintk_store() 中移除的尾部换行符。
+ *   - 添加字符串结束符。
+ *
+ * 由于生成的字符串总是以空字符结尾，最大可能的返回值是 @r->text_buf_size - 1。
+ *
+ * 返回：更新/准备好的文本的长度，包括添加的前缀和换行符。不计入结束符。不计入被删除的行。
+ */
+/* 数据处理 */
 static size_t record_print_text(struct printk_record *r, bool syslog,
 				bool time)
 {
@@ -1760,6 +1806,14 @@ static bool console_waiter;
  * there may be a waiter spinning (like a spinlock). Also it must be
  * ready to hand over the lock at the end of the section.
  */
+/**
+ * console_lock_spinning_enable - 标记一段代码的开始，在该段代码中，另一个
+ *  线程可以安全地进行忙等待。
+ *
+ * 这基本上将 console_lock 转换为一个自旋锁。 这标记了一段区域，在该区域内，
+ * console_lock 的持有者不能睡眠，因为可能有一个等待者正在自旋（像一个自旋锁）。
+ * 此外，必须准备好在该段区域的末尾交出锁。
+ */
 static void console_lock_spinning_enable(void)
 {
 	raw_spin_lock(&console_owner_lock);
@@ -1784,6 +1838,18 @@ static void console_lock_spinning_enable(void)
  *	in this case.
  *
  * Return: 1 if the lock rights were passed, 0 otherwise.
+ */
+/**
+ * console_lock_spinning_disable_and_check - 标记一段代码的结束，在该段代码中，另一个
+ *  线程可以进行忙等待，并检查是否有等待者。
+ *
+ * 该函数在允许忙等待的区域的末尾被调用。 它有两个功能。 首先，它是一个信号，表明
+ * 开始忙等待该锁不再安全。 其次，它检查是否存在忙等待者，并将锁的权限传递给它。
+ *
+ * 重要提示：如果存在忙等待者，调用者将失去锁。
+ *  在这种情况下，它们不得触及由 console_lock 同步的项目。
+ *
+ * 返回值：如果锁的权限被传递，则返回 1，否则返回 0。
  */
 static int console_lock_spinning_disable_and_check(void)
 {
@@ -1822,6 +1888,7 @@ static int console_lock_spinning_disable_and_check(void)
  *
  * Return: 1 if we got the lock, 0 othrewise
  */
+/* 尝试通过忙等待的形式进行获取锁 */
 static int console_trylock_spinning(void)
 {
 	struct task_struct *owner = NULL;
@@ -1829,6 +1896,7 @@ static int console_trylock_spinning(void)
 	bool spin = false;
 	unsigned long flags;
 
+	/* 尝试获取锁，获取成功则直接返回 */
 	if (console_trylock())
 		return 1;
 
@@ -1881,6 +1949,16 @@ static int console_trylock_spinning(void)
  * log_buf[start] to log_buf[end - 1].
  * The console_lock must be held.
  */
+/*
+ * 调用控制台驱动程序，要求它们将log_buf[start] 到 log_buf[end - 1] 的内容输出。
+ * 必须持有 console_lock 锁。
+ */
+/* 
+ext_text：需要输出的扩展字符
+ext_len：需要输出的字符长度
+text：需要输出的数据指针
+len：需要输出的数据长度
+ */
 static void call_console_drivers(const char *ext_text, size_t ext_len,
 				 const char *text, size_t len)
 {
@@ -1893,6 +1971,7 @@ static void call_console_drivers(const char *ext_text, size_t ext_len,
 	if (!console_drivers)
 		return;
 
+	/* 如果有数据丢失，需要输出dropped字符 */
 	if (console_dropped) {
 		dropped_len = snprintf(dropped_text, sizeof(dropped_text),
 				       "** %lu printk messages dropped **\n",
@@ -1900,6 +1979,7 @@ static void call_console_drivers(const char *ext_text, size_t ext_len,
 		console_dropped = 0;
 	}
 
+	/* 遍历所有的终端 */
 	for_each_console(con) {
 		if (exclusive_console && con != exclusive_console)
 			continue;
@@ -1912,6 +1992,7 @@ static void call_console_drivers(const char *ext_text, size_t ext_len,
 			continue;
 		if (con->flags & CON_EXTENDED)
 			con->write(con, ext_text, ext_len);
+		/* 调用终端的输出函数打印 */
 		else {
 			if (dropped_len)
 				con->write(con, dropped_text, dropped_len);
@@ -1934,22 +2015,30 @@ static inline void printk_delay(void)
 	}
 }
 
+/* 获取打印的调用者 */
 static inline u32 printk_caller_id(void)
 {
 	return in_task() ? task_pid_nr(current) :
 		0x80000000 + raw_smp_processor_id();
 }
 
+/* 
+
+level：打印等级
+text：发送缓存指针
+text_len：发送字符长度 */
 static size_t log_output(int facility, int level, enum log_flags lflags,
 			 const struct dev_printk_info *dev_info,
 			 char *text, size_t text_len)
 {
+	/* 获取打印的调用者 任务？cpu */
 	const u32 caller_id = printk_caller_id();
 
 	if (lflags & LOG_CONT) {
 		struct prb_reserved_entry e;
 		struct printk_record r;
 
+		/* 初始化 */
 		prb_rec_init_wr(&r, text_len);
 		if (prb_reserve_in_last(&e, prb, &r, caller_id, LOG_LINE_MAX)) {
 			memcpy(&r.text_buf[r.info->text_len], text, text_len);
@@ -1983,6 +2072,11 @@ int vprintk_store(int facility, int level,
 	 * The printf needs to come first; we need the syslog
 	 * prefix which might be passed-in as a parameter.
 	 */
+	/*
+	* printf 需要放在最前面；我们需要 syslog 前缀，
+	* 这个前缀可能会作为参数传递进来。
+	*/
+	/* 格式化字符串，并放入缓存区 */
 	text_len = vscnprintf(text, sizeof(textbuf), fmt, args);
 
 	/* mark and strip a trailing newline */
@@ -1992,9 +2086,11 @@ int vprintk_store(int facility, int level,
 	}
 
 	/* strip kernel syslog prefix and extract log level or control flags */
+	/* 去除内核 syslog 前缀并提取日志级别或控制标志 */
 	if (facility == 0) {
 		int kern_level;
 
+		/* 获取打印等级 */
 		while ((kern_level = printk_get_level(text)) != 0) {
 			switch (kern_level) {
 			case '0' ... '7':
@@ -2040,24 +2136,29 @@ asmlinkage int vprintk_emit(int facility, int level,
 	printk_delay();
 
 	/* This stops the holder of console_sem just where we want him */
+	/* 这使得 console_sem 的持有者停在我们想要他停的地方 */
 	logbuf_lock_irqsave(flags);
 	printed_len = vprintk_store(facility, level, dev_info, fmt, args);
 	logbuf_unlock_irqrestore(flags);
 
 	/* If called from the scheduler, we can not call up(). */
+	/* 如果从调度器调用，我们不能调用 up()。*/
 	if (!in_sched) {
 		/*
 		 * Disable preemption to avoid being preempted while holding
 		 * console_sem which would prevent anyone from printing to
 		 * console
 		 */
+		/* 关抢占，以避免持有 console信号量时被抢占，该信号会阻止任何人通过终端进行打印 */
 		preempt_disable();
 		/*
 		 * Try to acquire and then immediately release the console
 		 * semaphore.  The release will print out buffers and wake up
 		 * /dev/kmsg and syslog() users.
 		 */
+		/* 尝试获取并立即释放信号量。释放将输出缓存信息并唤醒消费者 */
 		if (console_trylock_spinning())
+			/* 解锁终端，如果缓存有数据，则输出 */
 			console_unlock();
 		preempt_enable();
 	}
@@ -2141,6 +2242,7 @@ EXPORT_SYMBOL(printk);
 #define prb_first_valid_seq(rb)		0
 
 static u64 syslog_seq;
+/* 打印序列 */
 static u64 console_seq;
 static u64 exclusive_console_stop_seq;
 static unsigned long console_dropped;
@@ -2488,6 +2590,18 @@ static inline int can_use_console(void)
  *
  * console_unlock(); may be called from any context.
  */
+/**
+ * console_unlock - 解锁控制台系统
+ *
+ * 释放调用者持有的控制台系统和控制台驱动程序列表上的 console_lock 锁。
+ *
+ * 当持有 console_lock 锁时，printk() 可能会缓冲控制台输出。
+ * 如果是这种情况，console_unlock() 会在释放锁之前输出这些内容。
+ *
+ * 如果有输出在等待，我们会唤醒 /dev/kmsg 和 syslog() 用户。
+ *
+ * console_unlock() 可以在任何上下文中调用。
+ */
 void console_unlock(void)
 {
 	static char ext_text[CONSOLE_EXT_LOG_MAX];
@@ -2497,11 +2611,13 @@ void console_unlock(void)
 	struct printk_info info;
 	struct printk_record r;
 
+	/* 如果终端被挂起，则直接释放锁并返回 */
 	if (console_suspended) {
 		up_console_sem();
 		return;
 	}
 
+	/* 初始化r的缓存区地址以及info的地址 */
 	prb_rec_init_rd(&r, &info, text, sizeof(text));
 
 	/*
@@ -2518,6 +2634,15 @@ void console_unlock(void)
 	 * context reliably. Therefore the value must be stored before
 	 * and cleared after the "again" goto label.
 	 */
+	/*
+	* 调用控制台驱动程序时会禁用中断，因此应提前清除 @console_may_schedule；但是，我们可能会
+	* 最终转储大量行，例如，如果从控制台注册路径调用，并且如果允许，则应在行之间调用 cond_resched()。
+	* 如果不这样做，可能会导致慢速控制台上出现非常长的调度停顿，从而导致 RCU 停顿和
+	* softlockup 警告，这会使问题更加严重，因为更多的消息实际上使系统瘫痪。
+	*
+	* console_trylock() 无法可靠地检测抢占上下文。因此，必须在
+	* “again” goto 标签之前存储该值，并在之后清除该值。
+	*/
 	do_cond_resched = console_may_schedule;
 again:
 	console_may_schedule = 0;
@@ -2527,6 +2652,7 @@ again:
 	 * cpu is online and (if not) is there at least one CON_ANYTIME
 	 * console.
 	 */
+	/* 判断是否有可用的终端，如果没有则直接释放锁 */
 	if (!can_use_console()) {
 		console_locked = 0;
 		up_console_sem();
@@ -2538,27 +2664,37 @@ again:
 		size_t len;
 
 		printk_safe_enter_irqsave(flags);
+		/* 持锁 */
 		raw_spin_lock(&logbuf_lock);
 skip:
+		/* 判断指定的console序列是否可读，可以的话则通过r传递出来
+		如果打印循环缓存区不可读，则跳出 */
 		if (!prb_read_valid(prb, console_seq, &r))
 			break;
 
+		/* 判断是否存在丢弃 */
 		if (console_seq != r.info->seq) {
 			console_dropped += r.info->seq - console_seq;
 			console_seq = r.info->seq;
 		}
 
+		/* 打印等级判断，该等级是否大于允许的日志等级、以及是否使能了忽略日志 */
 		if (suppress_message_printing(r.info->level)) {
 			/*
 			 * Skip record we have buffered and already printed
 			 * directly to the console when we received it, and
 			 * record that has level above the console loglevel.
 			 */
+			/*
+			* 跳过我们已缓冲并且在收到时已直接打印到控制台的记录，
+			* 以及级别高于控制台日志级别的记录。
+			*/
 			console_seq++;
 			goto skip;
 		}
 
 		/* Output to all consoles once old messages replayed. */
+		/* 在旧消息重放完毕后，输出到所有控制台。 */
 		if (unlikely(exclusive_console &&
 			     console_seq >= exclusive_console_stop_seq)) {
 			exclusive_console = NULL;
@@ -2568,16 +2704,22 @@ skip:
 		 * Handle extended console text first because later
 		 * record_print_text() will modify the record buffer in-place.
 		 */
+		/*
+		* 首先处理扩展控制台文本，因为后续的 record_print_text() 会就地修改记录缓冲区。
+		*/
 		if (nr_ext_console_drivers) {
+			/* 也即获取需要输出的额外的信息：调用者以及时间信息 */
 			ext_len = info_print_ext_header(ext_text,
 						sizeof(ext_text),
 						r.info);
+			/* 附加设备/系统信息 */
 			ext_len += msg_print_ext_body(ext_text + ext_len,
 						sizeof(ext_text) - ext_len,
 						&r.text_buf[0],
 						r.info->text_len,
 						&r.info->dev_info);
 		}
+		/* 数据处理 */
 		len = record_print_text(&r,
 				console_msg_format & MSG_FORMAT_SYSLOG,
 				printk_time);
@@ -2590,9 +2732,15 @@ skip:
 		 * finish. This task can not be preempted if there is a
 		 * waiter waiting to take over.
 		 */
+		/*
+		* 在积极地输出消息时，如果另一个 CPU 上发生另一个 printk() 调用，
+		* 它可能会等待这个 CPU 完成。 如果有等待者等待接管，则此任务无法被抢占。
+		*/
+		/* 持锁 */
 		console_lock_spinning_enable();
 
 		stop_critical_timings();	/* don't trace print latency */
+		/* 遍历终端并通过终端输出字符 */
 		call_console_drivers(ext_text, ext_len, text, len);
 		start_critical_timings();
 
@@ -2611,6 +2759,7 @@ skip:
 
 	raw_spin_unlock(&logbuf_lock);
 
+	/* 释放终端锁 */
 	up_console_sem();
 
 	/*
@@ -2620,6 +2769,7 @@ skip:
 	 * flush, no worries.
 	 */
 	raw_spin_lock(&logbuf_lock);
+	/* 如果还有数据可以输出 */
 	retry = prb_read_valid(prb, console_seq, NULL);
 	raw_spin_unlock(&logbuf_lock);
 	printk_safe_exit_irqrestore(flags);
@@ -3045,6 +3195,11 @@ EXPORT_SYMBOL(unregister_console);
  * Just do some early initializations, and do the complex setup
  * later.
  */
+/*
+ * 初始化控制台设备。 这个函数会被*非常早*地调用，
+ * 所以我们不能完全依赖于许多内核的帮助。
+ * 仅仅做一些早期的初始化，然后晚些时候再进行复杂的设置。
+ */
 void __init console_init(void)
 {
 	int ret;
@@ -3052,7 +3207,7 @@ void __init console_init(void)
 	initcall_entry_t *ce;
 
 	/* Setup the default TTY line discipline. */
-	/*  */
+	/* 注册线路规程处理函数 */
 	n_tty_init();
 
 	/*

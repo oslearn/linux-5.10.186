@@ -257,12 +257,15 @@ struct pl011_dmatx_data {
 /* 我们将我们的端口结构体封装在通用的 uart_port 结构体周围。 */
 struct uart_amba_port {
 	struct uart_port	port;
+	/* 保存的寄存器偏移 */
 	const u16		*reg_offset;
 	struct clk		*clk;
 	const struct vendor_data *vendor;
 	unsigned int		dmacr;		/* dma control reg */
+	/* 中断掩码 */
 	unsigned int		im;		/* interrupt mask */
 	unsigned int		old_status;
+	/* 硬件fifo深度 */
 	unsigned int		fifosize;	/* vendor-specific */
 	unsigned int		old_cr;		/* state during shutdown */
 	unsigned int		fixed_baud;	/* vendor-set fixed baud rate */
@@ -277,6 +280,7 @@ struct uart_amba_port {
 #endif
 };
 
+/* 获取寄存器偏移 */
 static unsigned int pl011_reg_to_offset(const struct uart_amba_port *uap,
 	unsigned int reg)
 {
@@ -292,11 +296,18 @@ static unsigned int pl011_read(const struct uart_amba_port *uap,
 		readl_relaxed(addr) : readw_relaxed(addr);
 }
 
+/* 
+val:要写入的值
+uap：要操作的port
+reg：要操作的寄存器
+ */
 static void pl011_write(unsigned int val, const struct uart_amba_port *uap,
 	unsigned int reg)
 {
+	/* 基址 + 寄存器偏移 */
 	void __iomem *addr = uap->port.membase + pl011_reg_to_offset(uap, reg);
 
+	/* 操作寄存器 */
 	if (uap->port.iotype == UPIO_MEM32)
 		writel_relaxed(val, addr);
 	else
@@ -308,6 +319,10 @@ static void pl011_write(unsigned int val, const struct uart_amba_port *uap,
  * inserts them into the TTY layer. Returns the number of characters
  * read from the FIFO.
  */
+/*
+ * 从 FIFO 读取最多 256 个字符，或者直到 FIFO 为空，然后将它们插入到 TTY 层。
+ * 返回从 FIFO 读取的字符数。
+ */
 static int pl011_fifo_to_tty(struct uart_amba_port *uap)
 {
 	unsigned int ch, flag, fifotaken;
@@ -315,22 +330,30 @@ static int pl011_fifo_to_tty(struct uart_amba_port *uap)
 	u16 status;
 
 	for (fifotaken = 0; fifotaken != 256; fifotaken++) {
+		/* 读标识寄存器 */
 		status = pl011_read(uap, REG_FR);
+		/* 接收fifo为空，则退出 */
 		if (status & UART01x_FR_RXFE)
 			break;
 
 		/* Take chars from the FIFO and update status */
 		ch = pl011_read(uap, REG_DR) | UART_DUMMY_DR_RX;
 		flag = TTY_NORMAL;
+		/* 接收字符数++ */
 		uap->port.icount.rx++;
 
+		/* 判断是否发生了异常情况 */
 		if (unlikely(ch & UART_DR_ERROR)) {
+			/* 如果发生了break */
 			if (ch & UART011_DR_BE) {
+				/* 清空fe和pe状态 */
 				ch &= ~(UART011_DR_FE | UART011_DR_PE);
 				uap->port.icount.brk++;
+				/* break处理，如果支持sysrq且该port为console，则进入sysrq模式 */
 				if (uart_handle_break(&uap->port))
 					continue;
 			} else if (ch & UART011_DR_PE)
+			/* 统计状态 */
 				uap->port.icount.parity++;
 			else if (ch & UART011_DR_FE)
 				uap->port.icount.frame++;
@@ -339,6 +362,7 @@ static int pl011_fifo_to_tty(struct uart_amba_port *uap)
 
 			ch &= uap->port.read_status_mask;
 
+			/* 在flag中保存数据状态 */
 			if (ch & UART011_DR_BE)
 				flag = TTY_BREAK;
 			else if (ch & UART011_DR_PE)
@@ -348,9 +372,11 @@ static int pl011_fifo_to_tty(struct uart_amba_port *uap)
 		}
 
 		spin_unlock(&uap->port.lock);
+		/* 对接收到的字符判断是否为system request字符 */
 		sysrq = uart_handle_sysrq_char(&uap->port, ch & 255);
 		spin_lock(&uap->port.lock);
 
+		/* 如果不是sysrq，则进行正常处理 */
 		if (!sysrq)
 			uart_insert_char(&uap->port, ch, UART011_DR_OE, ch, flag);
 	}
@@ -363,6 +389,11 @@ static int pl011_fifo_to_tty(struct uart_amba_port *uap)
  * All the DMA operation mode stuff goes inside this ifdef.
  * This assumes that you have a generic DMA device interface,
  * no custom DMA interfaces are supported.
+ */
+/* 
+* 所有DMA操作模式的内容都放在这个ifdef里面。
+* 这假设你有一个通用的DMA设备接口，
+* 不支持自定义的DMA接口。
  */
 #ifdef CONFIG_DMA_ENGINE
 
@@ -788,6 +819,7 @@ static inline bool pl011_dma_tx_start(struct uart_amba_port *uap)
 		return false;
 	}
 
+	/* 写数据寄存器，也即往串口中写值 */
 	pl011_write(uap->port.x_char, uap, REG_DR);
 	uap->port.icount.tx++;
 	uap->port.x_char = 0;
@@ -1289,11 +1321,13 @@ static inline bool pl011_dma_rx_running(struct uart_amba_port *uap)
 #define pl011_dma_flush_buffer	NULL
 #endif
 
+/* 清除发送中断掩码，也即失能发送中断 */
 static void pl011_stop_tx(struct uart_port *port)
 {
 	struct uart_amba_port *uap =
 	    container_of(port, struct uart_amba_port, port);
 
+	/* 清除发送中断掩码 */
 	uap->im &= ~UART011_TXIM;
 	pl011_write(uap->im, uap, REG_IMSC);
 	pl011_dma_tx_stop(uap);
@@ -1302,19 +1336,23 @@ static void pl011_stop_tx(struct uart_port *port)
 static bool pl011_tx_chars(struct uart_amba_port *uap, bool from_irq);
 
 /* Start TX with programmed I/O only (no DMA) */
+/* 通过io进行发送 */
 static void pl011_start_tx_pio(struct uart_amba_port *uap)
 {
+	/* 发送字符， 返回ture，则表示需要使能发送掩码中断 */
 	if (pl011_tx_chars(uap, false)) {
 		uap->im |= UART011_TXIM;
 		pl011_write(uap->im, uap, REG_IMSC);
 	}
 }
 
+/* 启动发送 */
 static void pl011_start_tx(struct uart_port *port)
 {
 	struct uart_amba_port *uap =
 	    container_of(port, struct uart_amba_port, port);
 
+	/* 如果没有使能dma */
 	if (!pl011_dma_tx_start(uap))
 		pl011_start_tx_pio(uap);
 }
@@ -1349,6 +1387,7 @@ static void pl011_enable_ms(struct uart_port *port)
 	pl011_write(uap->im, uap, REG_IMSC);
 }
 
+/* 从串口缓存中读取字符 */
 static void pl011_rx_chars(struct uart_amba_port *uap)
 __releases(&uap->port.lock)
 __acquires(&uap->port.lock)
@@ -1356,6 +1395,7 @@ __acquires(&uap->port.lock)
 	pl011_fifo_to_tty(uap);
 
 	spin_unlock(&uap->port.lock);
+	/*  */
 	tty_flip_buffer_push(&uap->port.state->port);
 	/*
 	 * If we were temporarily out of DMA mode for a while,
@@ -1383,13 +1423,22 @@ __acquires(&uap->port.lock)
 	spin_lock(&uap->port.lock);
 }
 
+/* 
+直接写寄存器、将待发送字符写入到发送fifo中
+- 如果不是中断触发的发送且发送fifo满，就直接返回false
+- 否则直接写数据寄存器进行发送，并返回ture
+c:要发送的字符
+from_irq：是否通过中断触发的该发送操作
+ */
 static bool pl011_tx_char(struct uart_amba_port *uap, unsigned char c,
 			  bool from_irq)
 {
+	/* 如果发送触发源不是中断，且发送fifo满，则返回发送失败 */
 	if (unlikely(!from_irq) &&
 	    pl011_read(uap, REG_FR) & UART01x_FR_TXFF)
 		return false; /* unable to transmit character */
 
+	/* 将待发送字符写入到数据寄存器 */
 	pl011_write(c, uap, REG_DR);
 	uap->port.icount.tx++;
 
@@ -1397,18 +1446,28 @@ static bool pl011_tx_char(struct uart_amba_port *uap, unsigned char c,
 }
 
 /* Returns true if tx interrupts have to be (kept) enabled  */
+/* 当中断保持、则返回true，也即需要使能发送掩码中断 */
+/* 发送字符，如果循环缓冲区不为NULL，则循环发送 ，如果是中断方式，则fifo半满应该就会退出返回ture，标识需要使能发送中断掩码
+from_irq：该函数的调用功能是否在中断处理函数中 */
 static bool pl011_tx_chars(struct uart_amba_port *uap, bool from_irq)
 {
 	struct circ_buf *xmit = &uap->port.state->xmit;
+	/* 也即每次中断最多发送fifo的一半长度的字节 */
 	int count = uap->fifosize >> 1;
 
+	/* 发送x_char字符：如果x_char不为空，则直接发送该字符 */
 	if (uap->port.x_char) {
+		/* 直接写寄存器、进行发送字符，如果发送字符失败，则返回 */
 		if (!pl011_tx_char(uap, uap->port.x_char, from_irq))
 			return true;
+		/* 发送成功，则设置x_char为0 */
 		uap->port.x_char = 0;
+		/*  */
 		--count;
 	}
+	/* 要发送的缓存空间为NULL或者已停止tty发送 */
 	if (uart_circ_empty(xmit) || uart_tx_stopped(&uap->port)) {
+		/* 关发送中断掩码，失能发送 */
 		pl011_stop_tx(&uap->port);
 		return false;
 	}
@@ -1417,20 +1476,29 @@ static bool pl011_tx_chars(struct uart_amba_port *uap, bool from_irq)
 	if (pl011_dma_tx_irq(uap))
 		return true;
 
+	/* 发送数据： 当缓存区不为空时 */
 	do {
+		/* 中断方式，且发送的字符达到fifo的一半深度，则跳过 */
 		if (likely(from_irq) && count-- == 0)
 			break;
 
+		/* 从循环缓冲区中获取字符并发送字符，如果发送失败，则跳出 */
 		if (!pl011_tx_char(uap, xmit->buf[xmit->tail], from_irq))
 			break;
 
+		/* 更新缓存区指针， 缓存区的大小为1page */
 		xmit->tail = (xmit->tail + 1) & (UART_XMIT_SIZE - 1);
 	} while (!uart_circ_empty(xmit));
 
+	/* 获取待发送的字符个数，如果小于阈值，则执行wakeup操作 */
 	if (uart_circ_chars_pending(xmit) < WAKEUP_CHARS)
+		/* port->client_ops->write_wakeup(port);  帮助唤醒一个tty
+		本质上是调用的 tty_port_default_wakeup 函数 */
 		uart_write_wakeup(&uap->port);
 
+	/* 发送缓存区为空，则停止发送 */
 	if (uart_circ_empty(xmit)) {
+		/* 清除发送掩码、失能发送中断，否则会一直触发发送中断 */
 		pl011_stop_tx(&uap->port);
 		return false;
 	}
@@ -1468,6 +1536,7 @@ static void check_apply_cts_event_workaround(struct uart_amba_port *uap)
 		return;
 
 	/* workaround to make sure that all bits are unlocked.. */
+	/* 清空所有的中断 */
 	pl011_write(0x00, uap, REG_ICR);
 
 	/*
@@ -1479,6 +1548,7 @@ static void check_apply_cts_event_workaround(struct uart_amba_port *uap)
 	pl011_read(uap, REG_ICR);
 }
 
+/* pl011中断处理函数：负责对所有的中断状态进行处理 */
 static irqreturn_t pl011_int(int irq, void *dev_id)
 {
 	struct uart_amba_port *uap = dev_id;
@@ -1487,19 +1557,25 @@ static irqreturn_t pl011_int(int irq, void *dev_id)
 	int handled = 0;
 
 	spin_lock_irqsave(&uap->port.lock, flags);
+	/* 读取中断状态 */
 	status = pl011_read(uap, REG_RIS) & uap->im;
+	/* 对中断状态进行处理 */
 	if (status) {
 		do {
+			/* 清除所有的中断 */
 			check_apply_cts_event_workaround(uap);
 
+			/* 写中断清除寄存器，清除除发送以及接收中断之外的中断 */
 			pl011_write(status & ~(UART011_TXIS|UART011_RTIS|
 					       UART011_RXIS),
 				    uap, REG_ICR);
 
+			/* 如果是接收中断 */
 			if (status & (UART011_RTIS|UART011_RXIS)) {
 				if (pl011_dma_rx_running(uap))
 					pl011_dma_rx_irq(uap);
 				else
+					/* 读字符 */
 					pl011_rx_chars(uap);
 			}
 			if (status & (UART011_DSRMIS|UART011_DCDMIS|
@@ -1508,9 +1584,11 @@ static irqreturn_t pl011_int(int irq, void *dev_id)
 			if (status & UART011_TXIS)
 				pl011_tx_chars(uap, true);
 
+			/* 如果超过连续中断处理次数，则跳出 */
 			if (pass_counter-- == 0)
 				break;
 
+			/* 读 原始中断状态 寄存器 */
 			status = pl011_read(uap, REG_RIS) & uap->im;
 		} while (status != 0);
 		handled = 1;
@@ -1656,8 +1734,10 @@ static void pl011_put_poll_char(struct uart_port *port,
 
 #endif /* CONFIG_CONSOLE_POLL */
 
+/* 硬件初始化函数 */
 static int pl011_hwinit(struct uart_port *port)
 {
+	/* 通过port获取amba_port结构体 */
 	struct uart_amba_port *uap =
 	    container_of(port, struct uart_amba_port, port);
 	int retval;
@@ -1675,6 +1755,7 @@ static int pl011_hwinit(struct uart_port *port)
 	uap->port.uartclk = clk_get_rate(uap->clk);
 
 	/* Clear pending error and receive interrupts */
+	/* 中断清理 */
 	pl011_write(UART011_OEIS | UART011_BEIS | UART011_PEIS |
 		    UART011_FEIS | UART011_RTIS | UART011_RXIS,
 		    uap, REG_ICR);
@@ -1683,13 +1764,18 @@ static int pl011_hwinit(struct uart_port *port)
 	 * Save interrupts enable mask, and enable RX interrupts in case if
 	 * the interrupt is used for NMI entry.
 	 */
+	/* 读 中断掩码设置与清理 寄存器 */
 	uap->im = pl011_read(uap, REG_IMSC);
+	/* 使能接收超时与接收中断 */
 	pl011_write(UART011_RTIM | UART011_RXIM, uap, REG_IMSC);
 
+	/* 获取平台数据 */
 	if (dev_get_platdata(uap->port.dev)) {
 		struct amba_pl011_data *plat;
 
+		/* 获取平台数据 */
 		plat = dev_get_platdata(uap->port.dev);
+		/* 初始化函数不为NULL，则调用 */
 		if (plat->init)
 			plat->init();
 	}
@@ -1717,10 +1803,13 @@ static void pl011_write_lcr_h(struct uart_amba_port *uap, unsigned int lcr_h)
 	}
 }
 
+/* 分配中断 */
 static int pl011_allocate_irq(struct uart_amba_port *uap)
 {
+	/* 设置中断掩码 */
 	pl011_write(uap->im, uap, REG_IMSC);
 
+	/* 注册中断以及中断处理函数 */
 	return request_irq(uap->port.irq, pl011_int, IRQF_SHARED, "uart-pl011", uap);
 }
 
@@ -1729,6 +1818,12 @@ static int pl011_allocate_irq(struct uart_amba_port *uap)
  * if initial RX DMA job failed, start in interrupt mode
  * as well.
  */
+/* 
+* 启用中断，仅在使用DMA时处理超时
+* 如果初始RX DMA任务失败，也启动中断模式
+* （意思是：如果DMA接收的初始任务失败，就退回到中断模式，也启用中断）
+ */
+/* 该函数打开除接收以及接收超时中断外的中断 */
 static void pl011_enable_interrupts(struct uart_amba_port *uap)
 {
 	unsigned long flags;
@@ -1737,6 +1832,7 @@ static void pl011_enable_interrupts(struct uart_amba_port *uap)
 	spin_lock_irqsave(&uap->port.lock, flags);
 
 	/* Clear out any spuriously appearing RX interrupts */
+	/* 清除接收相关中断 */
 	pl011_write(UART011_RTIS | UART011_RXIS, uap, REG_ICR);
 
 	/*
@@ -1745,16 +1841,29 @@ static void pl011_enable_interrupts(struct uart_amba_port *uap)
 	 * full to the threshold this can't happen and RXIS will now be
 	 * stuck off.  Drain the RX FIFO explicitly to fix this:
 	 */
+	/* 
+	* 只有当RX FIFO（接收FIFO）从低于触发阈值转变到高于触发阈值时，RXIS（接收中断状态）才会被置位。
+	* 如果RX FIFO已经满到触发阈值，这种转变就不会发生，RXIS将会保持关闭状态。
+	* 为了解决这个问题，需要显式地清空RX FIFO：
+	 */
+	/* 清空接收缓存 */
 	for (i = 0; i < uap->fifosize * 2; ++i) {
+		/* 如果接收fifo为空，则跳出 */
 		if (pl011_read(uap, REG_FR) & UART01x_FR_RXFE)
 			break;
 
+		/* 读数据寄存器的内容 */
 		pl011_read(uap, REG_DR);
 	}
 
+	/* 接收超时中断掩码 */
 	uap->im = UART011_RTIM;
+	/* 判断是否使能了DMA的接收，默认返回false */
 	if (!pl011_dma_rx_running(uap))
+		/* 接收中断掩码 */
 		uap->im |= UART011_RXIM;
+
+	/* 也即屏蔽接收相关中断，换句话说其他类型的中断都是打开了的 */
 	pl011_write(uap->im, uap, REG_IMSC);
 	spin_unlock_irqrestore(&uap->port.lock, flags);
 }
@@ -1775,6 +1884,7 @@ static void pl011_unthrottle_rx(struct uart_port *port)
 	spin_unlock_irqrestore(&uap->port.lock, flags);
 }
 
+/* pl011初始化函数 */
 static int pl011_startup(struct uart_port *port)
 {
 	struct uart_amba_port *uap =
@@ -1786,16 +1896,19 @@ static int pl011_startup(struct uart_port *port)
 	if (retval)
 		goto clk_dis;
 
+	/* 中断注册 */
 	retval = pl011_allocate_irq(uap);
 	if (retval)
 		goto clk_dis;
 
+	/* 写中断fifo级别 */
 	pl011_write(uap->vendor->ifls, uap, REG_IFLS);
 
 	spin_lock_irq(&uap->port.lock);
 
 	/* restore RTS and DTR */
 	cr = uap->old_cr & (UART011_CR_RTS | UART011_CR_DTR);
+	/* 接收、发送使能 */
 	cr |= UART01x_CR_UARTEN | UART011_CR_RXE | UART011_CR_TXE;
 	pl011_write(cr, uap, REG_CR);
 
@@ -1804,11 +1917,14 @@ static int pl011_startup(struct uart_port *port)
 	/*
 	 * initialise the old status of the modem signals
 	 */
+	/* 读取模式相关 */
 	uap->old_status = pl011_read(uap, REG_FR) & UART01x_FR_MODEM_ANY;
 
 	/* Startup DMA */
+	/* DMA相关 */
 	pl011_dma_startup(uap);
 
+	/* 使能除接收、接收超时中断外的中断 */
 	pl011_enable_interrupts(uap);
 
 	return 0;
@@ -1983,6 +2099,7 @@ pl011_set_termios(struct uart_port *port, struct ktermios *termios,
 	/*
 	 * Ask the core to calculate the divisor for us.
 	 */
+	/* 波特率获取 */
 	baud = uart_get_baud_rate(port, termios, old, 0,
 				  port->uartclk / clkdiv);
 #ifdef CONFIG_DMA_ENGINE
@@ -2037,6 +2154,7 @@ pl011_set_termios(struct uart_port *port, struct ktermios *termios,
 		pl011_enable_ms(port);
 
 	/* first, disable everything */
+	/* 失能串口 */
 	old_cr = pl011_read(uap, REG_CR);
 	pl011_write(0, uap, REG_CR);
 
@@ -2071,6 +2189,7 @@ pl011_set_termios(struct uart_port *port, struct ktermios *termios,
 			quot -= 2;
 	}
 	/* Set baud rate */
+	/* 设置波特率 */
 	pl011_write(quot & 0x3f, uap, REG_FBRD);
 	pl011_write(quot >> 6, uap, REG_IBRD);
 
@@ -2080,7 +2199,9 @@ pl011_set_termios(struct uart_port *port, struct ktermios *termios,
 	 * REG_FBRD & REG_IBRD.
 	 * ----------^----------^----------^----------^-----
 	 */
+	/* 设置行控制寄存器 */
 	pl011_write_lcr_h(uap, lcr_h);
+	/* 恢复控制寄存器的值 */
 	pl011_write(old_cr, uap, REG_CR);
 
 	spin_unlock_irqrestore(&port->lock, flags);
@@ -2139,12 +2260,13 @@ static int pl011_verify_port(struct uart_port *port, struct serial_struct *ser)
 		ret = -EINVAL;
 	return ret;
 }
-
+/* 直接操作硬件的接口 */
 static const struct uart_ops amba_pl011_pops = {
 	.tx_empty	= pl011_tx_empty,
 	.set_mctrl	= pl011_set_mctrl,
 	.get_mctrl	= pl011_get_mctrl,
 	.stop_tx	= pl011_stop_tx,
+	/* 开始发送xmit中的数据 */
 	.start_tx	= pl011_start_tx,
 	.stop_rx	= pl011_stop_rx,
 	.throttle	= pl011_throttle_rx,
@@ -2197,6 +2319,7 @@ static const struct uart_ops sbsa_uart_pops = {
 /* 保存了已初始化的uart_amba_port地址 */
 static struct uart_amba_port *amba_ports[UART_NR];
 
+/* 终端定义 */
 #ifdef CONFIG_SERIAL_AMBA_PL011_CONSOLE
 
 static void pl011_console_putchar(struct uart_port *port, int ch)
@@ -2209,6 +2332,7 @@ static void pl011_console_putchar(struct uart_port *port, int ch)
 	pl011_write(ch, uap, REG_DR);
 }
 
+/* 终端输出函数  直接操作寄存器进行输出 */
 static void
 pl011_console_write(struct console *co, const char *s, unsigned int count)
 {
@@ -2402,6 +2526,8 @@ static int pl011_console_match(struct console *co, char *name, int idx,
 }
 
 static struct uart_driver amba_reg;
+
+/* 终端结构体 */
 static struct console amba_console = {
 	.name		= "ttyAMA",
 	.write		= pl011_console_write,
@@ -2540,6 +2666,7 @@ static struct uart_driver amba_reg = {
 	.major			= SERIAL_AMBA_MAJOR,
 	.minor			= SERIAL_AMBA_MINOR,
 	.nr			= UART_NR,
+	/* 定义了终端 */
 	.cons			= AMBA_CONSOLE,
 };
 
@@ -2693,6 +2820,7 @@ static int pl011_probe(struct amba_device *dev, const struct amba_id *id)
 	/* 从设备商信息中获取基础信息并保存到port中 */
 	uap->reg_offset = vendor->reg_offset;
 	uap->vendor = vendor;
+	/*  */
 	uap->fifosize = vendor->get_fifosize(dev);
 	uap->port.iotype = vendor->access_32b ? UPIO_MEM32 : UPIO_MEM;
 	uap->port.irq = dev->irq[0];

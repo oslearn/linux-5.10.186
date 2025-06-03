@@ -74,6 +74,16 @@ EXPORT_SYMBOL(tty_chars_in_buffer);
  *	returned and data may be lost as there will be no flow control.
  */
  
+ /**
+ * tty_write_room - 写入队列空间
+ * @tty: 终端
+ *
+ * 返回当前可以排队到此设备的字节数。
+ * 结果应被视为保证，并且驱动程序不能提供一个稍后缩小的值，
+ * 缩小的值不能超过写入的字节数。
+ * 如果未提供方法，则始终返回 2K，并且由于没有流量控制，数据可能会丢失。
+ */
+/* 计算该该tty对应的xmit缓存区的剩余空间 */
 int tty_write_room(struct tty_struct *tty)
 {
 	if (tty->ops->write_room)

@@ -2742,6 +2742,19 @@ EXPORT_SYMBOL(vsnprintf);
  *
  * See the vsnprintf() documentation for format string extensions over C99.
  */
+/**
+ * vscnprintf - 格式化一个字符串并放入缓冲区
+ * @buf: 用于存放结果的缓冲区
+ * @size: 缓冲区的大小，包括结尾的空字符空间
+ * @fmt: 要使用的格式化字符串
+ * @args: 格式化字符串的参数
+ *
+ * 返回值是写入 @buf 的字符数，不包括结尾的 '\0'。如果 @size == 0，函数返回 0。
+ *
+ * 如果你还没有处理 va_list，请考虑使用 scnprintf()。
+ *
+ * 参见 vsnprintf() 文档，了解 C99 上的格式化字符串扩展。
+ */
 int vscnprintf(char *buf, size_t size, const char *fmt, va_list args)
 {
 	int i;

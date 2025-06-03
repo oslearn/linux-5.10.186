@@ -207,6 +207,7 @@ static inline void list_swap(struct list_head *entry1,
  * list_del_init - deletes entry from list and reinitialize it.
  * @entry: the element to delete from the list.
  */
+/* 也即将该条目从队列中删除，并初始化链表 */
 static inline void list_del_init(struct list_head *entry)
 {
 	__list_del_entry(entry);

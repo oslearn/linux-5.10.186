@@ -1066,6 +1066,7 @@ static int devmem_init_inode(void)
 	return 0;
 }
 
+/* 字符设备初始化 */
 static int __init chr_dev_init(void)
 {
 	int minor;
@@ -1097,4 +1098,5 @@ static int __init chr_dev_init(void)
 	return tty_init();
 }
 
+/* 文件系统初始化调用 */
 fs_initcall(chr_dev_init);

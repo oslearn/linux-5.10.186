@@ -9,6 +9,7 @@
 struct circ_buf {
 	char *buf;
 	int head;
+	/* 循环缓存区尾部，也即最先存储的数据 */
 	int tail;
 };
 

@@ -12,15 +12,28 @@
  * All fields are set by the printk code except for @seq, which is
  * set by the ringbuffer code.
  */
+/*
+ * 存储的每条消息的元信息。
+ *
+ * 除了 @seq 字段之外，所有字段都由 printk 代码设置，@seq 字段由环形缓冲区代码设置。
+ */
 struct printk_info {
+	/* 序列 */
 	u64	seq;		/* sequence number */
+	/* 时间 */
 	u64	ts_nsec;	/* timestamp in nanoseconds */
+	/* 数据长度 */
 	u16	text_len;	/* length of text message */
+	/* syslog设备 */
 	u8	facility;	/* syslog facility */
+	/* 内部记录标识 */
 	u8	flags:5;	/* internal record flags */
+	/* 系统log等级 */
 	u8	level:3;	/* syslog level */
+	/* 调用这个id */
 	u32	caller_id;	/* thread id or processor id */
 
+	/* 设备信息 */
 	struct dev_printk_info	dev_info;
 };
 
@@ -82,6 +95,11 @@ struct prb_desc_ring {
  *
  * @fail: Count of failed prb_reserve() calls where not even a data-less
  *        record was created.
+ */
+/*
+ * 表示 printk 环形缓冲区的高级结构。
+ *
+ * @fail: prb_reserve() 调用失败的次数，即使没有数据的记录也无法创建。
  */
 struct printk_ringbuffer {
 	struct prb_desc_ring	desc_ring;
@@ -229,6 +247,12 @@ enum desc_state {
  * Note: The specified external buffer must be of the size:
  *       2 ^ (descbits + avgtextbits)
  */
+/*
+ * 定义一个带有外部文本数据缓冲区的环形缓冲区。 与 DEFINE_PRINTKRB() 相同，但需要为文本数据指定一个外部缓冲区。
+ *
+ * 注意：指定的外部缓冲区的大小必须为：
+ *       2 ^ (descbits + avgtextbits)
+ */
 #define _DEFINE_PRINTKRB(name, descbits, avgtextbits, text_buf)			\
 static struct prb_desc _##name##_descs[_DESCS_COUNT(descbits)] = {				\
 	/* the initial head and tail */								\
@@ -291,6 +315,12 @@ _DEFINE_PRINTKRB(name, descbits, avgtextbits, &_##name##_text[0])
  *
  * @r:             The record to initialize.
  * @text_buf_size: The needed text buffer size.
+ */
+/**
+ * prb_rec_init_wd() - 初始化一个用于写入记录的缓冲区。
+ *
+ * @r:             要初始化的记录。
+ * @text_buf_size: 所需的文本缓冲区大小。
  */
 static inline void prb_rec_init_wr(struct printk_record *r,
 				   unsigned int text_buf_size)

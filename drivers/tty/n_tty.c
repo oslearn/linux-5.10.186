@@ -98,13 +98,13 @@
  */
 struct n_tty_data {
 	/* producer-published */
-	/* read_buf[]中下一次读取的索引 */
+	/* read_buf[]中下一次存储位置的索引 */
 	size_t read_head;
 	/* 已读取字符的索引，标识可供消费者使用的字符范围 */
 	size_t commit_head;
 	/* 在规范模式下，表示当前行的起始位置。 */
 	size_t canon_head;
-	/* 回显缓冲区中待回显字符的索引 */
+	/* 回显缓冲区中下一个用于存储字符的位置索引 */
 	size_t echo_head;
 	/* 回显缓冲区中已回显字符的索引，表示可供消费者读取的回显字符范围。 */
 	size_t echo_commit;
@@ -116,7 +116,7 @@ struct n_tty_data {
 	/* private to n_tty_receive_overrun (single-threaded) */
 	/* 发生溢出错误的时间戳 */
 	unsigned long overrun_time;
-	/* 移除错误次数统计 */
+	/* 溢出错误次数统计 */
 	int num_overrun;
 
 	/* non-atomic */
@@ -136,11 +136,11 @@ struct n_tty_data {
 	unsigned char push:1;
 
 	/* shared by producer and consumer */
-	/* 储接收到的字符的缓冲区 */
+	/* 储接收到的字符的缓冲区 4k大小 */
 	char read_buf[N_TTY_BUF_SIZE];
 	/* 256 位位图，用于记录 read_buf 中每个位置是否有待处理的字符 */
 	DECLARE_BITMAP(read_flags, N_TTY_BUF_SIZE);
-	/* 存储回显字符的缓冲区。 */
+	/* 存储回显字符的缓冲区。 4k大小 */
 	unsigned char echo_buf[N_TTY_BUF_SIZE];
 
 	/* consumer-published */
@@ -180,12 +180,14 @@ static inline unsigned char *read_buf_addr(struct n_tty_data *ldata, size_t i)
 	return &ldata->read_buf[i & (N_TTY_BUF_SIZE - 1)];
 }
 
+/* 获取回显缓存区指定索引的值 */
 static inline unsigned char echo_buf(struct n_tty_data *ldata, size_t i)
 {
 	smp_rmb(); /* Matches smp_wmb() in add_echo_byte(). */
 	return ldata->echo_buf[i & (N_TTY_BUF_SIZE - 1)];
 }
 
+/* 获取回显缓存区指定索引的地址 */
 static inline unsigned char *echo_buf_addr(struct n_tty_data *ldata, size_t i)
 {
 	return &ldata->echo_buf[i & (N_TTY_BUF_SIZE - 1)];
@@ -233,6 +235,17 @@ static void tty_copy(struct tty_struct *tty, void *to, size_t tail, size_t n)
  *		holds non-exclusive termios_rwsem
  */
 
+/**
+ * n_tty_kick_worker - 启动输入工作（如果需要）
+ * @tty: 终端
+ *
+ * 如果翻转缓冲区工作可能已经停止，则重新安排它
+ *
+ * 调用者持有独占 termios_rwsem
+ * 或者
+ * n_tty_read()/消费者路径：
+ *     持有非独占 termios_rwsem
+ */
 static void n_tty_kick_worker(struct tty_struct *tty)
 {
 	struct n_tty_data *ldata = tty->disc_data;
@@ -249,6 +262,8 @@ static void n_tty_kick_worker(struct tty_struct *tty)
 		 */
 		WARN_RATELIMIT(test_bit(TTY_LDISC_HALTED, &tty->flags),
 			       "scheduling buffer work for halted ldisc\n");
+		/* queue_work(system_unbound_wq, &port->buf.work);
+		也即启用了流程。在行规程缓存空间不足时，会立即唤醒port->buf.work工作任务 */
 		tty_buffer_restart_work(tty->port);
 	}
 }
@@ -273,10 +288,16 @@ static ssize_t chars_in_buffer(struct tty_struct *tty)
  *	that attach themselves to the master and rely on ASYNC
  *	IO must be woken up
  */
-
+/**
+ *  n_tty_write_wakeup  -  异步 I/O 通知器
+ *  @tty: tty 设备
+ *
+ *  ptys, 串口驱动等需要此函数。 因为附加到 master 上的进程并依赖于异步 I/O 的进程必须被唤醒。
+ */
 static void n_tty_write_wakeup(struct tty_struct *tty)
 {
 	clear_bit(TTY_DO_WRITE_WAKEUP, &tty->flags);
+	/* 唤醒异步io */
 	kill_fasync(&tty->fasync, SIGIO, POLL_OUT);
 }
 
@@ -346,6 +367,16 @@ static void n_tty_check_unthrottle(struct tty_struct *tty)
  *		caller holds non-exclusive termios_rwsem
  */
 
+/**
+ *  put_tty_queue      -  将字符添加到 tty 队列
+ *  @c: 字符
+ *  @ldata: n_tty 数据
+ *
+ *  将一个字符添加到 tty 的 read_buf 队列。
+ *
+ *  n_tty_receive_buf()/生产者路径：
+ *      调用者持有非独占的 termios_rwsem
+ */
 static inline void put_tty_queue(unsigned char c, struct n_tty_data *ldata)
 {
 	*read_buf_addr(ldata, ldata->read_head) = c;
@@ -363,6 +394,17 @@ static inline void put_tty_queue(unsigned char c, struct n_tty_data *ldata)
  *		 (or locking is not required)
  */
 
+/**
+ * reset_buffer_flags - 重置缓冲区状态
+ * @ldata: 要重置的线路规程数据
+ *
+ * 重置读取缓冲区计数器并清除标志。
+ * 从 n_tty_open() 和 n_tty_flush_buffer() 调用。
+ *
+ * 锁：调用者持有独占 termios_rwsem
+ *      （或者不需要锁）
+ */
+/* 重置线路规程数据 */
 static void reset_buffer_flags(struct n_tty_data *ldata)
 {
 	ldata->read_head = ldata->canon_head = ldata->read_tail = 0;
@@ -400,14 +442,29 @@ static void n_tty_packet_mode_flush(struct tty_struct *tty)
  *	Locking: ctrl_lock, exclusive termios_rwsem
  */
 
+/**
+ * n_tty_flush_buffer - 清理输入队列
+ * @tty: 终端设备
+ *
+ * 刷新输入缓冲区。当 tty 层想要刷新缓冲区（例如，在挂断时）或当 N_TTY
+ * 线路规程内部必须清理挂起的队列（例如，某些信号）时调用。
+ *
+ * 持有 termios_rwsem 以在重置缓冲区索引时排除生产者/消费者。
+ *
+ * 锁：ctrl_lock，独占 termios_rwsem
+ */
+/* 重置线路规程数据并restart工作任务 */
 static void n_tty_flush_buffer(struct tty_struct *tty)
 {
 	down_write(&tty->termios_rwsem);
+	/* 重置线路规程数据 */
 	reset_buffer_flags(tty->disc_data);
+	/* 如果ldisc缓存空间不足，。则restart工作任务tty->port->buf.work，也即flush_to_ldisc对应的工作任务 */
 	n_tty_kick_worker(tty);
 
 	if (tty->link)
 		n_tty_packet_mode_flush(tty);
+	/* 释放锁 */
 	up_write(&tty->termios_rwsem);
 }
 
@@ -459,7 +516,24 @@ static inline int is_continuation(unsigned char c, struct tty_struct *tty)
  *	Locking: should be called under the output_lock to protect
  *		 the column state and space left in the buffer
  */
+/**
+ * do_output_char - 输出一个字符
+ * @c: 字符 (或部分 Unicode 符号)
+ * @tty: 终端设备
+ * @space: tty 驱动程序写缓冲区中的可用空间
+ *
+ * 这是一个辅助函数，用于处理一个输出字符（包括特殊字符，如 TAB、CR、LF 等），
+ * 执行 OPOST 处理并将结果放入 tty 驱动程序的写缓冲区。
+ *
+ * 请注意，Linux 目前忽略 TABDLY、CRDLY、VTDLY、FFDLY 和 NLDLY。
+ * 它们在当今世界已不再相关。 如果您需要它们，请在此处添加它们。
+ *
+ * 返回已使用的缓冲区空间字节数；如果没有剩余空间，则返回 -1。
+ *
+ * 锁：应在 output_lock 下调用，以保护列状态和缓冲区中剩余的空间。
+ */
 
+/* 输出一个字符 */
 static int do_output_char(unsigned char c, struct tty_struct *tty, int space)
 {
 	struct n_tty_data *ldata = tty->disc_data;
@@ -469,6 +543,7 @@ static int do_output_char(unsigned char c, struct tty_struct *tty, int space)
 		return -1;
 
 	switch (c) {
+	/* 回车字符 */
 	case '\n':
 		if (O_ONLRET(tty))
 			ldata->column = 0;
@@ -476,11 +551,13 @@ static int do_output_char(unsigned char c, struct tty_struct *tty, int space)
 			if (space < 2)
 				return -1;
 			ldata->canon_column = ldata->column = 0;
+			/* 发送数据到state的xmit循环缓存区 */
 			tty->ops->write(tty, "\r\n", 2);
 			return 2;
 		}
 		ldata->canon_column = ldata->column;
 		break;
+	/* 换行符 */
 	case '\r':
 		if (O_ONOCR(tty) && ldata->column == 0)
 			return 0;
@@ -492,12 +569,14 @@ static int do_output_char(unsigned char c, struct tty_struct *tty, int space)
 		}
 		ldata->canon_column = ldata->column = 0;
 		break;
+	/*  */
 	case '\t':
 		spaces = 8 - (ldata->column & 7);
 		if (O_TABDLY(tty) == XTABS) {
 			if (space < spaces)
 				return -1;
 			ldata->column += spaces;
+			/* 写数据到state中的xmit循环缓存区，进行发送 */
 			tty->ops->write(tty, "        ", spaces);
 			return spaces;
 		}
@@ -535,6 +614,17 @@ static int do_output_char(unsigned char c, struct tty_struct *tty, int space)
  *		  tty layer write lock)
  */
 
+/**
+ * process_output - 输出后处理器
+ * @c: 字符 (或部分 Unicode 符号)
+ * @tty: 终端设备
+ *
+ * 使用 OPOST 处理输出一个字符。
+ * 当输出设备已满且必须重试该字符时，返回 -1。
+ *
+ * 锁：output_lock 用于保护列状态和剩余空间
+ *      (此外，此函数是从 tty 层写入锁下的 n_tty_write 调用的)
+ */
 static int process_output(unsigned char c, struct tty_struct *tty)
 {
 	struct n_tty_data *ldata = tty->disc_data;
@@ -542,7 +632,9 @@ static int process_output(unsigned char c, struct tty_struct *tty)
 
 	mutex_lock(&ldata->output_lock);
 
+	/* 计算该tty xmit剩余空间 */
 	space = tty_write_room(tty);
+	/* 通过tty->ops->write 写入到xmit */
 	retval = do_output_char(c, tty, space);
 
 	mutex_unlock(&ldata->output_lock);
@@ -581,6 +673,7 @@ static ssize_t process_output_block(struct tty_struct *tty,
 
 	mutex_lock(&ldata->output_lock);
 
+	/* 计算该tty的xmit的剩余空间 */
 	space = tty_write_room(tty);
 	if (space <= 0) {
 		mutex_unlock(&ldata->output_lock);
@@ -624,6 +717,7 @@ static ssize_t process_output_block(struct tty_struct *tty,
 		}
 	}
 break_out:
+	/*  保存长度为i的buf字符串到state中的xmit循环缓存区*/
 	i = tty->ops->write(tty, buf, i);
 
 	mutex_unlock(&ldata->output_lock);
@@ -655,6 +749,25 @@ break_out:
  *	Locking: callers must hold output_lock
  */
 
+/**
+ * process_echoes - 写入待处理的回显字符
+ * @tty: 终端设备
+ *
+ * 将先前缓冲的回显（和其他 ldisc 生成的）字符写入 tty。
+ *
+ * ldisc 生成的字符（包括回显）需要被缓冲，因为在大量程序输出期间，
+ * 驱动程序的写入缓冲区可能会填满。在这种情况下，直接回显到驱动程序
+ * 通常会失败，导致字符丢失并导致 ldisc 状态信息不匹配。
+ *
+ * 由于 ldisc 状态必须表示在写入时实际发送到驱动程序的字符，
+ * 因此，诸如列状态中的某些更改之类的操作也会保存在缓冲区中并在此处执行。
+ *
+ * 使用循环 FIFO 缓冲区，以便优先处理最近的字符。
+ * 此外，当使用前缀“^”回显控制字符时，该对被原子地处理，因此不会分离。
+ *
+ * 锁：调用者必须持有 output_lock
+ */
+/* 将ldisc 回显缓存中的数据写入到uart_state中的xmit发送循环缓存空间中 */
 static size_t __process_echoes(struct tty_struct *tty)
 {
 	struct n_tty_data *ldata = tty->disc_data;
@@ -662,12 +775,13 @@ static size_t __process_echoes(struct tty_struct *tty)
 	size_t tail;
 	unsigned char c;
 
-	/* 记录回写缓存的可用空间大小 */
+	/* 记录该tty对应的回写缓存xmit的可用空间大小 */
 	old_space = space = tty_write_room(tty);
 
 	/* 回写缓存中待处理字符的位置 */
 	tail = ldata->echo_tail;
 	while (MASK(ldata->echo_commit) != MASK(tail)) {
+		/* 读回显缓存区中的值 */
 		c = echo_buf(ldata, tail);
 		/* 如果当前字符为特殊操作码 */
 		if (c == ECHO_OP_START) {
@@ -686,7 +800,7 @@ static size_t __process_echoes(struct tty_struct *tty)
 			 * operation, get the next byte, which is either the
 			 * op code or a control character value.
 			 */
-			/* 获取真实的操作符 */
+			/* 读回显缓存区，获取真实的操作符 */
 			op = echo_buf(ldata, tail + 1);
 
 			switch (op) {
@@ -695,6 +809,7 @@ static size_t __process_echoes(struct tty_struct *tty)
 
 				if (MASK(ldata->echo_commit) == MASK(tail + 2))
 					goto not_yet_stored;
+				/* 读回显缓存区中的值 */
 				num_chars = echo_buf(ldata, tail + 2);
 
 				/*
@@ -717,6 +832,7 @@ static size_t __process_echoes(struct tty_struct *tty)
 				}
 				space -= num_bs;
 				while (num_bs--) {
+					/* 写入到发送xmit缓存中 */
 					tty_put_char(tty, '\b');
 					if (ldata->column > 0)
 						ldata->column--;
@@ -741,6 +857,7 @@ static size_t __process_echoes(struct tty_struct *tty)
 					no_space_left = 1;
 					break;
 				}
+				/* 写入到发送xmit缓存中 */
 				tty_put_char(tty, ECHO_OP_START);
 				ldata->column++;
 				space--;
@@ -793,6 +910,7 @@ OPOST 是 POSIX 终端标志之一，用于控制输出处理选项。该标志�
 			/* 直接将字符写入终端 */
 				if (!space)
 					break;
+				/* 写入到发送xmit缓存中 */
 				tty_put_char(tty, c);
 				space -= 1;
 			}
@@ -805,6 +923,7 @@ OPOST 是 POSIX 终端标志之一，用于控制输出处理选项。该标志�
 	 * data at the tail to prevent a subsequent overrun */
 	while (ldata->echo_commit > tail &&
 	       ldata->echo_commit - tail >= ECHO_DISCARD_WATERMARK) {
+		/* 读回显缓存区中的值 */
 		if (echo_buf(ldata, tail) == ECHO_OP_START) {
 			if (echo_buf(ldata, tail + 1) == ECHO_OP_ERASE_TAB)
 				tail += 3;
@@ -833,18 +952,35 @@ static void commit_echoes(struct tty_struct *tty)
 	/* Process committed echoes if the accumulated # of bytes
 	 * is over the threshold (and try again each time another
 	 * block is accumulated) */
+	/* 计算回显缓存中的字符数 */
 	nr = head - ldata->echo_tail;
+	/* 
+	nr < ECHO_COMMIT_WATERMARK: 如果当前可用的字节数小于 ECHO_COMMIT_WATERMARK（一个预定义的阈值），
+	则不提交。  这可以避免频繁提交少量数据，提高效率。
+
+	(nr % ECHO_BLOCK > old % ECHO_BLOCK):  这个条件检查新增的数据块是否超过一个阈值，如果 nr 和 old 
+	对 ECHO_BLOCK 取模后，nr 的结果大于 old 的结果，说明新增数据超过了一个 ECHO_BLOCK 的大小。
+
+	如果以上两个条件中的任何一个为真，则函数会释放互斥锁并返回，不进行提交。
+	 */
 	if (nr < ECHO_COMMIT_WATERMARK ||
 	    (nr % ECHO_BLOCK > old % ECHO_BLOCK)) {
 		mutex_unlock(&ldata->output_lock);
 		return;
 	}
 
+	/* 提交和处理回显数据： */
+
+	/* 将 echo_commit 更新为 head，表示所有新添加的数据都已准备好提交。 */
 	ldata->echo_commit = head;
+	/* 调用 __process_echoes 函数来实际处理回显数据。  __process_echoes 函数负责将缓冲区中的回显操作转换为终端上的实际输出。  
+	返回值 echoed 可能表示成功回显的字符数。 */
 	echoed = __process_echoes(tty);
 	mutex_unlock(&ldata->output_lock);
 
+	/* 检查是否成功回显了数据 (echoed 不为 0)  并且终端设备是否定义了 flush_chars 操作。 */
 	if (echoed && tty->ops->flush_chars)
+		/* 最终调用串口驱动函数从uart_state的xmit中将字符写入到串口fifo 并使能发送中断 */
 		tty->ops->flush_chars(tty);
 }
 
@@ -862,6 +998,7 @@ static void process_echoes(struct tty_struct *tty)
 	mutex_unlock(&ldata->output_lock);
 
 	if (echoed && tty->ops->flush_chars)
+		/* 最终调用串口驱动函数从uart_state的xmit中将字符写入到串口fifo 并使能发送中断 */
 		tty->ops->flush_chars(tty);
 }
 
@@ -888,8 +1025,16 @@ static void flush_echoes(struct tty_struct *tty)
  *	Add a character or operation byte to the echo buffer.
  */
 
+/**
+ *  add_echo_byte    -  向回显缓冲区添加一个字节
+ *  @c: 要回显的 Unicode 字节
+ *  @ldata: n_tty 数据
+ *
+ *  向回显缓冲区添加一个字符或操作字节。
+ */
 static inline void add_echo_byte(unsigned char c, struct n_tty_data *ldata)
 {
+	/* 往回显缓存区中写入数据 */
 	*echo_buf_addr(ldata, ldata->echo_head) = c;
 	smp_wmb(); /* Matches smp_rmb() in echo_buf(). */
 	ldata->echo_head++;
@@ -902,6 +1047,12 @@ static inline void add_echo_byte(unsigned char c, struct n_tty_data *ldata)
  *	Add an operation to the echo buffer to move back one column.
  */
 
+/**
+ *  echo_move_back_col - 添加操作以向后移动一列
+ *  @ldata: n_tty 数据
+ *
+ *  向回显缓冲区添加一个操作，使其后退一列。
+ */
 static void echo_move_back_col(struct n_tty_data *ldata)
 {
 	add_echo_byte(ECHO_OP_START, ldata);
@@ -916,6 +1067,12 @@ static void echo_move_back_col(struct n_tty_data *ldata)
  *	to the current column.
  */
 
+/**
+ *  echo_set_canon_col - 添加操作以设置规范列
+ *  @ldata: n_tty 数据
+ *
+ *  向回显缓冲区添加一个操作，将规范列设置为当前列。
+ */
 static void echo_set_canon_col(struct n_tty_data *ldata)
 {
 	add_echo_byte(ECHO_OP_START, ldata);
@@ -937,6 +1094,17 @@ static void echo_set_canon_col(struct n_tty_data *ldata)
  *	of columns.
  */
 
+/**
+ *  echo_erase_tab    -  添加操作以擦除制表符
+ *  @num_chars: 已使用的字符列数
+ *  @after_tab: 如果 num_chars 在之前的制表符之后开始，则为 true
+ *  @ldata: n_tty 数据
+ *
+ *  向回显缓冲区添加一个操作，以擦除制表符。
+ *
+ *  由擦除函数调用，该函数知道自上次制表符或输入开始以来已使用了多少字符列。
+ *  此信息稍后将与规范列（如果适用）一起使用，以返回正确的列数。
+ */
 static void echo_erase_tab(unsigned int num_chars, int after_tab,
 			   struct n_tty_data *ldata)
 {
@@ -964,6 +1132,16 @@ static void echo_erase_tab(unsigned int num_chars, int after_tab,
  *	This variant does not treat control characters specially.
  */
 
+/**
+ *  echo_char_raw   -  原始回显一个字符
+ *  @c: 要回显的 Unicode 字节
+ *  @ldata: 行规程数据
+ *
+ *  将用户输入回显到屏幕上。 只有当 L_ECHO(tty) 为真时才能调用此函数。
+ *  从驱动程序的 receive_buf 路径调用。
+ *
+ *  此变体不特殊处理控制字符。
+ */
 static void echo_char_raw(unsigned char c, struct n_tty_data *ldata)
 {
 	if (c == ECHO_OP_START) {
@@ -986,6 +1164,17 @@ static void echo_char_raw(unsigned char c, struct n_tty_data *ldata)
  *	(where X is the letter representing the control char).
  */
 
+/**
+ *  echo_char   -  回显一个字符
+ *  @c: 要回显的 Unicode 字节
+ *  @tty: 终端设备
+ *
+ *  将用户输入回显到屏幕上。 只有当 L_ECHO(tty) 为真时才能调用此函数。
+ *  从驱动程序的 receive_buf 路径调用。
+ *
+ *  此变体将控制字符标记为 "^X" 进行回显
+ *  （其中 X 是表示控制字符的字母）。
+ */
 static void echo_char(unsigned char c, struct tty_struct *tty)
 {
 	struct n_tty_data *ldata = tty->disc_data;
@@ -1318,6 +1507,20 @@ n_tty_receive_signal_char(struct tty_struct *tty, int signal, unsigned char c)
  *	Returns 1 if LNEXT was received, else returns 0
  */
 
+/**
+ *  n_tty_receive_char    -  执行处理
+ *  @tty: 终端设备
+ *  @c: 字符
+ *
+ *  处理从驱动程序接收的单个输入字符。
+ *  根据上面驱动程序的规则，这会相对于自身进行序列化。
+ *
+ *  n_tty_receive_buf()/生产者路径：
+ *      调用者持有非独占的 termios_rwsem
+ *      如果规范模式处于活动状态，则发布 canon_head
+ *
+ *  如果收到 LNEXT，则返回 1，否则返回 0
+ */
 static int
 n_tty_receive_char_special(struct tty_struct *tty, unsigned char c)
 {
@@ -1487,10 +1690,41 @@ n_tty_receive_char_fast(struct tty_struct *tty, unsigned char c)
 {
 	struct n_tty_data *ldata = tty->disc_data;
 
+	/* tty->stopped:  指示 TTY 是否被停止（例如通过 Ctrl-S）。
+
+	tty->flow_stopped:  指示 TTY 是否因为流控制被停止。
+
+	I_IXON(tty):  宏，检查 TTY 的输入模式是否启用了软件流控制（IXON）。  
+	IXON 表示启用 Start/Stop 字符（通常是 Ctrl-S 和 Ctrl-Q）进行流控制。
+
+	I_IXANY(tty):  宏，检查 TTY 的输入模式是否启用了 IXANY。  
+	如果启用了 IXANY，任何字符都可以重新启动 TTY。
+
+	这段代码的含义是：如果 TTY 当前被停止（tty->stopped 为真），但不是因为流控制被停
+	止（tty->flow_stopped 为假），并且启用了软件流控制（I_IXON(tty) 为真）和 IXANY（I_IXANY(tty) 为真），那么：
+
+	start_tty(tty):  重新启动 TTY。  这将允许 TTY 再次接收和处理字符。
+
+	process_echoes(tty): 处理任何挂起的回显。 */
 	if (tty->stopped && !tty->flow_stopped && I_IXON(tty) && I_IXANY(tty)) {
 		start_tty(tty);
 		process_echoes(tty);
 	}
+	/*  回显处理 */
+	/* 
+	L_ECHO(tty):  宏，检查 TTY 的本地模式是否启用了回显（ECHO）。  如果启用了回显，接收到的字符将被发送回终端。
+
+	如果启用了回显，那么：
+		- finish_erasing(ldata):  完成任何挂起的擦除操作。  这通常涉及删除终端上已经被回显的字符。
+		- if (ldata->canon_head == ldata->read_head):  检查是否正在开始一个新的规范行（canonical line）。
+		- ldata->canon_head:  指向规范行的起始位置。
+		- ldata->read_head:  指向读取位置。
+		- 如果 ldata->canon_head 等于 ldata->read_head，说明当前正在开始一个新的规范行。
+		- echo_set_canon_col(ldata):  记录当前光标的列位置，以便后续的回显可以正确地对齐。
+
+	echo_char(c, tty):  将字符 c 回显到终端。  这会将字符添加到回显队列中。
+	commit_echoes(tty):  将回显队列中的字符发送到终端。
+	*/
 	if (L_ECHO(tty)) {
 		finish_erasing(ldata);
 		/* Record the column of first canon char. */
@@ -1499,6 +1733,9 @@ n_tty_receive_char_fast(struct tty_struct *tty, unsigned char c)
 		echo_char(c, tty);
 		commit_echoes(tty);
 	}
+	/* put_tty_queue(c, ldata):  将字符 c 放入 TTY 的接收队列中。  
+	接收队列是 TTY 线路规程用于存储接收到的字符的缓冲区。  
+	put_tty_queue 函数负责将字符添加到队列中，并处理队列溢出等情况。 */
 	put_tty_queue(c, ldata);
 }
 
@@ -1686,42 +1923,64 @@ static void __receive_buf(struct tty_struct *tty, const unsigned char *cp,
 	/* 根据终端设备情况、判断是否需要进行预处理 */
 	bool preops = I_ISTRIP(tty) || (I_IUCLC(tty) && L_IEXTEN(tty));
 
+	/* 处理不同模式下的接收 */
 	if (ldata->real_raw)
 	/* 没有走该分支 */
+		/* 如果 TTY 处于真正的 raw 模式 (即完全不进行任何处理)，则调用 n_tty_receive_buf_real_raw 函数。 */
 		n_tty_receive_buf_real_raw(tty, cp, fp, count);
 	else if (ldata->raw || (L_EXTPROC(tty) && !preops))
+	/* ldata->raw:  如果 TTY 处于 raw 模式 (不进行规范模式处理，但可能进行一些输入/输出转换)，则调用 n_tty_receive_buf_raw 函数。 */
+	/* L_EXTPROC(tty): 检查是否设置了 EXTPROC 标志，该标志指示应该使用外部处理程序。 */
+	/* 如果设置了 EXTPROC 标志并且 preops 为假 (即不需要预处理)，则也调用 n_tty_receive_buf_raw 函数。 */
 	/* 下面的函数会进行符号判断 */
 		n_tty_receive_buf_raw(tty, cp, fp, count);
 	else if (tty->closing && !L_EXTPROC(tty))
+	/* tty->closing:  如果 TTY 正在关闭，并且没有设置 EXTPROC 标志，则调用 n_tty_receive_buf_closing 函数。 */
 		n_tty_receive_buf_closing(tty, cp, fp, count);
 	else {
+	/* 标准模式处理 */
 		if (ldata->lnext) {
+		/* ldata->lnext：如果设置了 lnext 标志 (通常由 \ 字符设置，用于转义下一个字符)，则执行特殊处理。 */
 			char flag = TTY_NORMAL;
 
 			if (fp)
 				flag = *fp++;
+
+			/* 调用 n_tty_receive_char_lnext 处理转义字符后的字符。 */
 			n_tty_receive_char_lnext(tty, *cp++, flag);
 			count--;
 		}
 
+		/* 如果没有启用预处理操作 (preops 为假) 并且没有启用奇偶校验标记 (I_PARMRK 为假)，则调用 n_tty_receive_buf_fast 
+		函数进行快速处理。否则，调用 n_tty_receive_buf_standard 函数进行标准处理。 */
 		if (!preops && !I_PARMRK(tty))
 			n_tty_receive_buf_fast(tty, cp, fp, count);
 		else
 			n_tty_receive_buf_standard(tty, cp, fp, count);
 
+		/* 刷新回显缓冲区，将字符回显到终端。 */
 		flush_echoes(tty);
+		/*  如果 TTY 驱动程序提供了 flush_chars 函数，则调用它来刷新字符。 */
 		if (tty->ops->flush_chars)
+			/* 最终调用串口驱动函数从uart_state的xmit中将字符写入到串口fifo 并使能发送中断 */
 			tty->ops->flush_chars(tty);
 	}
 
+	/* ldata->icanon:  如果 TTY 处于 canonical 模式 (即行缓冲模式)，并且没有设置 EXTPROC 标志，
+	则函数返回。这意味着 canonical 模式下的进一步处理将在其他地方进行。 */
 	if (ldata->icanon && !L_EXTPROC(tty))
 		return;
 
 	/* publish read_head to consumer */
+	/* 将 ldata->read_head 的值存储到 ldata->commit_head 中，这使得消费者 (例如读取 TTY 数据的进程) 可以看到新的数据。 */
 	smp_store_release(&ldata->commit_head, ldata->read_head);
 
+	/* 唤醒等待的进程 */
+	/* 检查是否有数据可供读取。 */
 	if (read_cnt(ldata)) {
+		/* 向注册了异步 I/O 的进程发送 SIGIO 信号。 */
 		kill_fasync(&tty->fasync, SIGIO, POLL_IN);
+		/* 唤醒等待在 tty->read_wait 队列上的进程，通知它们有数据可供读取。EPOLLIN 表示可以进行读取操作，EPOLLRDNORM 表示可以进行普通读取操作 */
 		wake_up_interruptible_poll(&tty->read_wait, EPOLLIN | EPOLLRDNORM);
 	}
 }
@@ -1802,27 +2061,64 @@ n_tty_receive_buf_common(struct tty_struct *tty, const unsigned char *cp,
 		 * read_tail (so this producer will not overwrite unread data)
 		 * 与*_copy_from_read_buf（）中的存储配对--确保消费者已将read_buf中的数据加载到新的read_tail（因此此生产者不会覆盖未读数据）
 		 */
+		/*
+		* 当设置了 PARMRK 时，每个输入字符最多可能占用读取缓冲区中的 3 个字符；
+		* 将可用缓冲区空间减少 3 倍。
+		*
+		* 如果我们正在进行输入规范化，并且没有挂起的换行符，
+		* 则允许字符不受限制地通过，以便处理擦除字符。
+		* 其他多余的字符将发出嘟嘟声。
+		*
+		* 与 *_copy_from_read_buf() 中的存储配对 -- 保证
+		* 消费者已将 read_buf 中的数据加载到新的 read_tail（因此此生产者不会覆盖未读数据）
+		*/
 		size_t tail = smp_load_acquire(&ldata->read_tail);
 
-		/* 感觉像是计算tty_buf的剩余空间 */
+		/* 感觉像是计算行规程缓存空间的剩余空间 */
 		room = N_TTY_BUF_SIZE - (ldata->read_head - tail);
+		/* 判断tty是否设置了parmrk标识 */
+		/* 
+		PARMRK 是一个与 TTY (电传打字机，或者更常见的终端设备)相关的标识，通常在配置终端的特殊字符处
+		理方式时使用。当 PARMRK 被设置（启用）时，它会影响终端如何处理带有奇偶校验错误的字符。
+
+		具体来说，如果 PARMRK 标志被启用，当终端接收到一个具有奇偶校验错误的字符时，它不会简单地丢弃或替换
+		该字符。相反，终端会用一个三字符序列来表示这个错误字符。这三个字符通常是：
+
+		1、\377 (八进制) 或 0xFF (十六进制):  也被称为 "mark" 字符，表示一个错误的开始。
+		2、具有奇偶校验错误的原始字符。
+		3、\377 (八进制) 或 0xFF (十六进制):  再次表示 "mark" 字符，标记错误的结束。
+		
+		这样做的好处是可以让应用程序更容易检测和处理具有奇偶校验错误的字符，而不是简单地忽略它们。  
+		应用程序可以通过检查输入流中的 \377 字符来识别潜在的错误字符。
+		需要注意的是，PARMRK 是一个历史特性，在现代系统中很少使用，因为大多数通信协议都提供了更可靠
+		的错误检测和纠正机制。但是，在某些旧的系统或需要与旧设备兼容的场景中，PARMRK 仍然可能被使用。
+		*/
 		if (I_PARMRK(tty))
 			room = (room + 2) / 3;
+
+		/* 预留一个NUl字符？ */
 		room--;
 		if (room <= 0) {
+			/* 如果启用了规范模式 (icanon) 并且 canon_head 等于 tail，则认为发生溢出。  这意味着应用程序还没有读取任何数据，因此缓冲区已满。*/
 			overflow = ldata->icanon && ldata->canon_head == tail;
 			if (overflow && room < 0)
+				/*  如果发生溢出且 room 小于 0，则减少 read_head 的值，从而丢弃一个字符。 */
 				ldata->read_head--;
+
+			/* 更新剩余room的空间 */
 			room = overflow;
+			/* 如果启用了流控制并且没有可用空间，则设置 no_room 标志 */
 			ldata->no_room = flow && !room;
 		} else
 			overflow = 0;
 
+		/* 确定要复制到缓冲区的字符数，这是 count 和 room 中的较小者 */
 		n = min(count, room);
 		if (!n)
 			break;
 
 		/* ignore parity errors if handling overflow */
+		/* 调用 __receive_buf 函数将字符复制到缓冲区。 如果发生溢出，或者 fp 为 NULL，或者标志不是 TTY_PARITY，则拷贝。 */
 		if (!overflow || !fp || *fp != TTY_PARITY)
 			__receive_buf(tty, cp, fp, n);
 
@@ -1830,12 +2126,16 @@ n_tty_receive_buf_common(struct tty_struct *tty, const unsigned char *cp,
 		if (fp)
 			fp += n;
 		count -= n;
+		/* 已经接收的字符数 */
 		rcvd += n;
+	/*  检查 TTY 线路规程是否正在更改。 如果是，则跳出循环。 */
 	} while (!test_bit(TTY_LDISC_CHANGING, &tty->flags));
 
+	/* 更新接收空间 */
 	tty->receive_room = room;
 
 	/* Unthrottle if handling overflow on pty */
+	/* 如果 TTY 设备是 PTY (伪终端)，则需要进行特殊处理 */
 	if (tty->driver->type == TTY_DRIVER_TYPE_PTY) {
 		if (overflow) {
 			tty_set_flow_change(tty, TTY_UNTHROTTLE_SAFE);
@@ -1843,6 +2143,7 @@ n_tty_receive_buf_common(struct tty_struct *tty, const unsigned char *cp,
 			__tty_set_flow_change(tty, 0);
 		}
 	} else
+		/* 检查是否需要进行流控制 */
 		n_tty_check_throttle(tty);
 
 	up_read(&tty->termios_rwsem);
@@ -1850,6 +2151,7 @@ n_tty_receive_buf_common(struct tty_struct *tty, const unsigned char *cp,
 	return rcvd;
 }
 
+/* 将指定数据保存到ldisc中，包括接受缓存以及回显缓存中 */
 static void n_tty_receive_buf(struct tty_struct *tty, const unsigned char *cp,
 			      char *fp, int count)
 {
@@ -2002,6 +2304,7 @@ static void n_tty_close(struct tty_struct *tty)
  *	until a close.
  */
 
+/* 打开该tty对应的线路规程缓存 */
 static int n_tty_open(struct tty_struct *tty)
 {
 	struct n_tty_data *ldata;
@@ -2055,6 +2358,22 @@ static inline int input_available_p(struct tty_struct *tty, int poll)
  *		read_tail published
  */
 
+/**
+ * copy_from_read_buf - 直接复制读取的数据
+ * @tty: 终端设备
+ * @kbp: 数据
+ * @nr: 数据大小
+ *
+ * 辅助函数，用于加速 n_tty_read。仅当 ICANON 关闭时调用；它直接从 tty 队列复制字符。
+ *
+ * 在 ldata->atomic_read_lock 信号量下调用。
+ *
+ * 如果成功复制了数据，但仍然有更多数据可获取，则返回 true。
+ *
+ * n_tty_read()/消费者路径：
+ *  调用者持有非独占的 termios_rwsem
+ *  read_tail 已发布
+ */
 static bool copy_from_read_buf(struct tty_struct *tty,
 				      unsigned char **kbp,
 				      size_t *nr)
@@ -2111,6 +2430,27 @@ static bool copy_from_read_buf(struct tty_struct *tty,
  *		read_tail published
  */
 
+/**
+ * canon_copy_from_read_buf - 以规范模式复制读取数据
+ * @tty: 终端设备
+ * @kbp: 数据
+ * @nr: 数据大小
+ *
+ * n_tty_read 的辅助函数。它仅在 ICANON 打开时调用；
+ * 它将一行输入复制到结果缓冲区，直到并包括行分隔符。
+ *
+ * 注意：当 termios 从非规范模式更改为规范模式，
+ * 并且读取缓冲区包含数据时，n_tty_set_termios() 模拟一个 EOF 推送
+ * （就像输入了 C-d 一样），_没有_缓冲区中的 DISABLED_CHAR。
+ * 这使得已经作为输入处理的数据可以立即作为输入使用，
+ * 即使尚未收到换行符。
+ *
+ * 在 atomic_read_lock 互斥锁下调用
+ *
+ * n_tty_read()/消费者路径：
+ *     调用者持有非独占 termios_rwsem
+ *     read_tail 已发布
+ */
 static bool canon_copy_from_read_buf(struct tty_struct *tty,
 				     unsigned char **kbp,
 				     size_t *nr)
@@ -2251,12 +2591,31 @@ static int job_control(struct tty_struct *tty, struct file *file)
  *		publishes read_tail
  */
 
+/**
+ * n_tty_read - tty 的读取函数
+ * @tty: tty 设备
+ * @file: 文件对象
+ * @buf: 用户空间缓冲区指针
+ * @nr: I/O 大小
+ *
+ * 为线路规程执行读取操作。我们可以保证线路规程不会在我们之下关闭，
+ * 但我们可能会得到多个并行读取器，并且必须自己处理这个问题。
+ * 我们也可能遇到挂断。总是在用户上下文中调用，可能会睡眠。
+ *
+ * 此代码必须确保永远不会在挂断时睡眠。
+ *
+ * n_tty_read()/消费者路径：
+ *     声明非独占 termios_rwsem
+ *     发布 read_tail
+ */
+/* 从tty对应的disc_data中读取数据到kbuf中，读取的最大长度为nr字节 */
 static ssize_t n_tty_read(struct tty_struct *tty, struct file *file,
 			  unsigned char *kbuf, size_t nr,
 			  void **cookie, unsigned long offset)
 {
 	struct n_tty_data *ldata = tty->disc_data;
 	unsigned char *kb = kbuf;
+	/* 定义一个wait函数 */
 	DEFINE_WAIT_FUNC(wait, woken_wake_function);
 	int c;
 	int minimum, time;
@@ -2271,6 +2630,12 @@ static ssize_t n_tty_read(struct tty_struct *tty, struct file *file,
 	 * If so, we still hold the atomic_read_lock and the
 	 * termios_rwsem, and can just continue to copy data.
 	 */
+	/*
+ * 这是先前开始的读取操作的延续吗？
+ *
+ * 如果是，我们仍然持有 atomic_read_lock 和 termios_rwsem，
+ * 并且可以继续复制数据。
+ */
 	if (*cookie) {
 		if (ldata->icanon && !L_EXTPROC(tty)) {
 			/*
@@ -2454,12 +2819,16 @@ static ssize_t n_tty_write(struct tty_struct *tty, struct file *file,
 			   const unsigned char *buf, size_t nr)
 {
 	const unsigned char *b = buf;
+	/* 一个等待队列项，用于在无法立即写入数据时将进程置于睡眠状态。  woken_wake_function  是唤醒函数  */
 	DEFINE_WAIT_FUNC(wait, woken_wake_function);
 	int c;
 	ssize_t retval = 0;
 
 	/* Job control check -- must be done at start (POSIX.1 7.1.1.4). */
+	/* 检查终端是否设置了 TOSTOP 标志，该标志表示当后台进程尝试写入终端时，应该向该进程发送一个 SIGTTOU 信号 */
+	/* file->f_op->write_iter != redirected_tty_write: 检查是否重定向了tty的写操作。 */
 	if (L_TOSTOP(tty) && file->f_op->write_iter != redirected_tty_write) {
+		/* 检查终端的状态是否发生了变化，例如是否接收到了一个信号。如果发生了变化，则返回一个错误码（ */
 		retval = tty_check_change(tty);
 		if (retval)
 			return retval;
@@ -2468,8 +2837,10 @@ static ssize_t n_tty_write(struct tty_struct *tty, struct file *file,
 	down_read(&tty->termios_rwsem);
 
 	/* Write out any echoed characters that are still pending */
+	/*  处理回显字符 */
 	process_echoes(tty);
 
+	/*  将指定等待队列条目添加到等待队列中 */
 	add_wait_queue(&tty->write_wait, &wait);
 	while (1) {
 		if (signal_pending(current)) {
@@ -2481,7 +2852,9 @@ static ssize_t n_tty_write(struct tty_struct *tty, struct file *file,
 			break;
 		}
 		if (O_OPOST(tty)) {
+		/* 是否启动输出处理 */
 			while (nr > 0) {
+				/* 处理输出块，例如将换行符转换为回车换行符。 */
 				ssize_t num = process_output_block(tty, b, nr);
 				if (num < 0) {
 					if (num == -EAGAIN)
@@ -2494,17 +2867,20 @@ static ssize_t n_tty_write(struct tty_struct *tty, struct file *file,
 				if (nr == 0)
 					break;
 				c = *b;
+				/*  处理单个字符的输出，例如执行换行、回车等操作。 */
 				if (process_output(c, tty) < 0)
 					break;
 				b++; nr--;
 			}
 			if (tty->ops->flush_chars)
+				/* 最终调用串口驱动函数从uart_state的xmit中将字符写入到串口fifo 并使能发送中断 */
 				tty->ops->flush_chars(tty);
 		} else {
 			struct n_tty_data *ldata = tty->disc_data;
 
 			while (nr > 0) {
 				mutex_lock(&ldata->output_lock);
+				/* 将nr长度的b字符串保存到state中的xmit循环缓存区中 */
 				c = tty->ops->write(tty, b, nr);
 				mutex_unlock(&ldata->output_lock);
 				if (c < 0) {
@@ -2525,6 +2901,7 @@ static ssize_t n_tty_write(struct tty_struct *tty, struct file *file,
 		}
 		up_read(&tty->termios_rwsem);
 
+		/* 将进程置于睡眠状态，直到终端设备准备好接收更多数据或超时。   */
 		wait_woken(&wait, TASK_INTERRUPTIBLE, MAX_SCHEDULE_TIMEOUT);
 
 		down_read(&tty->termios_rwsem);
@@ -2597,6 +2974,7 @@ static unsigned long inq_canon(struct n_tty_data *ldata)
 	return nr;
 }
 
+/* io控制函数 */
 static int n_tty_ioctl(struct tty_struct *tty, struct file *file,
 		       unsigned int cmd, unsigned long arg)
 {
@@ -2619,19 +2997,26 @@ static int n_tty_ioctl(struct tty_struct *tty, struct file *file,
 	}
 }
 
+/* 线路规程处理函数 */
 static struct tty_ldisc_ops n_tty_ops = {
 	.magic           = TTY_LDISC_MAGIC,
 	.name            = "n_tty",
+	/* 分配一个 n_tty_data 结构体空间并关联到tty */
 	.open            = n_tty_open,
+	/* 释放 n_tty_data 空间 */
 	.close           = n_tty_close,
+	/* 重置线路规程的数据 */
 	.flush_buffer    = n_tty_flush_buffer,
 	.read            = n_tty_read,
 	.write           = n_tty_write,
 	.ioctl           = n_tty_ioctl,
 	.set_termios     = n_tty_set_termios,
 	.poll            = n_tty_poll,
+	/* 将指定数据保存到ldisc中，包括接受缓存以及回显缓存中 */
 	.receive_buf     = n_tty_receive_buf,
+	/* 唤醒异步io */
 	.write_wakeup    = n_tty_write_wakeup,
+	/* 将指定数据保存到ldisc中，包括接受缓存以及回显缓存中 这里会进行流控 */
 	.receive_buf2	 = n_tty_receive_buf2,
 };
 
@@ -2652,5 +3037,6 @@ EXPORT_SYMBOL_GPL(n_tty_inherit_ops);
 
 void __init n_tty_init(void)
 {
+	/* 注册线路规程处理函数 */
 	tty_register_ldisc(N_TTY, &n_tty_ops);
 }

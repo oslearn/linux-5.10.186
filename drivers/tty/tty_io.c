@@ -481,6 +481,7 @@ static const struct file_operations tty_fops = {
 	.poll		= tty_poll,
 	.unlocked_ioctl	= tty_ioctl,
 	.compat_ioctl	= tty_compat_ioctl,
+	/* 开启一个tty设备 */
 	.open		= tty_open,
 	.release	= tty_release,
 	.fasync		= tty_fasync,
@@ -525,7 +526,13 @@ extern void tty_sysctl_init(void);
  *	informs the line discipline if present that the driver is ready
  *	to receive more output data.
  */
-
+/**
+ *  tty_wakeup    -   请求更多数据
+ *  @tty: 终端
+ *
+ *  tty 唤醒的内部和外部辅助函数。  如果存在行规程（line discipline），
+ *  此函数会通知它驱动程序已准备好接收更多输出数据。
+ */
 void tty_wakeup(struct tty_struct *tty)
 {
 	struct tty_ldisc *ld;
@@ -844,6 +851,14 @@ static void tty_update_time(struct timespec64 *time)
  * data or clears the cookie. The cookie may be something that the
  * ldisc maintains state for and needs to free.
  */
+/*
+ * 循环调用线路规程 (ldisc) 的 ->read() 函数，直到我们获取了线路规程提供的所有数据。
+ *
+ * "cookie" 是线路规程的 read 函数可以填充的一个值，用于告知我们还有更多数据可以获取。
+ *
+ * 我们承诺会持续调用线路规程，直到它停止返回数据或者清除 "cookie"。
+ * 这个 "cookie" 可能是线路规程用于维护状态的信息，并且可能需要释放。
+ */
 static int iterate_tty_read(struct tty_ldisc *ld, struct tty_struct *tty,
 		struct file *file, struct iov_iter *to)
 {
@@ -851,12 +866,14 @@ static int iterate_tty_read(struct tty_ldisc *ld, struct tty_struct *tty,
 	void *cookie = NULL;
 	unsigned long offset = 0;
 	char kernel_buf[64];
+	/* 要读取的字节数 */
 	size_t count = iov_iter_count(to);
 
 	do {
 		int size, copied;
 
 		size = count > sizeof(kernel_buf) ? sizeof(kernel_buf) : count;
+		/* 持续读线路规程中的数据到kernel_buf中 */
 		size = ld->ops->read(tty, file, kernel_buf, size, &cookie, offset);
 		if (!size)
 			break;
@@ -877,8 +894,11 @@ static int iterate_tty_read(struct tty_ldisc *ld, struct tty_struct *tty,
 			break;
 		}
 
+		/* 保存拷贝出来的数据 */
 		copied = copy_to_iter(kernel_buf, size, to);
+		/*  */
 		offset += copied;
+		/* 剩余读取字符数 */
 		count -= copied;
 
 		/*
@@ -929,12 +949,15 @@ static ssize_t tty_read(struct kiocb *iocb, struct iov_iter *to)
 
 	/* We want to wait for the line discipline to sort out in this
 	   situation */
+	   /* 获取线路规程读信号量 */
 	ld = tty_ldisc_ref_wait(tty);
 	if (!ld)
 		return hung_up_tty_read(iocb, to);
 	i = -EIO;
 	if (ld->ops->read)
+		/* 遍历tty内容进行读取 */
 		i = iterate_tty_read(ld, tty, file, to);
+	/* 释放线路规程引用 */
 	tty_ldisc_deref(ld);
 
 	if (i > 0)
@@ -970,6 +993,7 @@ static inline ssize_t do_tty_write(
 	struct file *file,
 	struct iov_iter *from)
 {
+	/* 计算要写入的字符个数 */
 	size_t count = iov_iter_count(from);
 	ssize_t ret, written = 0;
 	unsigned int chunk;
@@ -1007,12 +1031,14 @@ static inline ssize_t do_tty_write(
 		if (chunk < 1024)
 			chunk = 1024;
 
+		/* 分配空间 */
 		buf_chunk = kmalloc(chunk, GFP_KERNEL);
 		if (!buf_chunk) {
 			ret = -ENOMEM;
 			goto out;
 		}
 		kfree(tty->write_buf);
+		/* 设置通过tty要下的数据量 */
 		tty->write_cnt = chunk;
 		tty->write_buf = buf_chunk;
 	}
@@ -1068,6 +1094,7 @@ out:
  * We must still hold the BTM and test the CLOSING flag for the moment.
  */
 
+/* 将msg长度的字符保存到state中的xmit循环缓存区中进行发送 */
 void tty_write_message(struct tty_struct *tty, char *msg)
 {
 	if (tty) {
@@ -1098,8 +1125,23 @@ void tty_write_message(struct tty_struct *tty, char *msg)
  *	write method will not be invoked in parallel for each device.
  */
 
+/**
+ *  tty_write - tty 设备文件的写方法
+ *  @file: tty 文件指针
+ *  @buf: 要写入的用户数据
+ *  @count: 要写入的字节数
+ *  @ppos: 未使用
+ *
+ *  通过线路规程将数据写入 tty 设备。
+ *
+ *  锁定:
+ *      根据需要锁定线路规程
+ *      对 tty 驱动程序的写入由 atomic_write_lock 序列化
+ *  然后将数据分块处理到设备。 不会为每个设备并行调用线路规程写方法。
+ */
 static ssize_t file_tty_write(struct file *file, struct kiocb *iocb, struct iov_iter *from)
 {
+	/* 根据文件获取对应的tty */
 	struct tty_struct *tty = file_tty(file);
  	struct tty_ldisc *ld;
 	ssize_t ret;
@@ -1174,6 +1216,7 @@ int tty_send_xchar(struct tty_struct *tty, char ch)
 	down_read(&tty->termios_rwsem);
 	if (was_stopped)
 		start_tty(tty);
+	/* 将ch字符保存到state中的xmit循环缓存区中准备发送 */
 	tty->ops->write(tty, &ch, 1);
 	if (was_stopped)
 		stop_tty(tty);
@@ -1306,6 +1349,16 @@ EXPORT_SYMBOL_GPL(tty_standard_install);
  *
  *	Locking: tty_mutex for now
  */
+/**
+ * tty_driver_install_tty() - 在驱动程序中安装一个 tty 条目
+ * @driver: tty 的驱动程序
+ * @tty:  tty 对象
+ *
+ * 将一个 tty 对象安装到驱动程序表中。在调用此函数时，tty->index 字段将会被设置。
+ * 此方法负责确保分配和配置任何需要的额外结构。
+ *
+ * 锁：目前使用 tty_mutex
+ */
 static int tty_driver_install_tty(struct tty_driver *driver,
 						struct tty_struct *tty)
 {
@@ -1399,7 +1452,33 @@ static int tty_reopen(struct tty_struct *tty)
  *
  *	Return: returned tty structure
  */
-
+/**
+ *  tty_init_dev        -   初始化一个 tty 设备
+ *  @driver: 尝试打开的设备对应的驱动
+ *  @idx: 设备索引
+ *
+ *  准备一个 tty 设备。 这可能不是一个“新的”干净的设备，
+ *  也可能是一个活动的设备。 由于这个原因，pty 驱动程序需要特殊的
+ *  处理。
+ *
+ *  锁定：
+ *      该函数在 tty_mutex 下被调用，该 mutex
+ *  保护我们免受 tty 结构或驱动程序本身消失的影响。
+ *
+ *  退出时，tty 设备已附加线路规程，并且
+ *  引用计数为 1。 如果为 pty/tty 使用创建了一对，
+ *  并且另一个是 pty 主设备，那么它的引用计数也为 1。
+ *
+ * WSH 06/09/97：重写以消除竞争并在
+ * 失败的打开后正确清理。 新代码使用互斥锁保护打开，所以它
+ * 真的很简单。 互斥锁锁定可以放松
+ * 重新打开 tty 的（最常见）情况。
+ *
+ *  Return: 返回 tty 结构
+ */
+/* 
+也即初始化一个索引为idx的设备，该设备对应的驱动为driver
+ */
 struct tty_struct *tty_init_dev(struct tty_driver *driver, int idx)
 {
 	struct tty_struct *tty;
@@ -1416,6 +1495,7 @@ struct tty_struct *tty_init_dev(struct tty_driver *driver, int idx)
 	if (!try_module_get(driver->owner))
 		return ERR_PTR(-ENODEV);
 
+	/* 分配tty结构体并初始化 */
 	tty = alloc_tty_struct(driver, idx);
 	if (!tty) {
 		retval = -ENOMEM;
@@ -1423,6 +1503,9 @@ struct tty_struct *tty_init_dev(struct tty_driver *driver, int idx)
 	}
 
 	tty_lock(tty);
+	/* 建立tty_driver与tty之间的关系  
+	1、建立tty_struct与uart_state联系
+	2、在tty_driver->ttys[tty->index] = tty; */
 	retval = tty_driver_install_tty(driver, tty);
 	if (retval < 0)
 		goto err_free_tty;
@@ -2022,6 +2105,20 @@ EXPORT_SYMBOL_GPL(tty_kopen);
  *	  - concurrent tty driver removal w/ lookup
  *	  - concurrent tty removal from driver table
  */
+/**
+ *  tty_open_by_driver    -   打开一个 tty 设备
+ *  @device: 要打开的设备的 dev_t
+ *  @filp: 指向 tty 的文件指针
+ *
+ *  执行驱动程序查找，检查重新打开，否则执行首次 tty 初始化。
+ *
+ *  返回锁定的已初始化或重新打开的 &tty_struct
+ *
+ *  声明全局 tty_mutex 以序列化：
+ *    - 并发的首次 tty 初始化
+ *    - 并发的 tty 驱动程序移除与查找
+ *    - 并发的从驱动程序表中移除 tty
+ */
 static struct tty_struct *tty_open_by_driver(dev_t device,
 					     struct file *filp)
 {
@@ -2098,6 +2195,7 @@ out:
  *	tty_mutex
  */
 
+/* 打开一个tty设备 */
 static int tty_open(struct inode *inode, struct file *filp)
 {
 	struct tty_struct *tty;
@@ -2743,6 +2841,7 @@ long tty_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 			return retval;
 	}
 	if (tty->ops->ioctl) {
+		/* 走tty的io控制流程 */
 		retval = tty->ops->ioctl(tty, cmd, arg);
 		if (retval != -ENOIOCTLCMD)
 			return retval;
@@ -2752,6 +2851,7 @@ long tty_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 		return hung_up_tty_ioctl(file, cmd, arg);
 	retval = -EINVAL;
 	if (ld->ops->ioctl) {
+		/* 走行规程控制流程 */
 		retval = ld->ops->ioctl(tty, file, cmd, arg);
 		if (retval == -ENOIOCTLCMD)
 			retval = -ENOTTY;
@@ -3072,12 +3172,14 @@ struct tty_struct *alloc_tty_struct(struct tty_driver *driver, int idx)
 {
 	struct tty_struct *tty;
 
+	/* 为指定呃tty_driver分配tty结构体 */
 	tty = kzalloc(sizeof(*tty), GFP_KERNEL);
 	if (!tty)
 		return NULL;
 
 	kref_init(&tty->kref);
 	tty->magic = TTY_MAGIC;
+	/* 设置tty线路规程  也即tty->ldisc = ld; */
 	if (tty_ldisc_init(tty)) {
 		kfree(tty);
 		return NULL;
@@ -3124,6 +3226,7 @@ int tty_put_char(struct tty_struct *tty, unsigned char ch)
 {
 	if (tty->ops->put_char)
 		return tty->ops->put_char(tty, ch);
+	/* 将字符ch保存到uart_state的xmit循环缓存区中进行发送 */
 	return tty->ops->write(tty, &ch, 1);
 }
 EXPORT_SYMBOL_GPL(tty_put_char);

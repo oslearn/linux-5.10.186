@@ -1345,6 +1345,41 @@ static struct prb_desc *desc_reopen_last(struct prb_desc_ring *desc_ring,
  *            where concatenation begins and writers should update
  *            @r->info->text_len after concatenating.
  */
+/**
+ * prb_reserve_in_last() - 重新预留并扩展环形缓冲区中最新记录使用的空间。
+ *
+ * @e:         要设置的条目结构体。
+ * @rb:        要在其中重新预留和扩展数据的环形缓冲区。
+ * @r:         用于分配缓冲区的记录结构体。
+ * @caller_id: 调用者的调用者 ID（预留写入者）。
+ * @max_size:  如果扩展后的大小大于此值，则失败。
+ *
+ * 这是提供给写入者用于重新预留和扩展数据的公共函数。
+ *
+ * 写入者通过设置 @r 的 @text_buf_size 字段来指定要扩展的文本大小（而不是新的总大小）。
+ * 为了确保 @r 的正确初始化，应使用 prb_rec_init_wr()。
+ *
+ * 如果 @caller_id 与最新记录的调用者 ID 不匹配，此函数将失败。
+ * 在这种情况下，调用者必须使用 prb_reserve() 预留新数据。
+ *
+ * 上下文：任何上下文。成功时禁用本地中断。
+ * 返回值：如果可以扩展文本数据，则返回 true；否则返回 false。
+ *
+ * 成功时：
+ *
+ *   - @r->text_buf 指向整个文本缓冲区的开头。
+ *
+ *   - @r->text_buf_size 设置为缓冲区的新总大小。
+ *
+ *   - @r->info 不会被触及，以便可以使用 @r->info->text_len 来追加文本。
+ *
+ *   - 可以对 @e 使用 prb_record_text_space() 来查询新的实际使用空间。
+ *
+ * 重要提示：所有 @r->info 字段都将使用记录的当前值进行设置。
+ *            即 @r->info->text_len 将小于 @text_buf_size。
+ *            写入者可以使用 @r->info->text_len 来知道连接从哪里开始，
+ *            并且写入者应在连接后更新 @r->info->text_len。
+ */
 bool prb_reserve_in_last(struct prb_reserved_entry *e, struct printk_ringbuffer *rb,
 			 struct printk_record *r, u32 caller_id, unsigned int max_size)
 {
@@ -1477,6 +1512,27 @@ static void desc_make_final(struct prb_desc_ring *desc_ring, unsigned long id)
  *            order for data to be readable and/or extended. Its value
  *            is initialized to 0.
  */
+/**
+ * prb_reserve() - 在环形缓冲区中预留空间。
+ *
+ * @e:  要设置的条目结构体。
+ * @rb: 要在其中预留数据的环形缓冲区。
+ * @r:  要为其分配缓冲区的记录结构体。
+ *
+ * 这是可供写入者使用的公共函数，用于预留数据。
+ *
+ * 写入者通过设置 @r 的 @text_buf_size 字段来指定要预留的文本大小。
+ * 为了确保 @r 的正确初始化，应使用 prb_rec_init_wr()。
+ *
+ * 上下文：任何上下文。 成功时禁用本地中断。
+ * 返回值：如果至少可以分配文本数据，则返回 true，否则返回 false。
+ *
+ * 成功时，@r 的 @info 和 @text_buf 字段将由此函数设置，并且应在提交之前由写入者填充。
+ * 同样在成功时，prb_record_text_space() 可以用于 @e 来查询文本数据块的实际使用空间。
+ *
+ * 重要提示：@info->text_len 需要由写入者正确设置，以便数据可读和/或可扩展。
+ *            其值初始化为 0。
+ */
 bool prb_reserve(struct prb_reserved_entry *e, struct printk_ringbuffer *rb,
 		 struct printk_record *r)
 {
@@ -1600,6 +1656,24 @@ static void _prb_commit(struct prb_reserved_entry *e, unsigned long state_val)
 	 *       matching
 	 *    MB desc_reserve:D to desc_make_final:A
 	 */
+/*
+ * 将描述符设置为已提交状态。 关于为什么使用 cmpxchg() 而不是 set()，请参阅 "ABA Issues"。
+ *
+ * 1. 保证所有记录数据在描述符状态存储为已提交状态之前存储。 写内存屏障足以满足这一点。 这与 desc_read:B 和 desc_reopen_last:A 配对。
+ *
+ * 2. 保证描述符状态在重新检查头 ID 之前存储为已提交状态，以便可能最终确定此描述符。 这与 desc_reserve:D 配对。
+ *
+ *    内存屏障涉及：
+ *
+ *    如果 prb_commit:A 从 desc_reserve:D 读取，则
+ *    desc_make_final:A 从 _prb_commit:B 读取。
+ *
+ *    依赖于：
+ *
+ *    MB _prb_commit:B 到 prb_commit:A
+ *       匹配
+ *    MB desc_reserve:D 到 desc_make_final:A
+ */
 	if (!atomic_long_try_cmpxchg(&d->state_var, &prev_state_val,
 			DESC_SV(e->id, state_val))) { /* LMM(_prb_commit:B) */
 		WARN_ON_ONCE(1);
@@ -1624,6 +1698,20 @@ static void _prb_commit(struct prb_reserved_entry *e, unsigned long state_val)
  * immediately.
  *
  * Context: Any context. Enables local interrupts.
+ */
+/**
+ * prb_commit() - 将（之前预留的）数据提交到环形缓冲区。
+ *
+ * @e: 包含预留数据信息的条目。
+ *
+ * 这是写入者可用的公共函数，用于提交数据。
+ *
+ * 请注意，在数据被最终确定之前，读者无法访问它。
+ * 最终确定会在为下一个记录预留空间时自动发生。
+ *
+ * 有关立即最终确定的此函数的版本，请参见 prb_final_commit()。
+ *
+ * 上下文：任何上下文。 启用本地中断。
  */
 void prb_commit(struct prb_reserved_entry *e)
 {
@@ -1656,6 +1744,19 @@ void prb_commit(struct prb_reserved_entry *e)
  * this data using prb_reserve_in_last().
  *
  * Context: Any context. Enables local interrupts.
+ */
+/**
+ * prb_final_commit() - 提交并最终确定（之前预留的）数据到环形缓冲区。
+ *
+ * @e: 包含预留数据信息的条目。
+ *
+ * 这是写入者可用的公共函数，用于提交+最终确定数据。
+ *
+ * 通过最终确定，数据将立即对读取者可用。
+ *
+ * 只有在不打算使用 prb_reserve_in_last() 扩展此数据的情况下，才应使用此函数。
+ *
+ * 上下文：任何上下文。 启用本地中断。
  */
 void prb_final_commit(struct prb_reserved_entry *e)
 {
@@ -2032,6 +2133,22 @@ u64 prb_next_seq(struct printk_ringbuffer *rb)
  * This must match the initialization of DEFINE_PRINTKRB().
  *
  * Context: Any context.
+ */
+/**
+ * prb_init() - 初始化一个环形缓冲区，使用提供的外部缓冲区。
+ *
+ * @rb:       要初始化的环形缓冲区。
+ * @text_buf: 用于存储文本数据的数据缓冲区。
+ * @textbits: @text_buf 的大小，表示为 2 的幂。
+ * @descs:    用于存储环形缓冲区记录的描述符缓冲区。
+ * @descbits: @descs 项目的数量，表示为 2 的幂。
+ * @infos:    用于存储环形缓冲区记录的 printk_info 缓冲区。
+ *
+ * 这是提供给写入器的公共函数，用于在运行时使用提供的缓冲区设置环形缓冲区。
+ *
+ * 这必须与 DEFINE_PRINTKRB() 的初始化相匹配。
+ *
+ * 上下文：任何上下文。
  */
 void prb_init(struct printk_ringbuffer *rb,
 	      char *text_buf, unsigned int textbits,

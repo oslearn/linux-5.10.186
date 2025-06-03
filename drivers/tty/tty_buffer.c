@@ -169,6 +169,7 @@ static struct tty_buffer *tty_buffer_alloc(struct tty_port *port, size_t size)
 	/* Round the buffer size out */
 	size = __ALIGN_MASK(size, TTYB_ALIGN_MASK);
 
+	/* 如果需要分配的空间小于buf的最小size，则从free中直接取一个空闲的 */
 	if (size <= MIN_TTYB_SIZE) {
 		/* 取出第一个free的node */
 		free = llist_del_first(&port->buf.free);
@@ -282,6 +283,18 @@ void tty_buffer_flush(struct tty_struct *tty, struct tty_ldisc *ld)
  * 这里有两种情况会进入，1、需要的buffer的标识发生改变、2、空间用完了
  * 因此这里会分配空间，正常情况下会从private中取一个新的tty_buffer，否则使用malloc分配一个新的。返回可使用的空间大小
  */
+/**
+ * tty_buffer_request_room     -  根据需要增长 tty 缓冲区
+ * @port: tty 端口
+ * @size: 期望的大小
+ * @flags: 如果分配了新缓冲区，则为缓冲区标志 (默认 = 0)
+ *
+ * 为 tty 缓冲区提供至少 size 字节的线性空间。
+ * 如果我们失败，返回我们设法找到的大小。
+ *
+ * 如果当前缓冲区编码为 TTY_NORMAL（因此没有标志缓冲区）
+ * 且新缓冲区需要标志缓冲区，则将切换到新缓冲区。
+ */
 static int __tty_buffer_request_room(struct tty_port *port, size_t size,
 				     int flags)
 {
@@ -300,9 +313,10 @@ static int __tty_buffer_request_room(struct tty_port *port, size_t size,
 	/* 当 当前buffer为normal 且 当前flag不为normal时，说明是状态发生了改变，而非空间不够 */
 	change = (b->flags & TTYB_NORMAL) && (~flags & TTYB_NORMAL);
 	/* buffer的状态发生了改变，或者剩余空间小于需要的 */
+	/* 也即这里如果状态没有发生变化，且空间足够，则直接返回 */
 	if (change || left < size) {
 		/* This is the slow path - looking for new buffers to use */
-		/* 分配tty_buffer空间 */
+		/* 分配tty_buffer空间，从空闲的链表中获取，或者alloc分配size*2大小的空间 */
 		n = tty_buffer_alloc(port, size);
 		if (n != NULL) {
 		/* 分配空间成功 */
@@ -311,11 +325,17 @@ static int __tty_buffer_request_room(struct tty_port *port, size_t size,
 			/* paired w/ acquire in flush_to_ldisc(); ensures
 			 * flush_to_ldisc() sees buffer data.
 			 */
+			/* 与 flush_to_ldisc() 中的 acquire 配对；确保
+			* flush_to_ldisc() 能看到缓冲区数据。
+			*/
 			smp_store_release(&b->commit, b->used);
 			/* paired w/ acquire in flush_to_ldisc(); ensures the
 			 * latest commit value can be read before the head is
 			 * advanced to the next buffer
 			 */
+			/* 与 flush_to_ldisc() 中的 acquire 配对；确保
+			* 在 head 指针前进到下一个缓冲区之前，可以读取最新的提交值。
+			*/
 			smp_store_release(&b->next, n);
 		} else if (change)
 		/* 分配空间失败，且状态发生了改变，则返回可用空间为0 */
@@ -413,10 +433,20 @@ EXPORT_SYMBOL(tty_insert_flip_string_flags);
  *	Queue a single byte to the tty buffering, with an optional flag.
  *	This is the slow path of tty_insert_flip_char.
  */
+/**
+ * __tty_insert_flip_char   -  将一个字符添加到 tty 缓冲区
+ * @port: tty 端口
+ * @ch: 字符
+ * @flag: 标志字节
+ *
+ * 将单个字节排队到 tty 缓冲中，带有一个可选的标志。
+ * 这是 tty_insert_flip_char 的慢速路径。
+ */
 int __tty_insert_flip_char(struct tty_port *port, unsigned char ch, char flag)
 {
 	struct tty_buffer *tb;
 	/* 如果flag为normal则为ttyB_normal==1，否则为0 */
+	/* ttyB_normal 也即不含符号 */
 	int flags = (flag == TTY_NORMAL) ? TTYB_NORMAL : 0;
 
 	/* 分配空间 */
@@ -426,6 +456,7 @@ int __tty_insert_flip_char(struct tty_port *port, unsigned char ch, char flag)
 
 	/* 保存字符 */
 	tb = port->buf.tail;
+	/* 不为normal，则保存符号 */
 	if (~tb->flags & TTYB_NORMAL)
 		*flag_buf_ptr(tb, tb->used) = flag;
 	*char_buf_ptr(tb, tb->used++) = ch;
@@ -630,6 +661,7 @@ void tty_flip_buffer_push(struct tty_port *port)
 {
 	struct tty_bufhead *buf = &port->buf;
 
+	/* 将当前tty_buffer提交的字节数保存到commit内容中 */
 	tty_flip_buffer_commit(buf->tail);
 	/* 加入工作队列 */
 	queue_work(system_unbound_wq, &buf->work);

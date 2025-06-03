@@ -164,6 +164,7 @@ do {									\
 #endif
 
 #ifndef smp_store_release
+/* 更新指定p的值为val */
 #define smp_store_release(p, v)						\
 do {									\
 	compiletime_assert_atomic_type(*p);				\

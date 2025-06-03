@@ -404,6 +404,7 @@ __printf(1, 0) int vprintk_func(const char *fmt, va_list args)
 		return vprintk_nmi(fmt, args);
 
 	/* Use extra buffer to prevent a recursion deadlock in safe mode. */
+	/* 使用额外的缓冲区来防止安全模式下的递归死锁。 */
 	if (this_cpu_read(printk_context) & PRINTK_SAFE_CONTEXT_MASK)
 		return vprintk_safe(fmt, args);
 

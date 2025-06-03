@@ -24,10 +24,12 @@ int __tty_insert_flip_char(struct tty_port *port, unsigned char ch, char flag);
 
 
 /**
- * @brief 
+ * @brief 对字符进行保存，如果需要保存符号信息，而之前的buf没有符号区域，则需要新分配空间
+ * 如果之前存在符号区域，而当前字符为normal，则不影响，符号为TTY_NORMAL即可
+ * 另外，这里数据与符号是挨着的，先符号，再数据
  * 
  * @param[] port 
- * @param[] ch 
+ * @param[] ch 串口接收到的字符
  * @param[] flag 当前控制器的状态
  * @return int 
  */
@@ -39,10 +41,11 @@ static inline int tty_insert_flip_char(struct tty_port *port,
 
 	/* 如果当前tty_buf为NORAML且当前flag不为NORMAL，则change为1，表示状态发生改变，
 	不严格满足上述两个条件均算未改变，则为0 */
+	/* change=0：1、当前buf不为normal 或 2、当前ch的flag为normal */
 	change = (tb->flags & TTYB_NORMAL) && (flag != TTY_NORMAL);
 	/* 如果状态未发生改变且使用的空间小于空间容量，则存放到缓存中 */
 	if (!change && tb->used < tb->size) {
-	/* 走这个分支只有两种情况:1、当前buf不为normal 2、当前buf为normal且当前ch的flag为normal */
+	/* 走这个分支只有两种情况:1、当前buf不为normal 或 2、当前ch的flag为normal */
 		if (~tb->flags & TTYB_NORMAL)
 		/* 如果之前缓存不为NORMAL，则需要保存当前的flag信息 */
 			*flag_buf_ptr(tb, tb->used) = flag;

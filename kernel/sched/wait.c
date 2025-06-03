@@ -136,6 +136,15 @@ static void __wake_up_common_lock(struct wait_queue_head *wq_head, unsigned int 
  * If this function wakes up a task, it executes a full memory barrier before
  * accessing the task state.
  */
+/**
+ * __wake_up - 唤醒阻塞在等待队列上的线程。
+ * @wq_head: 等待队列
+ * @mode: 唤醒哪些线程
+ * @nr_exclusive: 要唤醒多少个 wake-one 或 wake-many 的线程
+ * @key: 直接传递给唤醒函数的参数
+ *
+ * 如果此函数唤醒了一个任务，它会在访问任务状态之前执行一个完整的内存屏障。
+ */
 void __wake_up(struct wait_queue_head *wq_head, unsigned int mode,
 			int nr_exclusive, void *key)
 {
@@ -284,12 +293,17 @@ void init_wait_entry(struct wait_queue_entry *wq_entry, int flags)
 }
 EXPORT_SYMBOL(init_wait_entry);
 
+/* 
+如果当前线程已经设置了阻塞状态，则将该等待条目从队列中移除，并初始化
+如果当前线程未设置阻塞状态，则将该线程加入到等待队列中
+ */
 long prepare_to_wait_event(struct wait_queue_head *wq_head, struct wait_queue_entry *wq_entry, int state)
 {
 	unsigned long flags;
 	long ret = 0;
 
 	spin_lock_irqsave(&wq_head->lock, flags);
+	/* 检查当前线程的状态，也即当前线程是否阻塞 */
 	if (signal_pending_state(state, current)) {
 		/*
 		 * Exclusive waiter must not fail if it was selected by wakeup,
@@ -303,15 +317,25 @@ long prepare_to_wait_event(struct wait_queue_head *wq_head, struct wait_queue_en
 		 * can't see us, it should wake up another exclusive waiter if
 		 * we fail.
 		 */
+		/* 
+		独占等待者如果被唤醒选中，则不能失败，它应该“消费”我们等待的条件。
+		调用者会重新检查条件，如果已经被唤醒，则返回成功。我们不能错过事件，因为唤醒操作锁定/解锁相同的 wq_head->lock。
+		但我们需要确保设置条件 + 随后的唤醒无法“看到”我们，如果失败，它应该唤醒另一个独占等待者。
+		*/
 		list_del_init(&wq_entry->entry);
 		ret = -ERESTARTSYS;
 	} else {
+		/* 研判是否未加入到等待队列中 */
 		if (list_empty(&wq_entry->entry)) {
+			/* 没有加入，且条目设置了exclusive */
 			if (wq_entry->flags & WQ_FLAG_EXCLUSIVE)
+				/* 将该条目加入到队列尾 */
 				__add_wait_queue_entry_tail(wq_head, wq_entry);
 			else
+				/* 加入到队列头 */
 				__add_wait_queue(wq_head, wq_entry);
 		}
+		/* 修改当前线程的状态 */
 		set_current_state(state);
 	}
 	spin_unlock_irqrestore(&wq_head->lock, flags);
@@ -432,6 +456,12 @@ static inline bool is_kthread_should_stop(void)
  * }						smp_mb(); // C
  * remove_wait_queue(&wq_head, &wait);		wq_entry->flags |= WQ_FLAG_WOKEN;
  */
+/* 等待被唤醒
+wq_entry：等待条目
+mode：等待模式
+timeout：等待超时时长
+
+ */
 long wait_woken(struct wait_queue_entry *wq_entry, unsigned mode, long timeout)
 {
 	/*
@@ -440,9 +470,17 @@ long wait_woken(struct wait_queue_entry *wq_entry, unsigned mode, long timeout)
 	 * either we see the store to wq_entry->flags in woken_wake_function()
 	 * or woken_wake_function() sees our store to current->state.
 	 */
+	/* 
+	以下代码执行 smp_mb()，它与 woken_wake_function() 中的 try_to_wake_up() 执行的完整
+	屏障相匹配，以便我们要么看到 woken_wake_function() 中对 wq_entry->flags 的存储，
+	要么 woken_wake_function() 看到我们对 current->state 的存储。
+	*/
+	/* 修改当前进程的状态 */
 	set_current_state(mode); /* A */
+	/* 如果为被唤醒，且该线程不应该停止，则进行调度 */
 	if (!(wq_entry->flags & WQ_FLAG_WOKEN) && !is_kthread_should_stop())
 		timeout = schedule_timeout(timeout);
+	/* 获取当前线程状态 */
 	__set_current_state(TASK_RUNNING);
 
 	/*
@@ -461,8 +499,10 @@ int woken_wake_function(struct wait_queue_entry *wq_entry, unsigned mode, int sy
 {
 	/* Pairs with the smp_store_mb() in wait_woken(). */
 	smp_mb(); /* C */
+	/* 对该等待条目设置已唤醒标识 */
 	wq_entry->flags |= WQ_FLAG_WOKEN;
 
+	/* 默认的线程唤醒函数 */
 	return default_wake_function(wq_entry, mode, sync, key);
 }
 EXPORT_SYMBOL(woken_wake_function);

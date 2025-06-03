@@ -48,6 +48,7 @@ static int tty_port_default_receive_buf(struct tty_port *port,
 	if (!disc)
 		return 0;
 
+	/* 将接收到的字符数据从tty_buf中发送到行规程中 */
 	ret = tty_ldisc_receive_buf(disc, p, (char *)f, count);
 
 	/* 减少对该ldisc的引用计数值 */
@@ -58,6 +59,7 @@ static int tty_port_default_receive_buf(struct tty_port *port,
 
 static void tty_port_default_wakeup(struct tty_port *port)
 {
+	/* 通过port获取对应的tty_struct */
 	struct tty_struct *tty = tty_port_tty_get(port);
 
 	if (tty) {
@@ -66,6 +68,7 @@ static void tty_port_default_wakeup(struct tty_port *port)
 	}
 }
 
+/* tty_port默认的client操作函数 */
 const struct tty_port_client_operations tty_port_default_client_ops = {
 	.receive_buf = tty_port_default_receive_buf,
 	.write_wakeup = tty_port_default_wakeup,
@@ -736,6 +739,7 @@ int tty_port_open(struct tty_port *port, struct tty_struct *tty,
 
 	if (!tty_port_initialized(port)) {
 		clear_bit(TTY_IO_ERROR, &tty->flags);
+		/*  */
 		if (port->ops->activate) {
 			int retval = port->ops->activate(port, tty);
 			if (retval) {

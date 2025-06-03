@@ -78,6 +78,8 @@ extern void __init_waitqueue_head(struct wait_queue_head *wq_head, const char *n
 # define DECLARE_WAIT_QUEUE_HEAD_ONSTACK(name) DECLARE_WAIT_QUEUE_HEAD(name)
 #endif
 
+/* 初始化等待队列条目
+p:需要唤醒的线程 */
 static inline void init_waitqueue_entry(struct wait_queue_entry *wq_entry, struct task_struct *p)
 {
 	wq_entry->flags		= 0;
@@ -85,6 +87,7 @@ static inline void init_waitqueue_entry(struct wait_queue_entry *wq_entry, struc
 	wq_entry->func		= default_wake_function;
 }
 
+/* 调用指定函数，不一定是唤醒线程 */
 static inline void
 init_waitqueue_func_entry(struct wait_queue_entry *wq_entry, wait_queue_func_t func)
 {
@@ -123,6 +126,33 @@ init_waitqueue_func_entry(struct wait_queue_entry *wq_entry, wait_queue_func_t f
  * Also note that this 'optimization' trades a spin_lock() for an smp_mb(),
  * which (when the lock is uncontended) are of roughly equal cost.
  */
+/**
+ * waitqueue_active -- 无锁地测试队列上是否有等待者
+ * @wq_head: 要测试等待者的等待队列
+ *
+ * 如果等待列表不为空，则返回 true。
+ *
+ * 注意：此函数是无锁的，需要谨慎使用，不正确的用法_将会_导致零星且不明显的故障。
+ *
+ * 使用时，要么持有 wait_queue_head::lock 锁，要么用于唤醒，并带有额外的 smp_mb()，如下所示：
+ *
+ *      CPU0 - 唤醒者                    CPU1 - 等待者
+ *
+ *                                      for (;;) {
+ *      @cond = true;                     prepare_to_wait(&wq_head, &wait, state);
+ *      smp_mb();                         // 来自 set_current_state() 的 smp_mb()
+ *      if (waitqueue_active(wq_head))         if (@cond)
+ *        wake_up(wq_head);                      break;
+ *                                        schedule();
+ *                                      }
+ *                                      finish_wait(&wq_head, &wait);
+ *
+ * 因为如果没有显式的 smp_mb()，waitqueue_active() 的加载操作可能会被提升到 @cond 存储操作之前，
+ * 这样我们可能会观察到一个空的等待列表，而等待者可能没有观察到 @cond。
+ *
+ * 还要注意，这种“优化”是用 smp_mb() 替换了 spin_lock()，
+ * （当锁没有竞争时）它们的成本大致相同。
+ */
 static inline int waitqueue_active(struct wait_queue_head *wq_head)
 {
 	return !list_empty(&wq_head->head);
@@ -135,6 +165,14 @@ static inline int waitqueue_active(struct wait_queue_head *wq_head)
  * Returns true of wq_head has only one sleeper on the list.
  *
  * Please refer to the comment for waitqueue_active.
+ */
+/**
+ * wq_has_single_sleeper - 检查是否只有一个睡眠者
+ * @wq_head: 等待队列头
+ *
+ * 如果 wq_head 的列表中只有一个睡眠者，则返回 true。
+ *
+ * 请参考 waitqueue_active 的注释。
  */
 static inline bool wq_has_single_sleeper(struct wait_queue_head *wq_head)
 {
@@ -158,6 +196,11 @@ static inline bool wq_has_sleeper(struct wait_queue_head *wq_head)
 	 * This memory barrier should be paired with one on the
 	 * waiting side.
 	 */
+/*
+ * 我们需要确保与等待队列的 add_wait_queue 修改操作同步。
+ *
+ * 这个内存屏障应该与等待方的屏障配对使用。
+ */
 	smp_mb();
 	return waitqueue_active(wq_head);
 }
@@ -229,6 +272,7 @@ void __wake_up_pollfree(struct wait_queue_head *wq_head);
 	__wake_up(x, TASK_NORMAL, 1, poll_to_key(m))
 #define wake_up_locked_poll(x, m)						\
 	__wake_up_locked_key((x), TASK_NORMAL, poll_to_key(m))
+/* 唤醒等待队列x上的可中断线程 */
 #define wake_up_interruptible_poll(x, m)					\
 	__wake_up(x, TASK_INTERRUPTIBLE, 1, poll_to_key(m))
 #define wake_up_interruptible_sync_poll(x, m)					\
@@ -287,6 +331,14 @@ extern void init_wait_entry(struct wait_queue_entry *wq_entry, int flags);
  * otherwise.
  */
 
+/*
+ * 当从 wait_event_*() 宏中使用时，下面的宏 ___wait_event() 显式地对 __ret 变量进行了遮蔽（shadow）。
+ *
+ * 这样做是为了两者都可以使用 ___wait_cond_timeout() 结构来包装条件。
+ *
+ * wait_event_*() 宏中的 __ret 变量的类型不一致也是故意的；
+ * 在可以返回超时值时，我们使用 long 类型，否则使用 int 类型。
+ */
 #define ___wait_event(wq_head, condition, state, exclusive, ret, cmd)		\
 ({										\
 	__label__ __out;							\

@@ -104,7 +104,9 @@
 #define UART011_CR_RTSEN	0x4000	/* RTS hardware flow control */
 #define UART011_CR_OUT2		0x2000	/* OUT2 */
 #define UART011_CR_OUT1		0x1000	/* OUT1 */
+/* 请求发送 */
 #define UART011_CR_RTS		0x0800	/* RTS */
+/* 输出发送就绪 */
 #define UART011_CR_DTR		0x0400	/* DTR */
 #define UART011_CR_RXE		0x0200	/* receive enable */
 #define UART011_CR_TXE		0x0100	/* transmit enable */

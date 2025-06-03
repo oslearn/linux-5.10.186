@@ -87,17 +87,21 @@ struct uart_ops {
 #define UART_CONFIG_TYPE	(1 << 0)
 #define UART_CONFIG_IRQ		(1 << 1)
 
+/* 串口发送状态统计 */
 struct uart_icount {
 	__u32	cts;
 	__u32	dsr;
 	__u32	rng;
 	__u32	dcd;
+	/* 接收字符数 */
 	__u32	rx;
+	/* 发送字符数 */
 	__u32	tx;
 	__u32	frame;
 	__u32	overrun;
 	__u32	parity;
 	__u32	brk;
+	/* tty_buf缓存区满的场景，也即从uart fifo总往tty_buf中存，缓存满了 */
 	__u32	buf_overrun;
 };
 
@@ -142,8 +146,10 @@ struct uart_port {
 	unsigned long		irqflags;		/* irq flags  */
 	unsigned int		uartclk;		/* base uart clock */
 	unsigned int		fifosize;		/* tx fifo size */
+	/* 特殊的字符，定义了的话，则在每次发送的时候都会发送该字符 */
 	unsigned char		x_char;			/* xon/xoff char */
 	unsigned char		regshift;		/* reg offset shift */
+	/* 寄存器位宽 */
 	unsigned char		iotype;			/* io access style */
 	unsigned char		quirks;			/* internal quirks */
 
@@ -162,7 +168,7 @@ struct uart_port {
 	unsigned int		read_status_mask;	/* driver specific */
 	unsigned int		ignore_status_mask;	/* driver specific */
 	struct uart_state	*state;			/* pointer to parent state */
-	/* 用于统计 */
+	/* 用于统计串口发送、接收字符数等信息 */
 	struct uart_icount	icount;			/* statistics */
 
 	struct console		*cons;			/* struct console, if any */
@@ -234,6 +240,7 @@ struct uart_port {
 #define UPSTAT_AUTOXOFF		((__force upstat_t) (1 << 4))
 #define UPSTAT_SYNC_FIFO	((__force upstat_t) (1 << 5))
 
+	/* 该port关闭 */
 	int			hw_stopped;		/* sw-assisted CTS flow state */
 	unsigned int		mctrl;			/* current modem ctrl settings */
 	unsigned int		timeout;		/* character-based timeout */
@@ -241,6 +248,7 @@ struct uart_port {
 	const struct uart_ops	*ops;
 	unsigned int		custom_divisor;
 	unsigned int		line;			/* port index */
+	/* 设备号 */
 	unsigned int		minor;
 	resource_size_t		mapbase;		/* for ioremap */
 	resource_size_t		mapsize;
@@ -462,12 +470,14 @@ int uart_resume_port(struct uart_driver *reg, struct uart_port *port);
 #define uart_circ_empty(circ)		((circ)->head == (circ)->tail)
 #define uart_circ_clear(circ)		((circ)->head = (circ)->tail = 0)
 
+/* 计算等待发送的字符个数 */
 #define uart_circ_chars_pending(circ)	\
 	(CIRC_CNT((circ)->head, (circ)->tail, UART_XMIT_SIZE))
 
 #define uart_circ_chars_free(circ)	\
 	(CIRC_SPACE((circ)->head, (circ)->tail, UART_XMIT_SIZE))
 
+/* 是否已经停止串口发送 */
 static inline int uart_tx_stopped(struct uart_port *port)
 {
 	struct tty_struct *tty = port->state->port.tty;
@@ -509,9 +519,11 @@ bool uart_try_toggle_sysrq(struct uart_port *port, unsigned int ch);
 
 static inline int uart_handle_sysrq_char(struct uart_port *port, unsigned int ch)
 {
+	/* 如果没有触发sysrq的输入状态，则直接返回 */
 	if (!port->sysrq)
 		return 0;
 
+	/* 这里对时间的判断，也即判断是否在一次输入的有限时间内 */
 	if (ch && time_before(jiffies, port->sysrq)) {
 		if (sysrq_mask()) {
 			handle_sysrq(ch);
@@ -587,14 +599,17 @@ static inline void uart_unlock_and_check_sysrq(struct uart_port *port, unsigned 
 /*
  * We do the SysRQ and SAK checking like this...
  */
+/* break处理函数，这里会 */
 static inline int uart_handle_break(struct uart_port *port)
 {
 	struct uart_state *state = port->state;
 
+	/* 调用该port对应的break处理函数 */
 	if (port->handle_break)
 		port->handle_break(port);
 
 #ifdef CONFIG_MAGIC_SYSRQ_SERIAL
+	/* 如果port支持sysrq并且该port对console，则进入sysrq模式 */
 	if (port->has_sysrq && uart_console(port)) {
 		if (!port->sysrq) {
 			port->sysrq = jiffies + SYSRQ_TIMEOUT;

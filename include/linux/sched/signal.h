@@ -356,9 +356,12 @@ static inline int restart_syscall(void)
 
 static inline int task_sigpending(struct task_struct *p)
 {
+	/* 检查指定线程是否设置sigpending标识 */
 	return unlikely(test_tsk_thread_flag(p,TIF_SIGPENDING));
 }
 
+/* 判断该线程是否设置了TIF_NOTIFY_SIGNAL或者TIF_SIGPENDING标识，设置了则返回1，否则返回0
+也即当前线程是否正在等待信号，如果正在等待中，则返回1 */
 static inline int signal_pending(struct task_struct *p)
 {
 	/*
@@ -366,8 +369,11 @@ static inline int signal_pending(struct task_struct *p)
 	 * behavior in terms of ensuring that we break out of wait loops
 	 * so that notify signal callbacks can be processed.
 	 */
+	/* TIF_NOTIFY_SIGNAL 实际上并不是一个信号，但它需要在中断等待循环方面具有相同的行为，以便可以处理通知信号回调。 */
+	/* 检查指定线程是否设置了NOTIFY_SIGNAL标识，如果设置了则直接返回 */
 	if (unlikely(test_tsk_thread_flag(p, TIF_NOTIFY_SIGNAL)))
 		return 1;
+	/* 如果没有设置TIF_NOTIFY_SIGNAL标识，则检查是否设置了sigpending标识 */
 	return task_sigpending(p);
 }
 

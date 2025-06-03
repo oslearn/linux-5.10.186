@@ -48,6 +48,7 @@ struct tty_buffer {
 	/* 读指针 */
 	int read;
 	/* 用于标识该包tty_buf是否包含符号 */
+	/* TTYB_NORMAL：不使用符号空间 */
 	int flags;
 	/* Data points here */
 	/* 数据空间，变长数组 */
@@ -55,6 +56,7 @@ struct tty_buffer {
 };
 
 /* Values for .flags field of tty_buffer */
+/* 无符号缓存 */
 #define TTYB_NORMAL	1	/* buffer has no flags buffer */
 
 /**
@@ -82,8 +84,9 @@ struct tty_bufhead {
 	atomic_t	   priority;
 	struct tty_buffer sentinel;
 	struct llist_head free;		/* Free queue head */
-	/* 该buffer使用的空间大小 */
+	/* 该buffer已使用的空间大小，只考虑记录数据的size，用于flag记录的另一半大小未计算 */
 	atomic_t	   mem_used;    /* In-use buffers excluding free list */
+	/* 改buf限制的最大size */
 	int		   mem_limit;
 	struct tty_buffer *tail;	/* Active buffer */
 };
@@ -263,6 +266,7 @@ struct tty_port {
 	wait_queue_head_t	delta_msr_wait;	/* Modem status change */
 	unsigned long		flags;		/* User TTY flags ASYNC_ */
 	unsigned long		iflags;		/* Internal flags TTY_PORT_ */
+	/* 标识该port是否为终端 */
 	unsigned char		console:1,	/* port is a console */
 				low_latency:1;	/* optional: tune for latency */
 	struct mutex		mutex;		/* Locking */
@@ -348,6 +352,7 @@ struct tty_struct {
 	unsigned long flags;
 	int count;
 	struct winsize winsize;		/* winsize_mutex */
+	/* stopped：关闭了该tty发送功能 */
 	unsigned long stopped:1,	/* flow_lock */
 		      flow_stopped:1,
 		      unused:BITS_PER_LONG - 2;
@@ -355,11 +360,13 @@ struct tty_struct {
 	unsigned long ctrl_status:8,	/* ctrl_lock */
 		      packet:1,
 		      unused_ctrl:BITS_PER_LONG - 9;
+	/* tty_buf中可发送到行规程的剩余空间大小 */
 	unsigned int receive_room;	/* Bytes free for queue */
 	int flow_change;
 
 	struct tty_struct *link;
 	struct fasync_struct *fasync;
+	/* 等待队列，当发送循环缓存中的内容不对时，会唤醒该队列中的可中断线程 */
 	wait_queue_head_t write_wait;
 	wait_queue_head_t read_wait;
 	struct work_struct hangup_work;
@@ -371,7 +378,9 @@ struct tty_struct {
 #define N_TTY_BUF_SIZE 4096
 
 	int closing;
+	/* 通过tty要写入到行规程中的数据缓存 */
 	unsigned char *write_buf;
+	/* 要写入的数据个数 */
 	int write_cnt;
 	/* If the tty has a pending do_SAK, queue it here - akpm */
 	struct work_struct SAK_work;
