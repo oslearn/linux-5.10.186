@@ -63,6 +63,7 @@
 #define MODULES_VADDR		(BPF_JIT_REGION_END)
 /* 给模块使用的内存空间的大小，默认为128M */
 #define MODULES_VSIZE		(SZ_128M)
+/* vmemmap区域的起始地址 */
 #define VMEMMAP_START		(-VMEMMAP_SIZE - SZ_2M)
 #define VMEMMAP_END		(VMEMMAP_START + VMEMMAP_SIZE)
 #define PCI_IO_END		(VMEMMAP_START - SZ_2M)
@@ -75,6 +76,8 @@
 #define VA_BITS_MIN		(VA_BITS)
 #endif
 
+/* 计算线性映射区的结束地址
+也即该地址到0xffff ffff ffff ffff的空间大小为（48-1)大小 */
 #define _PAGE_END(va)		(-(UL(1) << ((va) - 1)))
 
 #define KERNEL_START		_text
@@ -199,6 +202,7 @@ extern s64			memstart_addr;
 #define PHYS_OFFSET		({ VM_BUG_ON(memstart_addr & 1); memstart_addr; })
 
 /* the virtual base of the kernel image */
+/* 内核镜像的虚拟地址 */
 extern u64			kimage_vaddr;
 
 /* the offset between the kernel virtual and physical mappings */
@@ -269,6 +273,10 @@ static inline const void *__tag_set(const void *addr, u8 tag)
  * lives in the [PAGE_OFFSET, PAGE_END) interval at the bottom of the
  * kernel's TTBR1 address range.
  */
+/* 判断是否为线性映射区间
+PAGE_END：线性映射区结束地址
+如果地址超过了线性映射区，那么0xffff8000 00000000异或PAGE_OFFSET的地址一定是大于等于0x00008000 0000 0000的
+ */
 #define __is_lm_address(addr)	(((u64)(addr) ^ PAGE_OFFSET) < (PAGE_END - PAGE_OFFSET))
 
 /* 线性映射区间，则同样是通过直接加上基地址的形式进行的计算 */
@@ -276,7 +284,11 @@ static inline const void *__tag_set(const void *addr, u8 tag)
 /* kimage_voffset：镜像相对于实际物理地址的偏移地址，因此可以直接转换 */
 #define __kimg_to_phys(addr)	((addr) - kimage_voffset)
 
-/* 对地址范围进行判断，如果为线性映射区间，则使用__lm_to_phys转换，如果为内核镜像区间地址，则通过__kimg_to_phys转换 */
+/* 对地址范围进行判断，如果为线性映射区间，则使用__lm_to_phys转换，
+如果为内核镜像区间地址，则通过__kimg_to_phys转换
+__lm_to_phys：线性映射区，也即通过物理地址与虚拟地址的偏移计算实际的物理地址
+__kimg_to_phys：
+ */
 #define __virt_to_phys_nodebug(x) ({					\
 	phys_addr_t __x = (phys_addr_t)(__tag_reset(x));		\
 	__is_lm_address(__x) ? __lm_to_phys(__x) : __kimg_to_phys(__x);	\
@@ -330,6 +342,7 @@ static inline void *phys_to_virt(phys_addr_t x)
 在获取page对应的虚拟地址时会使用到 */
 #define __va(x)			((void *)__phys_to_virt((phys_addr_t)(x)))
 #define pfn_to_kaddr(pfn)	__va((pfn) << PAGE_SHIFT)
+/* 根据虚拟地址获得对应的物理地址 */
 #define virt_to_pfn(x)		__phys_to_pfn(__virt_to_phys((unsigned long)(x)))
 #define sym_to_pfn(x)		__phys_to_pfn(__pa_symbol(x))
 
@@ -345,6 +358,10 @@ static inline void *phys_to_virt(phys_addr_t x)
 	void *__addr = __va(page_to_phys(__page));			\
 	(void *)__tag_set((const void *)__addr, page_kasan_tag(__page));\
 })
+/* 根据虚拟地址获得对应的page结构体地址
+1、virt_to_pfn(x)：根据虚拟地址获得对应的物理地址
+	- __virt_to_phys((unsigned long)(x))：
+ */
 #define virt_to_page(x)		pfn_to_page(virt_to_pfn(x))
 #else
 #define page_to_virt(x)	({						\

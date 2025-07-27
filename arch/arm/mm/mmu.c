@@ -1356,6 +1356,11 @@ void __init arm_mm_memblock_reserve(void)
  * Any other function or debugging method which may touch any device _will_
  * crash the kernel.
  */
+/*
+ * 设置设备映射。由于我们清除了 VMALLOC_START 以上所有映射的页表（除了早期 fixmap），
+ * 这可能会移除调试用的设备映射。这意味着 earlycon 可以用于调试此函数。
+ * 任何其他可能涉及到任何设备的函数或调试方法都将导致内核崩溃。
+ */
 static void __init devicemaps_init(const struct machine_desc *mdesc)
 {
 	struct map_desc map;

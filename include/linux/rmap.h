@@ -166,6 +166,7 @@ int anon_vma_fork(struct vm_area_struct *, struct vm_area_struct *);
 
 static inline int anon_vma_prepare(struct vm_area_struct *vma)
 {
+	/* 也即一个vma只会对应一个av，如果已经存在则直接返回 */
 	if (likely(vma->anon_vma))
 		return 0;
 

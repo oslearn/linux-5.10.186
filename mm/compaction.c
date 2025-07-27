@@ -764,6 +764,7 @@ isolate_freepages_range(struct compact_control *cc,
 }
 
 /* Similar to reclaim, but different enough that they don't share logic */
+/* 功能类似页面回收(reclaim)，但因差异显著而采用独立逻辑实现 */
 static bool too_many_isolated(pg_data_t *pgdat)
 {
 	unsigned long active, inactive, isolated;
@@ -796,6 +797,20 @@ static bool too_many_isolated(pg_data_t *pgdat)
  * and cc->nr_migratepages is updated accordingly. The cc->migrate_pfn field
  * is neither read nor updated.
  */
+/**
+
+isolate_migratepages_block() - 隔离单个页块内所有可迁移页面
+@cc: 压缩控制结构体
+@low_pfn: 起始隔离页帧号（PFN）
+@end_pfn: 终止隔离页帧号（同页块内，范围为前闭后开区间）
+@isolate_mode: 使用的隔离模式
+
+从[low_pfn, end_pfn)指定范围内隔离所有可迁移页面。该范围应在同一页块内。
+如果存在待处理的致命信号则返回0，否则返回首个未被扫描页面的PFN
+（返回值可能小于、等于或大于end_pfn）。
+被隔离的页面会加入cc->migratepages链表（不要求链表初始为空），
+并相应更新cc->nr_migratepages计数。cc->migrate_pfn字段既不被读取也不被更新。
+*/
 static unsigned long
 isolate_migratepages_block(struct compact_control *cc, unsigned long low_pfn,
 			unsigned long end_pfn, isolate_mode_t isolate_mode)
@@ -816,6 +831,11 @@ isolate_migratepages_block(struct compact_control *cc, unsigned long low_pfn,
 	 * list by either parallel reclaimers or compaction. If there are,
 	 * delay for some time until fewer pages are isolated
 	 */
+/*
+确保并行回收机制或内存压缩操作不会从LRU链表中隔离过多页面。
+如果当前隔离页面数过多，将延迟一段时间等待隔离页面数减少。
+*/
+	/* 也即该node当前处于隔离状态的页面的数量过多，则需要延时以等待 */
 	while (unlikely(too_many_isolated(pgdat))) {
 		/* stop isolation if there are still pages not migrated */
 		if (cc->nr_migratepages)
@@ -825,6 +845,7 @@ isolate_migratepages_block(struct compact_control *cc, unsigned long low_pfn,
 		if (cc->mode == MIGRATE_ASYNC)
 			return 0;
 
+		/* 等待100ms */
 		congestion_wait(BLK_RW_ASYNC, HZ/10);
 
 		if (fatal_signal_pending(current))
@@ -833,12 +854,15 @@ isolate_migratepages_block(struct compact_control *cc, unsigned long low_pfn,
 
 	cond_resched();
 
+	/* 判断是否直接内存规整触发的，且为异步模式 */
 	if (cc->direct_compaction && (cc->mode == MIGRATE_ASYNC)) {
+		/* 进行优化，以起始扫描页帧号为起点，按2^cc->order为单位连续页面进行扫描 */
 		skip_on_failure = true;
 		next_skip_pfn = block_end_pfn(low_pfn, cc->order);
 	}
 
 	/* Time to isolate some pages for migration */
+	/* 扫描页块中的所有页帧，查找可以迁移的页面 */
 	for (; low_pfn < end_pfn; low_pfn++) {
 
 		if (skip_on_failure && low_pfn >= next_skip_pfn) {
@@ -875,10 +899,12 @@ isolate_migratepages_block(struct compact_control *cc, unsigned long low_pfn,
 			goto fatal_pending;
 		}
 
+		/* 判断当前页帧的页表项是否有效 */
 		if (!pfn_valid_within(low_pfn))
 			goto isolate_fail;
 		nr_scanned++;
 
+		/* 根据pfn获得对应的page结构体 */
 		page = pfn_to_page(low_pfn);
 
 		/*
@@ -901,7 +927,9 @@ isolate_migratepages_block(struct compact_control *cc, unsigned long low_pfn,
 		 * the worst thing that can happen is that we skip some
 		 * potential isolation targets.
 		 */
+		/* 如果该页面在伙伴系统中，则该页面不适合迁移，跳过该页面 */
 		if (PageBuddy(page)) {
+			/* 获取该页面的order值，for循环直接跳过这些页面 */
 			unsigned long freepage_order = buddy_order_unsafe(page);
 
 			/*
@@ -922,6 +950,7 @@ isolate_migratepages_block(struct compact_control *cc, unsigned long low_pfn,
 		 * at once. The check is racy, but we can consider only valid
 		 * values and the only danger is skipping too much.
 		 */
+		/* 复合页面也不适合做内存规整，如透明巨页以及hugetlbfs页面 */
 		if (PageCompound(page) && !cc->alloc_contig) {
 			const unsigned int order = compound_order(page);
 
@@ -935,11 +964,14 @@ isolate_migratepages_block(struct compact_control *cc, unsigned long low_pfn,
 		 * It's possible to migrate LRU and non-lru movable pages.
 		 * Skip any other type of page
 		 */
+		/* 处理不在lru链表中的页面情况，一般不在链表中则不适合迁移
+		但是需要考虑非LRU页面且没有分离的页面，是可以迁移的 */
 		if (!PageLRU(page)) {
 			/*
 			 * __PageMovable can return false positive so we need
 			 * to verify it under page_lock.
 			 */
+			/* 非LRU页面，且没有分离 */
 			if (unlikely(__PageMovable(page)) &&
 					!PageIsolated(page)) {
 				if (locked) {
@@ -948,6 +980,7 @@ isolate_migratepages_block(struct compact_control *cc, unsigned long low_pfn,
 					locked = false;
 				}
 
+				/* 调用驱动程序的isolate_page（）方法分离页面 */
 				if (!isolate_movable_page(page, isolate_mode))
 					goto isolate_success;
 			}
@@ -960,6 +993,8 @@ isolate_migratepages_block(struct compact_control *cc, unsigned long low_pfn,
 		 * so avoid taking lru_lock and isolating it unnecessarily in an
 		 * admittedly racy check.
 		 */
+		/* page_mapping判断是否匿名页 且 所在内存中（通常情况下page_count(page) = page_mapcount(page)）
+		不相等则说明内核中使用了该匿名页面 */
 		if (!page_mapping(page) &&
 		    page_count(page) > page_mapcount(page))
 			goto isolate_fail;
@@ -968,6 +1003,10 @@ isolate_migratepages_block(struct compact_control *cc, unsigned long low_pfn,
 		 * Only allow to migrate anonymous pages in GFP_NOFS context
 		 * because those do not depend on fs locks.
 		 */
+/*
+在 GFP_NOFS 上下文环境中，仅允许迁移匿名页面(anonymous pages)，
+因为这类页面不依赖文件系统锁(fs locks)。
+*/
 		if (!(cc->gfp_mask & __GFP_FS) && page_mapping(page))
 			goto isolate_fail;
 
@@ -984,6 +1023,7 @@ isolate_migratepages_block(struct compact_control *cc, unsigned long low_pfn,
 			}
 
 			/* Recheck PageLRU and PageCompound under lock */
+			/* 重新判断该页面是否在LRU链表中 */
 			if (!PageLRU(page))
 				goto isolate_fail;
 
@@ -998,9 +1038,11 @@ isolate_migratepages_block(struct compact_control *cc, unsigned long low_pfn,
 			}
 		}
 
+		
 		lruvec = mem_cgroup_page_lruvec(page, pgdat);
 
 		/* Try isolate the page */
+		/* 尝试分离这个页面，如分离成功，则返回0 */
 		if (__isolate_lru_page(page, isolate_mode) != 0)
 			goto isolate_fail;
 
@@ -1009,13 +1051,17 @@ isolate_migratepages_block(struct compact_control *cc, unsigned long low_pfn,
 			low_pfn += compound_nr(page) - 1;
 
 		/* Successfully isolated */
+		/* 将该页面从LRU链表中取出 */
 		del_page_from_lru_list(page, lruvec, page_lru(page));
+		/* 增加NR_ISOLATED_ANON或NR_ISOLATED_FILE计数 */
 		mod_node_page_state(page_pgdat(page),
 				NR_ISOLATED_ANON + page_is_file_lru(page),
 				thp_nr_pages(page));
 
 isolate_success:
+		/* 将该页面添加到cc->migratepages链表中 */
 		list_add(&page->lru, &cc->migratepages);
+		/* 增加页面计数 */
 		cc->nr_migratepages += compound_nr(page);
 		nr_isolated += compound_nr(page);
 
@@ -1120,6 +1166,7 @@ isolate_migratepages_range(struct compact_control *cc, unsigned long start_pfn,
 		block_start_pfn = cc->zone->zone_start_pfn;
 	block_end_pfn = pageblock_end_pfn(pfn);
 
+	/* 对区间按页块大小进行扫描 */
 	for (; pfn < end_pfn; pfn = block_end_pfn,
 				block_start_pfn = block_end_pfn,
 				block_end_pfn += pageblock_nr_pages) {
@@ -2793,6 +2840,9 @@ void wakeup_kcompactd(pg_data_t *pgdat, int order, int highest_zoneidx)
  * The background compaction daemon, started as a kernel thread
  * from the init process.
  */
+/*
+ * 后台压缩守护进程，作为内核线程从 init 进程启动。
+ */
 static int kcompactd(void *p)
 {
 	pg_data_t *pgdat = (pg_data_t*)p;
@@ -2849,6 +2899,10 @@ static int kcompactd(void *p)
 /*
  * This kcompactd start function will be called by init and node-hot-add.
  * On node-hot-add, kcompactd will moved to proper cpus if cpus are hot-added.
+ */
+/*
+ * 这个 kcompactd 启动函数将由 init 进程和节点热插拔调用。
+ * 在节点热插拔时，如果 CPU 被热插拔添加，kcompactd 将会被迁移到合适的 CPU 上。
  */
 int kcompactd_run(int nid)
 {

@@ -37,6 +37,7 @@ void __init driver_init(void)
 	/* 挂载devtmpfs文件系统 */
 	devtmpfs_init();
 	/* 设备初始化 */
+	/* 这里应该是相关设备目录的初始化，并没有进行实质的设备初始化 */
 	devices_init();
 	/* 总线初始化，这里会初始化总线目录 */
 	buses_init();

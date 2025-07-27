@@ -8,9 +8,13 @@
 #include <asm/asm-offsets.h>
 #include <asm/assembler.h>
 
+
 	.macro SMCCC instr
+	/* 执行指令 如 smc  执行后，陷入到对应的异常等级 */
 	\instr	#0
+	/* 将sp指针指向的内存的值加载到x4中 */
 	ldr	x4, [sp]
+	/* x0-x3 用于返回执行结果 */
 	stp	x0, x1, [x4, #ARM_SMCCC_RES_X0_OFFS]
 	stp	x2, x3, [x4, #ARM_SMCCC_RES_X2_OFFS]
 	ldr	x4, [sp, #8]
@@ -28,6 +32,7 @@
  *		  unsigned long a6, unsigned long a7, struct arm_smccc_res *res,
  *		  struct arm_smccc_quirk *quirk)
  */
+ /* 函数调用 */
 SYM_FUNC_START(__arm_smccc_smc)
 	SMCCC	smc
 SYM_FUNC_END(__arm_smccc_smc)

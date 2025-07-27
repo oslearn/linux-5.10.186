@@ -72,6 +72,7 @@ static void __init parse_dtb(void)
 #endif
 }
 
+/* 架构相关初始化 */
 void __init setup_arch(char **cmdline_p)
 {
 	parse_dtb();
@@ -88,6 +89,7 @@ void __init setup_arch(char **cmdline_p)
 
 	efi_init();
 	setup_bootmem();
+	/* 页表建立 */
 	paging_init();
 #if IS_ENABLED(CONFIG_BUILTIN_DTB)
 	unflatten_and_copy_device_tree();
@@ -98,6 +100,7 @@ void __init setup_arch(char **cmdline_p)
 		pr_err("No DTB found in kernel mappings\n");
 #endif
 	early_init_fdt_scan_reserved_mem();
+	/* 内存初始化 */
 	misc_mem_init();
 
 #ifdef CONFIG_SWIOTLB

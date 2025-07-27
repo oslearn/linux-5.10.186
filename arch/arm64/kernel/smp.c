@@ -103,6 +103,7 @@ static int boot_secondary(unsigned int cpu, struct task_struct *idle)
 	const struct cpu_operations *ops = get_cpu_ops(cpu);
 
 	if (ops->cpu_boot)
+		/* 调用pcsi启动辅助核？ */
 		return ops->cpu_boot(cpu);
 
 	return -EOPNOTSUPP;

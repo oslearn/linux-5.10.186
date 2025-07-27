@@ -888,6 +888,7 @@ static int faultin_page(struct vm_area_struct *vma,
 		fault_flags |= FAULT_FLAG_TRIED;
 	}
 
+	/* 缺页异常处理函数 */
 	ret = handle_mm_fault(vma, address, fault_flags, NULL);
 	if (ret & VM_FAULT_ERROR) {
 		int err = vm_fault_to_errno(ret, *flags);
@@ -1024,6 +1025,30 @@ static int check_vma_flags(struct vm_area_struct *vma, unsigned long gup_flags)
  * instead of __get_user_pages. __get_user_pages should be used only if
  * you need some special @gup_flags.
  */
+/**
+ * __get_user_pages() - 固定用户空间页到内存中（Pin User Pages）
+ * @mm:         目标进程的内存管理结构（mm_struct）
+ * @start:      起始用户空间地址
+ * @nr_pages:   需要固定的页数（从 start 开始计算）
+ * @gup_flags:  控制固定行为的标志位（FOLL_* 系列标志）
+ * @pages:      接收固定页的 page 指针数组，长度至少为 nr_pages。
+ *              若为 NULL，表示调用者仅需确保页被触发缺页异常（faulted in）。
+ * @vmas:       接收每页对应 VMA（虚拟内存区域）的指针数组。
+ *              若为 NULL，表示调用者不需要这些信息。
+ * @locked:     指示调用时是否持有 mmap_lock 锁，并可能被释放。
+ *
+ * 返回值：成功固定的页数（可能小于请求的 nr_pages），或错误码。详细规则：
+ * -- 若 nr_pages 为 0，返回 0。
+ * -- 若 nr_pages > 0 但未固定任何页，返回 -errno。
+ * -- 若 nr_pages > 0 且固定了部分页，返回实际固定页数（可能小于 nr_pages）。
+ * -- 返回 0 表示需要重试缺页异常（例如竞争条件下）。
+ *
+ * 调用者必须通过 put_page() 释放返回的 @pages。
+ * @vmas 的有效性仅在持有 mmap_lock 锁期间保证。
+ *
+ * 调用时必须持有 mmap_lock 锁。该锁可能被释放（详见下文说明）。
+ */
+/* 该函数为进程地址空间分配物理内存并建立映射关系 */
 static long __get_user_pages(struct mm_struct *mm,
 		unsigned long start, unsigned long nr_pages,
 		unsigned int gup_flags, struct page **pages,
@@ -1048,6 +1073,7 @@ static long __get_user_pages(struct mm_struct *mm,
 	if (!(gup_flags & FOLL_FORCE))
 		gup_flags |= FOLL_NUMA;
 
+	/* 依次为每个页面分配物理内存 */
 	do {
 		struct page *page;
 		unsigned int foll_flags = gup_flags;
@@ -1098,8 +1124,12 @@ retry:
 		}
 		cond_resched();
 
+		/* 该函数负责查看vma中的虚拟页面是否已经分配了物理内存，返回在用户进程
+		地址空间中已经有映射的普通映射页面的page数据结构 */
 		page = follow_page_mask(vma, start, foll_flags, &ctx);
 		if (!page) {
+		/* 这里返回为NULL，说明需要进行内存分配 */
+			/* 调用该函数进一步的人为的触发一个缺页异常 */
 			ret = faultin_page(vma, start, &foll_flags, locked);
 			switch (ret) {
 			case 0:
@@ -1433,6 +1463,11 @@ long populate_vma_page_range(struct vm_area_struct *vma,
 	 * We made sure addr is within a VMA, so the following will
 	 * not result in a stack expansion that recurses back here.
 	 */
+/*
+ * 我们已经确保 addr 位于某个 VMA（虚拟内存区域）内，因此接下来的操作
+ * 不会导致堆栈扩展并递归回到此处。
+ */
+	/* 该函数为进程地址空间分配物理内存并建立映射关系 */
 	return __get_user_pages(mm, start, nr_pages, gup_flags,
 				NULL, NULL, locked);
 }

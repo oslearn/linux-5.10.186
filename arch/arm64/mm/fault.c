@@ -465,6 +465,7 @@ static vm_fault_t __do_page_fault(struct mm_struct *mm, unsigned long addr,
 	 */
 	if (unlikely(vma->vm_start > addr)) {
 		/* 如果起始地址大于了改地址，且不是向下生长的内存区间，则返回失败 */
+		/* ？？？？vma也分了方向？ */
 		if (!(vma->vm_flags & VM_GROWSDOWN))
 			return VM_FAULT_BADMAP;
 		/* 向下生长的栈空间 */
@@ -514,24 +515,28 @@ static int __kprobes do_page_fault(unsigned long addr, unsigned int esr,
 	 * If we're in an interrupt or have no user context, we must not take
 	 * the fault.
 	 */
+	/* 关键路径检查，是否关闭了缺页异常处理、是否处于中断上下文 */
 	if (faulthandler_disabled() || !mm)
+	/* 中断上下文或者内核线程中，则进行内核地址空间的异常处理函数 */
 		goto no_context;
 
-	/* 判断是否为用户态模式发生的异常 */
+	/* 判断是否为用户态模式发生的异常 也即是否EL0中发生了异常 */
 	if (user_mode(regs))
 		mm_flags |= FAULT_FLAG_USER;
 
-	/* 判断是否el0 指定发生的中止 */
+	/* 判断是否el0 指令发生的中止 */
 	if (is_el0_instruction_abort(esr)) {
+		/* 如果是则说明该地址区间具有可执行权限，加上对应的标识 */
 		vm_flags = VM_EXEC;
 		mm_flags |= FAULT_FLAG_INSTRUCTION;
 	} else if (is_write_abort(esr)) {
-	/* 判断是否解操作导致的中止 */
+	/* 判断是否写操作导致的中止 */
 		vm_flags = VM_WRITE;
 		mm_flags |= FAULT_FLAG_WRITE;
 	}
 
-	/* 用户态地址 且是由于权限问题导致的异常  */
+	/* 用户态地址 且是由于EL1权限问题导致的异常
+	若满足，则说明是一个比较少见的特殊情况  */
 	if (is_ttbr0_addr(addr) && is_el1_permission_fault(addr, esr, regs)) {
 		/* regs->orig_addr_limit may be 0 if we entered from EL0 */
 		if (regs->orig_addr_limit == KERNEL_DS)
@@ -556,7 +561,11 @@ static int __kprobes do_page_fault(unsigned long addr, unsigned int esr,
 	 * validly references user space from well defined areas of the code,
 	 * we can bug out early if this is from code which shouldn't.
 	 */
+	/* 也即判断当前进程的mm->mmap_sem是否可获取
+	这里判断的是读锁，当调用brk申请堆空间等场景会获取写锁，因此可能获取锁失败
+	0：锁已经被别人占用 */
 	if (!mmap_read_trylock(mm)) {
+		/* 锁被占用时，需要分两种情况，一种是发生在内核空间，另一种是发生在用户空间 */
 		if (!user_mode(regs) && !search_exception_tables(regs->pc))
 			goto no_context;
 retry:
@@ -585,7 +594,7 @@ retry:
 		return 0;
 	}
 
-	/* retry处理 */
+	/* 缺页异常处理函数被阻塞了，需要retry处理 */
 	if (fault & VM_FAULT_RETRY) {
 		if (mm_flags & FAULT_FLAG_ALLOW_RETRY) {
 			mm_flags |= FAULT_FLAG_TRIED;
@@ -597,6 +606,7 @@ retry:
 	/*
 	 * Handle the "normal" (no error) case first.
 	 */
+	/* 也即正常处理，则直接返回 */
 	if (likely(!(fault & (VM_FAULT_ERROR | VM_FAULT_BADMAP |
 			      VM_FAULT_BADACCESS))))
 		return 0;
@@ -605,7 +615,7 @@ retry:
 	 * If we are in kernel mode at this point, we have no context to
 	 * handle this fault with.
 	 */
-	/* 内核模式直接退出 */
+	/* 内核模式,则进行对应的内核模式的处理 */
 	if (!user_mode(regs))
 		goto no_context;
 
@@ -653,6 +663,7 @@ retry:
 	return 0;
 
 no_context:
+	/* 处理内核地址空间的问题 */
 	__do_kernel_fault(addr, esr, regs);
 	return 0;
 }
@@ -664,6 +675,7 @@ static int __kprobes do_translation_fault(unsigned long addr,
 	if (is_ttbr0_addr(addr))
 		return do_page_fault(addr, esr, regs);
 
+	/* ttbr1的地址，也即内核地址，则直接报错 */
 	do_bad_area(addr, esr, regs);
 	return 0;
 }

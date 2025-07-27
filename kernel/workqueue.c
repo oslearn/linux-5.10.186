@@ -146,19 +146,27 @@ enum {
 /* struct worker is defined in workqueue_internal.h */
 
 struct worker_pool {
+	/* 用于保护工作线程池的自旋锁 */
 	raw_spinlock_t		lock;		/* the pool lock */
+	/* 对于BOUND类型的工作队列，cpu表示绑定的CPU ID；对于UNBOUND类型的工作线程池，该值为−1 */
 	int			cpu;		/* I: the associated cpu */
+	/* 对于UNBOUND类型的工作队列，node表示该工作线程池所属内存节点的ID */
 	int			node;		/* I: the associated node ID */
+	/* 该工作线程池的ID */
 	int			id;		/* I: pool ID */
 	unsigned int		flags;		/* X: flags */
 
 	unsigned long		watchdog_ts;	/* L: watchdog timestamp */
 
+	/* 处于pending状态的work会挂入该链表中 */
 	struct list_head	worklist;	/* L: list of pending works */
 
+	/* 工作线程的数量 */
 	int			nr_workers;	/* L: total number of workers */
+	/* 处于idle状态的工作线程的数量 */
 	int			nr_idle;	/* L: currently idle workers */
 
+	/* 处于idle状态的工作线程会挂入该链表中 */
 	struct list_head	idle_list;	/* X: list of idle workers */
 	struct timer_list	idle_timer;	/* L: worker idle timeout */
 	struct timer_list	mayday_timer;	/* L: SOS timer for workers */
@@ -168,11 +176,13 @@ struct worker_pool {
 						/* L: hash of busy workers */
 
 	struct worker		*manager;	/* L: purely informational */
+	/* 该工作线程池管理的工作线程会挂入该链表中 */
 	struct list_head	workers;	/* A: attached workers */
 	struct completion	*detach_completion; /* all workers detached */
 
 	struct ida		worker_ida;	/* worker IDs for task name */
 
+	/* 工作线程的属性 */
 	struct workqueue_attrs	*attrs;		/* I: worker attributes */
 	struct hlist_node	hash_node;	/* PL: unbound_pool_hash node */
 	int			refcnt;		/* PL: refcnt for unbound pools */
@@ -182,6 +192,10 @@ struct worker_pool {
 	 * from other CPUs during try_to_wake_up(), put it in a separate
 	 * cacheline.
 	 */
+	/* 计数值，用于管理worker的创建和销毁，表示正在运行中的worker数量。
+	在进程调度器中唤醒进程（使用try_to_wake_up()）时，其他CPU可能会同时访问该成员，
+	该成员频繁在多核之间读写，因此让该成员独占一个缓冲行，避免多核CPU在读写该成员时引
+	发其他临近的成员“颠簸”现象，这也是所谓的“缓存行伪共享”的问题。 */
 	atomic_t		nr_running ____cacheline_aligned_in_smp;
 
 	/*

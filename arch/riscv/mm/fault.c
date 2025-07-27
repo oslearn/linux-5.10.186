@@ -201,6 +201,7 @@ asmlinkage void do_page_fault(struct pt_regs *regs)
 	addr = regs->badaddr;
 
 	tsk = current;
+	/* 获取当前任务对应的页表 */
 	mm = tsk->mm;
 
 	/*
@@ -241,6 +242,7 @@ asmlinkage void do_page_fault(struct pt_regs *regs)
 		flags |= FAULT_FLAG_INSTRUCTION;
 retry:
 	mmap_read_lock(mm);
+	/* 为找到该虚拟地址映射区间，则说明访问了未映射的地址，错误 */
 	vma = find_vma(mm, addr);
 	if (unlikely(!vma)) {
 		bad_area(regs, mm, code, addr);
@@ -274,6 +276,7 @@ good_area:
 	 * make sure we exit gracefully rather than endlessly redo
 	 * the fault.
 	 */
+	/* 处理 */
 	fault = handle_mm_fault(vma, addr, flags, regs);
 
 	/*

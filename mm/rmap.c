@@ -142,13 +142,18 @@ static void anon_vma_chain_free(struct anon_vma_chain *anon_vma_chain)
 	kmem_cache_free(anon_vma_chain_cachep, anon_vma_chain);
 }
 
+/* 针对该avc进行建立连接 */
 static void anon_vma_chain_link(struct vm_area_struct *vma,
 				struct anon_vma_chain *avc,
 				struct anon_vma *anon_vma)
 {
+	/* 指定该avc对应的vma */
 	avc->vma = vma;
+	/* 指定其对应的av */
 	avc->anon_vma = anon_vma;
+	/* 将该avc加入到vma的chain链表中 */
 	list_add(&avc->same_vma, &vma->anon_vma_chain);
+	/* 将该avc加入到av中的红黑树中 */
 	anon_vma_interval_tree_insert(avc, &anon_vma->rb_root);
 }
 
@@ -181,6 +186,7 @@ static void anon_vma_chain_link(struct vm_area_struct *vma,
  * This must be called with the mmap_lock held for reading.
  */
 /* 为进程地址空间准备struct anon_vma数据结构和struct anon_vma_chain链表 */
+/* 这里是针对每一个匿名页面需要调用该函数进行处理 */
 int __anon_vma_prepare(struct vm_area_struct *vma)
 {
 	struct mm_struct *mm = vma->vm_mm;
@@ -208,7 +214,9 @@ int __anon_vma_prepare(struct vm_area_struct *vma)
 	anon_vma_lock_write(anon_vma);
 	/* page_table_lock to protect against threads */
 	spin_lock(&mm->page_table_lock);
+	/* 如果vma->anon_vma为NULL，则指定 */
 	if (likely(!vma->anon_vma)) {
+		/* 在vma中保存分配的anon_vma结构体 */
 		vma->anon_vma = anon_vma;
 		anon_vma_chain_link(vma, avc, anon_vma);
 		anon_vma->num_active_vmas++;
@@ -239,6 +247,11 @@ int __anon_vma_prepare(struct vm_area_struct *vma)
  * Such anon_vma's should have the same root, so you'd expect to see
  * just a single mutex_lock for the whole traversal.
  */
+/*
+这是一个实用的辅助函数，用于在遍历 vma->anon_vma_chain 时锁定 anon_vma 根节点，
+该循环会处理所有关联到同一 vma 的 anon_vma。
+这类 anon_vma 应当共享相同的根节点，因此理论上在整个遍历过程中只需持有一个互斥锁。
+*/
 static inline struct anon_vma *lock_anon_vma_root(struct anon_vma *root, struct anon_vma *anon_vma)
 {
 	struct anon_vma *new_root = anon_vma->root;
@@ -275,24 +288,40 @@ static inline void unlock_anon_vma_root(struct anon_vma *root)
  * walker has a good chance of avoiding scanning the whole hierarchy when it
  * searches where page is mapped.
  */
+/*
+将源vma的anon_vma附加到目标vma。
+成功返回0，内存不足时返回-ENOMEM。
+anon_vma_clone()被__vma_split()、__split_vma()、copy_vma()和anon_vma_fork()调用。
+前三个函数需要src的精确副本，而anon_vma_fork()可能尝试重用现有anon_vma以防止其无限增长。
+由于调用前dst->anon_vma已设为NULL，可通过检查(!dst->anon_vma && src->anon_vma)识别此情况。
+若(!dst->anon_vma && src->anon_vma)为真，本函数尝试查找并重用没有vma且只有一个子anon_vma的现有anon_vma。
+这防止了在持续fork的任务中anon_vma层次结构退化为无限线性链。另一方面，即使没有存活的vma，
+具有多个子anon_vma的anon_vma也不会被重用，因此rmap遍历器在搜索页面映射时有很大机会避免扫描整个层次结构。
+*/
+/* 分配avc，该avc的vma属于子进程、av属于父进程，由此建立子进程与父进程的关联 */
 int anon_vma_clone(struct vm_area_struct *dst, struct vm_area_struct *src)
 {
 	struct anon_vma_chain *avc, *pavc;
 	struct anon_vma *root = NULL;
 
+	/* 遍历原vma（父进程vma上） chain链上的所有avc，并分配新的avc */
 	list_for_each_entry_reverse(pavc, &src->anon_vma_chain, same_vma) {
 		struct anon_vma *anon_vma;
 
+		/* 分配avc空间 */
 		avc = anon_vma_chain_alloc(GFP_NOWAIT | __GFP_NOWARN);
 		if (unlikely(!avc)) {
+		/* 如果分配失败 */
 			unlock_anon_vma_root(root);
 			root = NULL;
 			avc = anon_vma_chain_alloc(GFP_KERNEL);
 			if (!avc)
 				goto enomem_failure;
 		}
+		/* 获取该avc对应的av */
 		anon_vma = pavc->anon_vma;
 		root = lock_anon_vma_root(root, anon_vma);
+		/* 建立三者的联系，需要注意的是这里的av是父进程的av */
 		anon_vma_chain_link(dst, avc, anon_vma);
 
 		/*
@@ -302,6 +331,7 @@ int anon_vma_clone(struct vm_area_struct *dst, struct vm_area_struct *src)
 		 * Root anon_vma is never reused:
 		 * it has self-parent reference and at least one child.
 		 */
+		/* 复用？ */
 		if (!dst->anon_vma && src->anon_vma &&
 		    anon_vma->num_children < 2 &&
 		    anon_vma->num_active_vmas == 0)
@@ -346,6 +376,7 @@ int anon_vma_fork(struct vm_area_struct *vma, struct vm_area_struct *pvma)
 	 * First, attach the new VMA to the parent VMA's anon_vmas,
 	 * so rmap can find non-COWed pages in child processes.
 	 */
+	/* 分配avc、建立子进程与父进程的关联 */
 	error = anon_vma_clone(vma, pvma);
 	if (error)
 		return error;
@@ -355,10 +386,12 @@ int anon_vma_fork(struct vm_area_struct *vma, struct vm_area_struct *pvma)
 		return 0;
 
 	/* Then add our own anon_vma. */
+	/* 为子进程vma分配av */
 	anon_vma = anon_vma_alloc();
 	if (!anon_vma)
 		goto out_error;
 	anon_vma->num_active_vmas++;
+	/* 为子进程分配avc   可以看到这里又分配了一个avc */
 	avc = anon_vma_chain_alloc(GFP_KERNEL);
 	if (!avc)
 		goto out_error_free_anon_vma;
@@ -367,6 +400,7 @@ int anon_vma_fork(struct vm_area_struct *vma, struct vm_area_struct *pvma)
 	 * The root anon_vma's spinlock is the lock actually used when we
 	 * lock any of the anon_vmas in this anon_vma tree.
 	 */
+	/* 父进程的root通常指向其自身 */
 	anon_vma->root = pvma->anon_vma->root;
 	anon_vma->parent = pvma->anon_vma;
 	/*
@@ -374,6 +408,8 @@ int anon_vma_fork(struct vm_area_struct *vma, struct vm_area_struct *pvma)
 	 * process it belongs to. The root anon_vma needs to be pinned until
 	 * this anon_vma is freed, because the lock lives in the root.
 	 */
+	/* 增加该root av的引用计数  atomic_inc(&anon_vma->refcount);
+	/* 也即这里本质上是增加父进程av的引用计数，因为父进程的root通常指向其自身 */ */
 	get_anon_vma(anon_vma->root);
 	/* Mark this anon_vma as the one where our new (COWed) pages go. */
 	vma->anon_vma = anon_vma;
@@ -400,22 +436,28 @@ void unlink_anon_vmas(struct vm_area_struct *vma)
 	 * Unlink each anon_vma chained to the VMA.  This list is ordered
 	 * from newest to oldest, ensuring the root anon_vma gets freed last.
 	 */
+	/* 解除该vma对应的所有avc */
+	/* 遍历该vma对应的avc链表 */
 	list_for_each_entry_safe(avc, next, &vma->anon_vma_chain, same_vma) {
+		/* 获取该avc对应的av数据结构 */
 		struct anon_vma *anon_vma = avc->anon_vma;
 
 		root = lock_anon_vma_root(root, anon_vma);
+		/* 从父进程的anon_vma中的红黑树中移除avc */
 		anon_vma_interval_tree_remove(avc, &anon_vma->rb_root);
 
 		/*
 		 * Leave empty anon_vmas on the list - we'll need
 		 * to free them outside the lock.
 		 */
+		/* 若anon_vma无其他引用，则释放 */
 		if (RB_EMPTY_ROOT(&anon_vma->rb_root.rb_root)) {
 			anon_vma->parent->num_children--;
 			continue;
 		}
 
 		list_del(&avc->same_vma);
+		/* 释放该avc */
 		anon_vma_chain_free(avc);
 	}
 	if (vma->anon_vma)
@@ -850,6 +892,7 @@ static bool invalid_page_referenced_vma(struct vm_area_struct *vma, void *arg)
  * Quick test_and_clear_referenced for all mappings to a page,
  * returns the number of ptes which referenced the page.
  */
+/* 检查指定页面是否被访问过 */
 int page_referenced(struct page *page,
 		    int is_locked,
 		    struct mem_cgroup *memcg,
@@ -860,6 +903,7 @@ int page_referenced(struct page *page,
 		.mapcount = total_mapcount(page),
 		.memcg = memcg,
 	};
+	/* 反向映射应用函数，这里只是获取反向映射的数量，不涉及释放 */
 	struct rmap_walk_control rwc = {
 		.rmap_one = page_referenced_one,
 		.arg = (void *)&pra,
@@ -1039,13 +1083,18 @@ void page_move_anon_rmap(struct page *page, struct vm_area_struct *vma)
  * @address:	User virtual address of the mapping	
  * @exclusive:	the page is exclusively owned by the current process
  */
+/* 
+exclusive：当前页是否独占，匿名页创建的时候为1，也即是
+ */
 static void __page_set_anon_rmap(struct page *page,
 	struct vm_area_struct *vma, unsigned long address, int exclusive)
 {
+	/* 获取该vma对应的av */
 	struct anon_vma *anon_vma = vma->anon_vma;
 
 	BUG_ON(!anon_vma);
 
+	/* 判断是否为匿名页，如果已经设置为了匿名页，则返回 */
 	if (PageAnon(page))
 		return;
 
@@ -1054,11 +1103,15 @@ static void __page_set_anon_rmap(struct page *page,
 	 * we must use the _oldest_ possible anon_vma for the
 	 * page mapping!
 	 */
+	/* 如果不是独占，则获取root节点对应的av */
 	if (!exclusive)
 		anon_vma = anon_vma->root;
 
+	/* 标识为匿名页 */
 	anon_vma = (void *) anon_vma + PAGE_MAPPING_ANON;
+	/* 设置该页面的mapping，指向av */
 	page->mapping = (struct address_space *) anon_vma;
+	/* 也即该匿名页在vma中的页偏移 */
 	page->index = linear_page_index(vma, address);
 }
 
@@ -1169,12 +1222,19 @@ void do_page_add_anon_rmap(struct page *page,
  * This means the inc-and-test can be bypassed.
  * Page does not have to be locked.
  */
+/* 
+page:待建立映射的页
+vma:对应的vm
+address：虚拟地址
+compound：
+ */
 void page_add_new_anon_rmap(struct page *page,
 	struct vm_area_struct *vma, unsigned long address, bool compound)
 {
 	int nr = compound ? thp_nr_pages(page) : 1;
 
 	VM_BUG_ON_VMA(address < vma->vm_start || address >= vma->vm_end, vma);
+	/* 设置标识，标识该页面可交换到磁盘 */
 	__SetPageSwapBacked(page);
 	if (compound) {
 		VM_BUG_ON_PAGE(!PageTransHuge(page), page);
@@ -1188,9 +1248,11 @@ void page_add_new_anon_rmap(struct page *page,
 		/* Anon THP always mapped first with PMD */
 		VM_BUG_ON_PAGE(PageTransCompound(page), page);
 		/* increment count (starts at -1) */
+		/* 设置其引用计数为0，也即父进程使用，不存在子进程使用 */
 		atomic_set(&page->_mapcount, 0);
 	}
 	__mod_lruvec_page_state(page, NR_ANON_MAPPED, nr);
+	/* 设置该页面为匿名映射，并且设置page->mapping指向该vma对应的av */
 	__page_set_anon_rmap(page, vma, address, 1);
 }
 
@@ -1326,10 +1388,19 @@ static void page_remove_anon_compound_rmap(struct page *page)
  *
  * The caller needs to hold the pte lock.
  */
+/**
+
+page_remove_rmap - 移除页面的pte映射关系
+@page: 需要移除映射的页面
+@compound: 指示是否作为复合页(compound page)或普通小页(small page)解除计数
+调用者必须持有pte锁。
+*/
+/* 更新引用计数，并依赖内存屏障保证顺序性 */
 void page_remove_rmap(struct page *page, bool compound)
 {
 	lock_page_memcg(page);
 
+	/* 非匿名页，则直接移除文件反向映射 */
 	if (!PageAnon(page)) {
 		page_remove_file_rmap(page, compound);
 		goto out;
@@ -1341,6 +1412,7 @@ void page_remove_rmap(struct page *page, bool compound)
 	}
 
 	/* page still mapped by someone else? */
+	/* 更新引用计数后，是否还有引用者 */
 	if (!atomic_add_negative(-1, &page->_mapcount))
 		goto out;
 
@@ -1850,6 +1922,7 @@ static struct anon_vma *rmap_walk_anon_lock(struct page *page,
 	 * are holding mmap_lock. Users without mmap_lock are required to
 	 * take a reference count to prevent the anon_vma disappearing
 	 */
+	/* 获取该page对应的av结构体 */
 	anon_vma = page_anon_vma(page);
 	if (!anon_vma)
 		return NULL;
@@ -1884,13 +1957,16 @@ static void rmap_walk_anon(struct page *page, struct rmap_walk_control *rwc,
 		/* anon_vma disappear under us? */
 		VM_BUG_ON_PAGE(!anon_vma, page);
 	} else {
+		/* 获取该page对应的av结构体 */
 		anon_vma = rmap_walk_anon_lock(page, rwc);
 	}
 	if (!anon_vma)
 		return;
 
+	/* 获取该page对应的映射的页偏移 */
 	pgoff_start = page_to_pgoff(page);
 	pgoff_end = pgoff_start + thp_nr_pages(page) - 1;
+	/* 也即这里是遍历的 av中的红黑树，也即对应的avc，然后通过avc获得对应的vma */
 	anon_vma_interval_tree_foreach(avc, &anon_vma->rb_root,
 			pgoff_start, pgoff_end) {
 		struct vm_area_struct *vma = avc->vma;
@@ -1902,6 +1978,7 @@ static void rmap_walk_anon(struct page *page, struct rmap_walk_control *rwc,
 		if (rwc->invalid_vma && rwc->invalid_vma(vma, rwc->arg))
 			continue;
 
+		/* 解除映射？ */
 		if (!rwc->rmap_one(page, vma, address, rwc->arg))
 			break;
 		if (rwc->done && rwc->done(page))

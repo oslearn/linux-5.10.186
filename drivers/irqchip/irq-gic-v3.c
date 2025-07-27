@@ -703,6 +703,7 @@ static asmlinkage void __exception_irq_entry gic_handle_irq(struct pt_regs *regs
 {
 	u32 irqnr;
 
+	/* 通过iar寄存器获取当前发生中断的硬件中断号 */
 	irqnr = do_read_iar(regs);
 
 	/* Check for special IDs first */

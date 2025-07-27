@@ -254,6 +254,12 @@ static __always_inline bool vmstat_item_in_bytes(int idx)
  * This has to be kept in sync with the statistics in zone_stat_item
  * above and the descriptions in vmstat_text in mm/vmstat.c
  */
+/*
+内核代码中多处会对LRU链表进行算术运算，因此必须确保活动链表LRU_ACTIVE在数组中的位置
+始终高于对应的非活动链表，且*_FILE类链表LRU_FILE的位置始终高于对应的_ANON类链表。
+
+该顺序必须与上方zone_stat_item中的统计项以及mm/vmstat.c中vmstat_text的描述保持同步
+*/
 #define LRU_BASE 0
 #define LRU_ACTIVE 1
 #define LRU_FILE 2
@@ -263,6 +269,7 @@ enum lru_list {
 	LRU_ACTIVE_ANON = LRU_BASE + LRU_ACTIVE,
 	LRU_INACTIVE_FILE = LRU_BASE + LRU_FILE,
 	LRU_ACTIVE_FILE = LRU_BASE + LRU_FILE + LRU_ACTIVE,
+	/* 不可回收类型 */
 	LRU_UNEVICTABLE,
 	NR_LRU_LISTS
 };
@@ -894,6 +901,7 @@ typedef struct pglist_data {
 	 *
 	 * Use mem_cgroup_lruvec() to look up lruvecs.
 	 */
+	/* lru链表 */
 	struct lruvec		__lruvec;
 
 	unsigned long		flags;

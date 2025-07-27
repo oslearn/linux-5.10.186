@@ -727,10 +727,12 @@ int __handle_domain_irq(struct irq_domain *domain, unsigned int hwirq,
 	unsigned int irq = hwirq;
 	int ret = 0;
 
+	/* 通过修改preempt_count成员中的值，标识进入中断处理流程 */
 	irq_enter();
 
 #ifdef CONFIG_IRQ_DOMAIN
 	if (lookup)
+		/* 查询对应的irq号 */
 		irq = irq_find_mapping(domain, hwirq);
 #endif
 
@@ -743,9 +745,14 @@ int __handle_domain_irq(struct irq_domain *domain, unsigned int hwirq,
 		ack_bad_irq(irq);
 		ret = -EINVAL;
 	} else {
+		/* 调用对应的中断处理函数 */
 		generic_handle_irq(irq);
 	}
 
+	/* irq_enter()函数会显式地通过增加preempt_count中HARDIRQ域的
+	计数来通知Linux内核现在处于硬件中断处理过程中。在硬件中断处理
+	完成时，irq_exit()函数将配对地递减preempt_count中HARDIRQ域的
+	计数，以告诉Linux内核已经完成了硬件中断处理过程。 */
 	irq_exit();
 	set_irq_regs(old_regs);
 	return ret;

@@ -1010,9 +1010,12 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	tick_init();
 	rcu_init_nohz();
 	init_timers();
+	/* 硬件定时器初始化 */
 	hrtimers_init();
+	/* 软中断初始化 */
 	softirq_init();
 	timekeeping_init();
+	/* 时钟初始化 */
 	time_init();
 
 	/*
@@ -1633,6 +1636,7 @@ static noinline void __init kernel_init_freeable(void)
 	do_pre_smp_initcalls();
 	lockup_detector_init();
 
+	/* 多核启动 */
 	smp_init();
 	sched_init_smp();
 

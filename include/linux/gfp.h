@@ -228,6 +228,7 @@ struct vm_area_struct;
 #define __GFP_RECLAIM ((__force gfp_t)(___GFP_DIRECT_RECLAIM|___GFP_KSWAPD_RECLAIM))
 #define __GFP_RETRY_MAYFAIL	((__force gfp_t)___GFP_RETRY_MAYFAIL)
 #define __GFP_NOFAIL	((__force gfp_t)___GFP_NOFAIL)
+/* 内存分配失败时，设置了该标识，则不会进行重试 */
 #define __GFP_NORETRY	((__force gfp_t)___GFP_NORETRY)
 
 /**

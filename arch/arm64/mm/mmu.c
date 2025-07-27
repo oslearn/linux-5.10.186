@@ -50,6 +50,7 @@ u64 __section(".mmuoff.data.write") vabits_actual;
 EXPORT_SYMBOL(vabits_actual);
 
 /* 该值为内核镜像虚拟地址与实际物理地址之间的差值 */
+/* LQ：如果这里使用的是虚拟地址与物理地址进行计算的差值，这里虚拟地址应该处于kmalloc区间？那么不是位于线性映射区间了？ */
 u64 kimage_voffset __ro_after_init;
 EXPORT_SYMBOL(kimage_voffset);
 
@@ -1288,9 +1289,10 @@ static inline pmd_t * fixmap_pmd(unsigned long addr)
 	return pmd_offset_kimg(pudp, addr);
 }
 
-/* LQ： */
+/* LQ：获取该地址对应的在bm_pte中对应的表项地址 */
 static inline pte_t * fixmap_pte(unsigned long addr)
 {
+	/* pte_index(addr)  根据该地址计算其在bm_pte中的索引 */
 	return &bm_pte[pte_index(addr)];
 }
 
@@ -1377,22 +1379,27 @@ void __init early_fixmap_init(void)
  * ever need to use IPIs for TLB broadcasting, then we're in trouble here.
  */
 /* 
-不寻常的是，这在 IRQ 上下文中也被调用（ghes_iounmap_irq），因此如果我们将来需要使用 IPI 进行 TLB 广播，那么我们在这里可能会遇到问题。
+不寻常的是，这在 IRQ 上下文中也被调用（ghes_iounmap_irq），因此如果我们将来需要使用
+IPI 进行 TLB 广播，那么我们在这里可能会遇到问题。
 这里应该是针对的启动阶段的固定地址映射区间的设置
 */
 void __set_fixmap(enum fixed_addresses idx,
 			       phys_addr_t phys, pgprot_t flags)
 {
+	/* 根据idx获取其对应的虚拟地址 */
 	unsigned long addr = __fix_to_virt(idx);
 	pte_t *ptep;
 
 	BUG_ON(idx <= FIX_HOLE || idx >= __end_of_fixed_addresses);
 
+	/* 获取其对应的表项 */
 	ptep = fixmap_pte(addr);
 
 	if (pgprot_val(flags)) {
+		/* 在ptep表项中设置该pte的值 */
 		set_pte(ptep, pfn_pte(phys >> PAGE_SHIFT, flags));
 	} else {
+		/* 清空该pte */
 		pte_clear(&init_mm, addr, ptep);
 		flush_tlb_kernel_range(addr, addr+PAGE_SIZE);
 	}

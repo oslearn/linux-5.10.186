@@ -9,6 +9,7 @@
 #define __ASM_PROCESSOR_H
 
 #define KERNEL_DS		UL(-1)
+/* 用户态地址空间大小 */
 #define USER_DS			((UL(1) << VA_BITS) - 1)
 
 /*

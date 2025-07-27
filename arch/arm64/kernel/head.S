@@ -473,10 +473,12 @@ x6:__idmap_text_end
 	 * Map the kernel image (starting with PHYS_OFFSET).
 	 */
 	adrp	x0, init_pg_dir
+	/* 虚拟地址 */
 	mov_q	x5, KIMAGE_VADDR		// compile time __va(_text)
 	add	x5, x5, x23			// add KASLR displacement
 	mov	x4, PTRS_PER_PGD
 	adrp	x6, _end			// runtime __pa(_end)
+	/* 物理地址 */
 	adrp	x3, _text			// runtime __pa(_text)
 	sub	x6, x6, x3			// _end - _text
 	add	x6, x6, x5			// runtime __va(_end)
@@ -842,6 +844,7 @@ SYM_FUNC_END(secondary_holding_pen)
 	 * Secondary entry point that jumps straight into the kernel. Only to
 	 * be used where CPUs are brought online dynamically by the kernel.
 	 */
+/* 辅助核启动 */
 SYM_FUNC_START(secondary_entry)
 	bl	el2_setup			// Drop to EL1
 	bl	set_cpu_boot_mode_flag
@@ -855,6 +858,7 @@ SYM_FUNC_START_LOCAL(secondary_startup)
 	bl	__cpu_secondary_check52bitva
 	bl	__cpu_setup			// initialise processor
 	adrp	x1, swapper_pg_dir
+	/* 在ttbr1中设置swapper_pg_dir页表，然后使能MMU */
 	bl	__enable_mmu
 	ldr	x8, =__secondary_switched
 	br	x8
@@ -924,6 +928,10 @@ x0:需要写到系统控制寄存器的值
 x1：需要写到TTBR1中的值
 通过 x30/lr 返回给调用者。这要求调用者位于 .idmap.text 段中
 检查所选的粒度大小是否被 CPU 支持。如果不支持，则将 CPU 停用
+
+在ttbr0中保存idmap页表
+在ttbr1中保存传入的页表
+开启mmu
  */
 SYM_FUNC_START(__enable_mmu)
 	mrs	x2, ID_AA64MMFR0_EL1

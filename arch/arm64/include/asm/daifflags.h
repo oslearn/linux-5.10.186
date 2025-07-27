@@ -126,6 +126,7 @@ static inline void local_daif_restore(unsigned long flags)
  */
 static inline void local_daif_inherit(struct pt_regs *regs)
 {
+	/* 获取异常前中断状态 */
 	unsigned long flags = regs->pstate & DAIF_MASK;
 
 	if (interrupts_enabled(regs))
@@ -139,6 +140,7 @@ static inline void local_daif_inherit(struct pt_regs *regs)
 	 * system_has_prio_mask_debugging() won't restore the I bit if it can
 	 * use the pmr instead.
 	 */
+	/* 修改中断状态为异常前状态 */
 	write_sysreg(flags, daif);
 }
 #endif

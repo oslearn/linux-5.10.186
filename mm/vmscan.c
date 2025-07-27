@@ -1245,6 +1245,7 @@ static unsigned int shrink_page_list(struct list_head *page_list,
 		}
 
 		if (!ignore_references)
+			/* 扫描不活跃LRU链表时，返回值表示当前page应该存放的页表 */
 			references = page_check_references(page, sc);
 
 		switch (references) {
@@ -4203,6 +4204,10 @@ unsigned long shrink_all_memory(unsigned long nr_to_reclaim)
 /*
  * This kswapd start function will be called by init and node-hot-add.
  * On node-hot-add, kswapd will moved to proper cpus if cpus are hot-added.
+ */
+/*
+ * 这个 kswapd 启动函数将由 init 进程和节点热插拔（node-hot-add）调用。
+ * 在节点热插拔时，如果 CPU 被热插拔添加，kswapd 将会被迁移到合适的 CPU 上。
  */
 int kswapd_run(int nid)
 {

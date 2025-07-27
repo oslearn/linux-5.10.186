@@ -362,6 +362,7 @@ restart:
 	lockdep_softirq_end(in_hardirq);
 	account_irq_exit_time(current);
 	/* 打开下半部，也即去除软中断标识 */
+	/* 标识离开软中断上下文 */
 	__local_bh_enable(SOFTIRQ_OFFSET);
 	WARN_ON_ONCE(in_interrupt());
 	current_restore_flags(old_flags, PF_MEMALLOC);
@@ -499,6 +500,7 @@ void irq_exit(void)
  * This function must run with irqs disabled!
  */
 /* 在关中断场景下触发软中断 */
+/* 允许在进程上下文中调用 */
 inline void raise_softirq_irqoff(unsigned int nr)
 {
 	__raise_softirq_irqoff(nr);
@@ -520,11 +522,12 @@ inline void raise_softirq_irqoff(unsigned int nr)
 		wakeup_softirqd();
 }
 
-/* 触发软中断 */
+/* 主动触发一个软中断 */
 void raise_softirq(unsigned int nr)
 {
 	unsigned long flags;
 
+	/* 关本地中断 */
 	local_irq_save(flags);
 	raise_softirq_irqoff(nr);
 	local_irq_restore(flags);

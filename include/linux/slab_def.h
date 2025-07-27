@@ -40,6 +40,7 @@ struct kmem_cache {
 	/* 该kmem_cache允许的着色区个数 */
 	size_t colour;			/* cache colouring range */
 	/* 着色区长度，这里本质上就是L1 cache的倍数长度，最小是1 L1cacheline */
+	/* 也即每一个着色区偏移的长度，按cache line宽度进行偏移 */
 	unsigned int colour_off;	/* colour offset */
 	struct kmem_cache *freelist_cache;
 	/* 用于freelist管理的空间大小 */

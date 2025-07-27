@@ -927,6 +927,7 @@ copy_present_pte(struct vm_area_struct *dst_vma, struct vm_area_struct *src_vma,
 	 * If it's a COW mapping, write protect it both
 	 * in the parent and the child
 	 */
+	/* 写时复制、则需要在父子页表中均添加写保护 */
 	if (is_cow_mapping(vm_flags) && pte_write(pte)) {
 		ptep_set_wrprotect(src_mm, addr, src_pte);
 		pte = pte_wrprotect(pte);
@@ -2657,6 +2658,7 @@ static inline int pte_unmap_same(struct mm_struct *mm, pmd_t *pmd,
 	return same;
 }
 
+/* 将src页的内容拷贝到dst */
 static inline bool cow_user_page(struct page *dst, struct page *src,
 				 struct vm_fault *vmf)
 {
@@ -2865,6 +2867,14 @@ static vm_fault_t fault_dirty_shared_page(struct vm_fault *vmf)
  * case, all we need to do here is to mark the page as writable and update
  * any related book-keeping.
  */
+/*
+处理当前vma中可重用页面的写缺页异常
+这种情况可能发生在以下两种场景：
+- 映射带有VM_SHARED标志
+- 我们是该页面的最后一个引用者
+无论哪种情况，我们只需要将页面标记为可写状态
+并更新相关的簿记信息即可
+*/
 static inline void wp_page_reuse(struct vm_fault *vmf)
 	__releases(vmf->ptl)
 {
@@ -2964,6 +2974,7 @@ static vm_fault_t wp_page_copy(struct vm_fault *vmf)
 
 	__SetPageUptodate(new_page);
 
+	/* 注册一个mmu_notifier，并告知系统要是dd_page无效 */
 	mmu_notifier_range_init(&range, MMU_NOTIFY_CLEAR, 0, vma, mm,
 				vmf->address & PAGE_MASK,
 				(vmf->address & PAGE_MASK) + PAGE_SIZE);
@@ -2972,10 +2983,14 @@ static vm_fault_t wp_page_copy(struct vm_fault *vmf)
 	/*
 	 * Re-check the pte - we dropped the lock
 	 */
+	/* 重新读取该pte，判断内容是否修改过 */
 	vmf->pte = pte_offset_map_lock(mm, vmf->pmd, vmf->address, &vmf->ptl);
 	if (likely(pte_same(*vmf->pte, vmf->orig_pte))) {
+	/* 没有修改 */
 		if (old_page) {
+			/* 如果原页面是文件映射 */
 			if (!PageAnon(old_page)) {
+				/* 增加进程的匿名页面页面计数且减少一个文件映射页面计数，因为刚才新建了一个匿名映射 */
 				dec_mm_counter_fast(mm,
 						mm_counter_file(old_page));
 				inc_mm_counter_fast(mm, MM_ANONPAGES);
@@ -2984,6 +2999,7 @@ static vm_fault_t wp_page_copy(struct vm_fault *vmf)
 			inc_mm_counter_fast(mm, MM_ANONPAGES);
 		}
 		flush_cache_page(vma, vmf->address, pte_pfn(vmf->orig_pte));
+		/* 使用新页面以及vma属性新生成一个表项，包括dirty以及write属性 */
 		entry = mk_pte(new_page, vma->vm_page_prot);
 		entry = pte_sw_mkyoung(entry);
 		entry = maybe_mkwrite(pte_mkdirty(entry), vma);
@@ -2993,15 +3009,18 @@ static vm_fault_t wp_page_copy(struct vm_fault *vmf)
 		 * seen in the presence of one thread doing SMC and another
 		 * thread doing COW.
 		 */
+		/* 将pte的值读出，并将pte设置为0，然后通过flush_tlb_page刷新该页面对应的tlb */
 		ptep_clear_flush_notify(vma, vmf->address, vmf->pte);
+		/* 将newpage添加到rmap系统中设置新页面的引用计数为0 */
 		page_add_new_anon_rmap(new_page, vma, vmf->address, false);
+		/* 将新页面添加到lru链表 */
 		lru_cache_add_inactive_or_unevictable(new_page, vma);
 		/*
 		 * We call the notify macro here because, when using secondary
 		 * mmu page tables (such as kvm shadow page tables), we want the
 		 * new page to be mapped directly into the secondary page table.
 		 */
-		/* 设置pte */
+		/* 将newpage的pte设置到硬件的pte中 */
 		set_pte_at_notify(mm, vmf->address, vmf->pte, entry);
 		update_mmu_cache(vma, vmf->address, vmf->pte);
 		if (old_page) {
@@ -3027,6 +3046,7 @@ static vm_fault_t wp_page_copy(struct vm_fault *vmf)
 			 * mapcount is visible. So transitively, TLBs to
 			 * old page will be flushed before it can be reused.
 			 */
+			/* 更新引用计数，并依赖内存屏障保证顺序性 */
 			page_remove_rmap(old_page, false);
 		}
 
@@ -3038,6 +3058,7 @@ static vm_fault_t wp_page_copy(struct vm_fault *vmf)
 	}
 
 	if (new_page)
+		/* 释放页面的引用计数 */
 		put_page(new_page);
 
 	pte_unmap_unlock(vmf->pte, vmf->ptl);
@@ -3124,6 +3145,7 @@ static vm_fault_t wp_pfn_shared(struct vm_fault *vmf)
 	return VM_FAULT_WRITE;
 }
 
+/* 处理可写且共享的普通映射页面，复用缺页异常页面 */
 static vm_fault_t wp_page_shared(struct vm_fault *vmf)
 	__releases(vmf->ptl)
 {
@@ -3221,6 +3243,7 @@ static vm_fault_t do_wp_page(struct vm_fault *vmf)
 		 */
 		if ((vma->vm_flags & (VM_WRITE|VM_SHARED)) ==
 				     (VM_WRITE|VM_SHARED))
+			/* 复用缺页异常页 */
 			return wp_pfn_shared(vmf);
 
 		pte_unmap_unlock(vmf->pte, vmf->ptl);
@@ -3237,8 +3260,10 @@ static vm_fault_t do_wp_page(struct vm_fault *vmf)
 		struct page *page = vmf->page;
 
 		/* PageKsm() doesn't necessarily raise the page refcount */
+		/* 非KSM页，且页面引用计数为1，也即只有 */
 		if (PageKsm(page) || page_count(page) != 1)
 			goto copy;
+		/* 判断当前的vmf->page是否已经加锁，返回false则说明被其他进程加锁了，则后续get_page等锁 */
 		if (!trylock_page(page))
 			goto copy;
 		if (PageKsm(page) || page_mapcount(page) != 1 || page_count(page) != 1) {
@@ -3713,6 +3738,7 @@ static vm_fault_t do_anonymous_page(struct vm_fault *vmf)
 	/* Allocate our own private page. */
 	/* 完成 vma 内存分配的准备 */
 	/* 为进程地址空间准备struct anon_vma数据结构和struct anon_vma_chain链表，为建立rmap做准备？ */
+	/* 一个vma对应一个av和一个avc */
 	if (unlikely(anon_vma_prepare(vma)))
 		goto oom;
 	/* 从伙伴系统中分配 可移动的 匿名页面，底层通过alloc_page 优先从高端内存区域分配，并且是用零初始化 */
@@ -3737,6 +3763,7 @@ static vm_fault_t do_anonymous_page(struct vm_fault *vmf)
 	/*  */
 	entry = pte_sw_mkyoung(entry);
 	/* 如果 vma 是可写的，则将 pte 标记为可写，脏页，表示页数据被修改过 */
+	/* 这里是提前进行标记，因为这里就是写操作，后续会进行写该页 */
 	if (vma->vm_flags & VM_WRITE)
 		entry = pte_mkwrite(pte_mkdirty(entry));
 
@@ -3792,6 +3819,7 @@ oom:
  * released depending on flags and vma->vm_ops->fault() return value.
  * See filemap_fault() and __lock_page_retry().
  */
+/* 针对读文件导致的缺页异常 */
 static vm_fault_t __do_fault(struct vm_fault *vmf)
 {
 	struct vm_area_struct *vma = vmf->vma;
@@ -3812,7 +3840,7 @@ static vm_fault_t __do_fault(struct vm_fault *vmf)
 	 *				unlock_page(B)
 	 *				# flush A, B to clear the writeback
 	 */
-	/* 如果pmd为NULL且预分配的pte为NULL */
+	/* 如果pmd为NULL且预分配的pte为NULL，则分配一个PTE页面 */
 	if (pmd_none(*vmf->pmd) && !vmf->prealloc_pte) {
 		/* 预分配一个pte页面 */
 		vmf->prealloc_pte = pte_alloc_one(vma->vm_mm);
@@ -3822,6 +3850,9 @@ static vm_fault_t __do_fault(struct vm_fault *vmf)
 	}
 
 	/* 针对不同的文件系统，调用对应的fault函数进行处理 */
+	/* 也即将文件的内容读取到vmf->page中 */
+	/* 这里的vmf->page不一定是新分配的物理内存，像sysfs之类的，因此就是直接返回的本身的物理内存
+	因此需要进行拷贝动作 */
 	ret = vma->vm_ops->fault(vmf);
 	if (unlikely(ret & (VM_FAULT_ERROR | VM_FAULT_NOPAGE | VM_FAULT_RETRY |
 			    VM_FAULT_DONE_COW)))
@@ -4183,17 +4214,35 @@ late_initcall(fault_around_debugfs);
  * (and therefore to page order).  This way it's easier to guarantee
  * that we don't cross page table boundaries.
  */
+/*
+
+do_fault_around() 尝试在缺页地址周围映射多个页面。预期这些页面很快会被用到，
+从而减少需要处理的缺页次数。
+该函数使用 vm_ops->map_pages() 来映射页面，该方法会跳过尚未准备好被映射的页面：
+例如未更新、被锁定等情况。
+调用此函数时已持有页表锁。在 split ptlock（页表锁分离）情况下，
+页表锁仅保护属于缺页地址对应页表的那些条目。
+本函数不会跨越 VMA（虚拟内存区域）边界，以确保 map_pages() 只需调用一次。
+fault_around_bytes 定义了我们将尝试映射的字节范围大小。
+do_fault_around() 要求其值必须设置为小于或等于 PTRS_PER_PTE 的二次幂。
+所映射区域的虚拟地址会自然对齐到 fault_around_bytes 向下取整至机器页面大小
+（因而也对齐到页面阶数）。这种方式更容易确保不会跨越页表边界。
+*/
 static vm_fault_t do_fault_around(struct vm_fault *vmf)
 {
+	/* 获取缺页虚拟地址 */
 	unsigned long address = vmf->address, nr_pages, mask;
 	pgoff_t start_pgoff = vmf->pgoff;
 	pgoff_t end_pgoff;
 	int off;
 	vm_fault_t ret = 0;
 
+	/* 建立映射的页大小 这里为16 */
 	nr_pages = READ_ONCE(fault_around_bytes) >> PAGE_SHIFT;
+	/* 按nr_page建立映射的对齐掩码 */
 	mask = ~(nr_pages * PAGE_SIZE - 1) & PAGE_MASK;
 
+	/* 计算按指定块大小对齐的缺页虚拟起始地址， 该值可能小于实际的缺页地址值，向下对齐的 */
 	vmf->address = max(address & mask, vmf->vma->vm_start);
 	off = ((address - vmf->address) >> PAGE_SHIFT) & (PTRS_PER_PTE - 1);
 	start_pgoff -= off;
@@ -4215,6 +4264,7 @@ static vm_fault_t do_fault_around(struct vm_fault *vmf)
 		smp_wmb(); /* See comment in __pte_alloc() */
 	}
 
+	/* 尝试同指定地址周围的页面在页表中建立映射 */
 	vmf->vma->vm_ops->map_pages(vmf, start_pgoff, end_pgoff);
 
 	/* Huge page is mapped? Page fault is solved */
@@ -4228,6 +4278,7 @@ static vm_fault_t do_fault_around(struct vm_fault *vmf)
 		goto out;
 
 	/* check if the page fault is solved */
+	/* 检查缺页地址对应的页是否已经建立映射，如果没有，则返回nopage */
 	vmf->pte -= (vmf->address >> PAGE_SHIFT) - (address >> PAGE_SHIFT);
 	if (!pte_none(*vmf->pte))
 		ret = VM_FAULT_NOPAGE;
@@ -4250,18 +4301,25 @@ static vm_fault_t do_read_fault(struct vm_fault *vmf)
 	 * something).
 	 */
 	/* 让我们先调用 ->map_pages()，如果按偏移量映射的页面尚未准备好（冷缓存或其他原因），则使用 ->fault() 作为后备方案。 */
-	/* map_pages 用于提前预先映射文件页相邻的若干文件页到相关 pte 中，从而减少缺页次数 */
+	/* map_pages 用于提前预先 映射 文件页相邻的若干文件页到相关 pte 中，从而减少缺页次数 */
 	/* fault_around_bytes 控制预先映射的的字节数默认初始值为 65536（16个物理内存页） */
+	/* 也即这里主要是提前建立映射，但是并没有创建缓存 */
+	/* 也即这里如果map_pages不为NULL，则尝试将该地址附近的16页在页表中建立映射，当然这需要
+	文件内容已经缓存到了页面高速缓存中，如果不存在，则还是需要执行__do_fault到磁盘中读取 */
 	if (vma->vm_ops->map_pages && fault_around_bytes >> PAGE_SHIFT > 1) {
 		/* 尝试使用 map_pages 将缺页地址 address 附近的文件页预读进 page cache，
 		然后填充相关的 pte，目的是减少缺页异常次数 */
+		/* do_fault_around函数只是建立映射关系，而不会创建页面高速缓存，需要在__do_fault函数中创建新的页面高速缓存 */
+		/* 也即这里尝试对缺页地址附近的页面与当前系统已有的页面高速缓存（如果存在）建立映射 */
 		ret = do_fault_around(vmf);
+		/* 如果缺页地址所在页建立了映射（也即该页对应的页面高速缓存恰好存在），则直接返回 */
 		if (ret)
 			return ret;
 	}
 
 	/* 如果不满足预先映射的条件，则只映射本次需要的文件页 */
 	/* 首先会从 page cache 中读取文件页，如果 page cache 中不存在则从磁盘中读取，并预读若干文件页到 page cache 中 */
+	/* 真正为异常地址分配物理页面 */
 	ret = __do_fault(vmf);
 	if (unlikely(ret & (VM_FAULT_ERROR | VM_FAULT_NOPAGE | VM_FAULT_RETRY)))
 		return ret;
@@ -4280,7 +4338,9 @@ static vm_fault_t do_cow_fault(struct vm_fault *vmf)
 	struct vm_area_struct *vma = vmf->vma;
 	vm_fault_t ret;
 
-	/* 完成 vma 内存分配的准备，如创建该 vma 的 av 及 avc 来初始化 vma 中成员变量，并用 anon_vma_chain_link 初始化 avc */
+	/* 完成 vma 内存分配的准备，如创建该 vma 的 av 及 avc 来初始化 vma 中成员变量，
+	并用 anon_vma_chain_link 初始化 avc */
+	/* 为进程地址空间准备struct anon_vma数据结构和struct anon_vma_chain链表 */
 	if (unlikely(anon_vma_prepare(vma)))
 		return VM_FAULT_OOM;
 
@@ -4410,6 +4470,7 @@ static vm_fault_t do_fault(struct vm_fault *vmf)
 		ret = do_read_fault(vmf);
 	else if (!(vma->vm_flags & VM_SHARED))
 	/* 写时拷贝 */
+	/* 页面具有可写属性，但时VMA的属性中没有设置VM_SHARED，即这个VMA是属于私有映射 */
 	/* 缺页由写内存导致，且是非共享映射  分配vmf->page页面，并将文件内容读取到vmf->page页面，
 	将vmf->page拷贝到vmf->cow_page，并为vmf->cow_page页面分配pte, 建立缺页地址与vmf->page页面的映射关系 */
 		ret = do_cow_fault(vmf);
@@ -4756,6 +4817,7 @@ unlock:
 static vm_fault_t __handle_mm_fault(struct vm_area_struct *vma,
 		unsigned long address, unsigned int flags)
 {
+	/* 填充相应的参数，并传递给进程地址空间的fault()回调函数 */
 	struct vm_fault vmf = {
 		.vma = vma,
 		.address = address & PAGE_MASK,

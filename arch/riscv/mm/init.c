@@ -24,6 +24,7 @@
 
 #include "../kernel/head.h"
 
+/* 0 页 */
 unsigned long empty_zero_page[PAGE_SIZE / sizeof(unsigned long)]
 							__page_aligned_bss;
 EXPORT_SYMBOL(empty_zero_page);
@@ -56,6 +57,7 @@ static void __init zone_sizes_init(void)
 	free_area_init(max_zone_pfns);
 }
 
+/* 清空对应的0页 */
 static void setup_zero_page(void)
 {
 	memset((void *)empty_zero_page, 0, PAGE_SIZE);
@@ -570,6 +572,7 @@ static void __init setup_vm_final(void)
 			   PGDIR_SIZE, PAGE_TABLE);
 
 	/* Map all memory banks */
+	/* 遍历每个memory区间 */
 	for_each_mem_range(i, &start, &end) {
 		if (start >= end)
 			break;
@@ -579,7 +582,10 @@ static void __init setup_vm_final(void)
 
 		map_size = best_map_size(start, end - start);
 		for (pa = start; pa < end; pa += map_size) {
+			/* 通过物理地址获取虚拟地址 */
+/* 这里应该是直接映射区间哇？ */
 			va = (uintptr_t)__va(pa);
+			/* 建立页表映射 */
 			create_pgd_mapping(swapper_pg_dir, va, pa,
 					   map_size, PAGE_KERNEL_EXEC);
 		}
@@ -590,6 +596,7 @@ static void __init setup_vm_final(void)
 	clear_fixmap(FIX_PMD);
 
 	/* Move to swapper page table */
+	/* 设置页表基地址 */
 	csr_write(CSR_SATP, PFN_DOWN(__pa_symbol(swapper_pg_dir)) | SATP_MODE);
 	local_flush_tlb_all();
 
@@ -602,6 +609,7 @@ static void __init setup_vm_final(void)
 #endif
 }
 #else
+/* no MMU */
 asmlinkage void __init setup_vm(uintptr_t dtb_pa)
 {
 #ifdef CONFIG_BUILTIN_DTB
@@ -665,9 +673,11 @@ static void __init resource_init(void)
 	}
 }
 
+/* 页表映射初始化 */
 void __init paging_init(void)
 {
 	setup_vm_final();
+	/* 清空0页 */
 	setup_zero_page();
 }
 

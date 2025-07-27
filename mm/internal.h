@@ -308,8 +308,10 @@ static inline unsigned int buddy_order(struct page *page)
  */
 #define buddy_order_unsafe(page)	READ_ONCE(page_private(page))
 
+/* 也即判断是否仅具有VM_MAYWRITE属性，如果仅具有VM_MAYWRITE属性，则为写时复制？ */
 static inline bool is_cow_mapping(vm_flags_t flags)
 {
+	/*  */
 	return (flags & (VM_SHARED | VM_MAYWRITE)) == VM_MAYWRITE;
 }
 
@@ -400,6 +402,11 @@ extern pmd_t maybe_pmd_mkwrite(pmd_t pmd, struct vm_area_struct *vma);
  * Returns -EFAULT if all of the page is outside the range of vma.
  * If page is a compound head, the entire compound page is considered.
  */
+/*
+该页面在vma中预期的用户虚拟地址是什么？
+如果整个页面都超出vma的范围，则返回-EFAULT。
+如果page是复合页头(compound head)，则整个复合页都会被纳入计算。
+*/
 static inline unsigned long
 vma_address(struct page *page, struct vm_area_struct *vma)
 {
@@ -407,6 +414,7 @@ vma_address(struct page *page, struct vm_area_struct *vma)
 	unsigned long address;
 
 	VM_BUG_ON_PAGE(PageKsm(page), page);	/* KSM page->index unusable */
+	/* 获取该page相对页偏移 */
 	pgoff = page_to_pgoff(page);
 	if (pgoff >= vma->vm_pgoff) {
 		address = vma->vm_start +

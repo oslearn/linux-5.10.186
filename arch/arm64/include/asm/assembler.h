@@ -554,6 +554,7 @@ USER(\label, ic	ivau, \tmp2)			// invalidate I line PoU
 /*
  * Return the current task_struct.
  * 读取sp_el0中的内容到rd寄存器
+ * 在进入内核态时，会将当前进程指针保存到sp_el0中
  */
 	.macro	get_current_task, rd
 	mrs	\rd, sp_el0

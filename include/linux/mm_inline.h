@@ -112,14 +112,18 @@ static __always_inline enum lru_list page_off_lru(struct page *page)
  * Returns the LRU list a page should be on, as an index
  * into the array of LRU lists.
  */
+/* 计算该page加入的lru链表的类型 */
 static __always_inline enum lru_list page_lru(struct page *page)
 {
 	enum lru_list lru;
 
+	/* 如果页面不可回收，则加入到不可回收链表中 */
 	if (PageUnevictable(page))
 		lru = LRU_UNEVICTABLE;
 	else {
+		/* 根据类型，分配对应不活跃文件/匿名类型 */
 		lru = page_lru_base_type(page);
+		/* 如果该page具有active标识，则为活跃类型 */
 		if (PageActive(page))
 			lru += LRU_ACTIVE;
 	}

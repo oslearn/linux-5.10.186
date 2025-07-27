@@ -43,6 +43,7 @@ static void init_irq_stacks(void)
 /* irq stack only needs to be 16 byte aligned - not IRQ_STACK_SIZE aligned. */
 DEFINE_PER_CPU_ALIGNED(unsigned long [IRQ_STACK_SIZE/sizeof(long)], irq_stack);
 
+/* 初始化中断栈，为各cpu分配自己的中断栈 */
 static void init_irq_stacks(void)
 {
 	int cpu;

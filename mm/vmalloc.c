@@ -54,12 +54,10 @@ struct vfree_deferred {
 	struct llist_head list;
 	struct work_struct wq;
 };
-/* 保存每cpu的延迟释放工作队列 */
 static DEFINE_PER_CPU(struct vfree_deferred, vfree_deferred);
 
 static void __vunmap(const void *, int);
 
-/* 释放函数 */
 static void free_work(struct work_struct *w)
 {
 	struct vfree_deferred *p = container_of(w, struct vfree_deferred, wq);
@@ -416,8 +414,6 @@ EXPORT_SYMBOL(vmalloc_to_pfn);
 static DEFINE_SPINLOCK(vmap_area_lock);
 static DEFINE_SPINLOCK(free_vmap_area_lock);
 /* Export for kexec only */
-/* 保存按地址进行排序的非空闲的vma区间对应的vmap_area信息  对应的红黑树是vmap_area_root
-空闲的vma空间使用的free_vmap_area_root,free_vmap_area_list进行管理 */
 LIST_HEAD(vmap_area_list);
 static LLIST_HEAD(vmap_purge_list);
 /* vmap_area 的红黑树 */
@@ -437,8 +433,6 @@ static struct kmem_cache *vmap_area_cachep;
  * This linked list is used in pair with free_vmap_area_root.
  * It gives O(1) access to prev/next to perform fast coalescing.
  */
-/* * 这个链表与 free_vmap_area_root 配对使用。它提供 O(1) 的访问时间以获取前一个/下一个节点，以便快速合并。 */
-/* 管理的是空闲的vma区间，红黑树使用的free_vmap_area_root   非空闲的使用的vmap_area_list进行管理 */
 static LIST_HEAD(free_vmap_area_list);
 
 /*
@@ -451,13 +445,6 @@ static LIST_HEAD(free_vmap_area_list);
  * of its sub-tree, right or left. Therefore it is possible to
  * find a lowest match of free area.
  */
-/* 
-这棵增量红黑树表示空闲的 `vmap` 空间。  
-此树中的所有 `vmap_area` 对象都按照 `va->va_start` 地址排序。当一个 `vmap` 对象被释放时，该树用于分配和合并操作。
-
-每个 `vmap_area` 节点包含其子树（左侧或右侧）中最大的可用空闲块信息。因此，可以找到满足条件的最小空闲区域。
- */
-/* 该红黑树用于管理空闲的vma区间  非空闲的使用vmap_area_root进行管理的 */
 static struct rb_root free_vmap_area_root = RB_ROOT;
 
 /*
@@ -465,7 +452,6 @@ static struct rb_root free_vmap_area_root = RB_ROOT;
  * aim is to get rid of allocations from the atomic context, thus
  * to use more permissive allocation masks.
  */
-/* * 预加载一个对象到 CPU，以应对“无边缘”分割的情况。目的是消除原子上下文中的分配，从而使用更宽松的分配掩码。 */
 static DEFINE_PER_CPU(struct vmap_area *, ne_fit_preload_node);
 
 static __always_inline unsigned long
@@ -536,18 +522,6 @@ static struct vmap_area *__find_vmap_area(unsigned long addr)
  * steps regarding inserting of conflicting overlap range
  * have to be declined and actually considered as a bug.
  */
-/* 
-该函数返回父节点的地址及其左或右链接，以供进一步处理。
-
-否则返回 NULL。在这种情况下，所有关于插入冲突重叠范围的后续步骤都必须被拒绝，并且实际上应被视为一个错误。
- */
-/* 
-查抄该待加入红黑树的vm在该红黑树中合适位置的父节点
-vm：待加入的vm
-root:红黑树
-from：
-parent：用于查找到的父节点
- */
 static __always_inline struct rb_node **
 find_va_links(struct vmap_area *va,
 	struct rb_root *root, struct rb_node *from,
@@ -557,14 +531,12 @@ find_va_links(struct vmap_area *va,
 	struct rb_node **link;
 
 	if (root) {
-		/* 获取红黑树节点 */
 		link = &root->rb_node;
 		if (unlikely(!*link)) {
 			*parent = NULL;
 			return link;
 		}
 	} else {
-		/* 如果指定的起始节点的场景 */
 		link = &from;
 	}
 
@@ -573,22 +545,13 @@ find_va_links(struct vmap_area *va,
 	 * we end up with parent rb_node and correct direction, i name
 	 * it link, where the new va->rb_node will be attached to.
 	 */
-	/* 
-	进入树的底部。当我们到达最后一个点时，我们会得到父节点 `rb_node` 和正确的方向
-	（我将其命名为 `link`），新的 `va->rb_node` 将会连接到这个位置。
-	 */
 	do {
-		/* 通过rb_node获取对应的vmap_area结构体 */
 		tmp_va = rb_entry(*link, struct vmap_area, rb_node);
 
 		/*
 		 * During the traversal we also do some sanity check.
 		 * Trigger the BUG() if there are sides(left/right)
 		 * or full overlaps.
-		 */
-		/* 
-		在遍历过程中，我们还会进行一些合理性检查。
-		如果存在部分重叠（左侧/右侧）或完全重叠的情况，则触发 BUG()。
 		 */
 		if (va->va_start < tmp_va->va_end &&
 				va->va_end <= tmp_va->va_start)
@@ -604,7 +567,6 @@ find_va_links(struct vmap_area *va,
 		}
 	} while (*link);
 
-	/* 获取父节点 */
 	*parent = &tmp_va->rb_node;
 	return link;
 }
@@ -627,9 +589,6 @@ get_va_next_sibling(struct rb_node *parent, struct rb_node **link)
 	return (&parent->rb_right == link ? list->next : list);
 }
 
-/* 
-将指定vm节点加入到指定的root红黑树中，以及加入到parent当前所在的list中
- */
 static __always_inline void
 link_va(struct vmap_area *va, struct rb_root *root,
 	struct rb_node *parent, struct rb_node **link, struct list_head *head)
@@ -638,16 +597,13 @@ link_va(struct vmap_area *va, struct rb_root *root,
 	 * VA is still not in the list, but we can
 	 * identify its future previous list_head node.
 	 */
-	/* VA（虚拟地址）仍未在列表中，但我们能够确定它未来在链表中的前一个 `list_head` 节点。 */
 	if (likely(parent)) {
-		/* 获取该parent节点vmap_area结构体对应的list */
 		head = &rb_entry(parent, struct vmap_area, rb_node)->list;
 		if (&parent->rb_right != link)
 			head = head->prev;
 	}
 
 	/* Insert to the rb-tree */
-	/* 这里对该rb_node进行初始化 */
 	rb_link_node(&va->rb_node, parent, link);
 	if (root == &free_vmap_area_root) {
 		/*
@@ -661,14 +617,6 @@ link_va(struct vmap_area *va, struct rb_root *root,
 		 * to let __augment_tree_propagate_from() puts everything to
 		 * the correct order later on.
 		 */
-		/* 
-		这里做一些解释。只需对树执行简单的插入操作即可。在调用 `rb_insert_augmented()` 之前，
-		我们不会将 `va->subtree_max_size` 设置为其当前大小。这是因为我们在节点已经存在于树中
-		时，会从底部向父级填充树。
-
-		因此，在插入之后，我们将 `subtree_max_size` 设置为零，以便稍后通过 
-		`__augment_tree_propagate_from()` 将所有内容调整为正确的顺序。
-		 */
 		rb_insert_augmented(&va->rb_node,
 			root, &free_vmap_area_rb_augment_cb);
 		va->subtree_max_size = 0;
@@ -677,7 +625,6 @@ link_va(struct vmap_area *va, struct rb_root *root,
 	}
 
 	/* Address-sort this list */
-	/* 这里的head本质上是与parent有关的，因此是按地址循序排列的链表 */
 	list_add(&va->list, head);
 }
 
@@ -755,12 +702,6 @@ augment_tree_propagate_from(struct vmap_area *va)
 #endif
 }
 
-/* 
-va:待加入到呃vmap_area
-root:要加入的红黑树
-list_head：
-
- */
 static void
 insert_vmap_area(struct vmap_area *va,
 	struct rb_root *root, struct list_head *head)
@@ -768,10 +709,8 @@ insert_vmap_area(struct vmap_area *va,
 	struct rb_node **link;
 	struct rb_node *parent;
 
-	/* 查找该va在root红黑树中保存的位置 */
 	link = find_va_links(va, root, NULL, &parent);
 	if (link)
-		/* 加入红黑树以及list中 */
 		link_va(va, root, parent, link, head);
 }
 
@@ -1940,7 +1879,6 @@ void *vm_map_ram(struct page **pages, unsigned int count, int node)
 }
 EXPORT_SYMBOL(vm_map_ram);
 
-/* 用于对系统启动阶段的vm 虚拟内存区间进行管理，为一个链表 */
 static struct vm_struct *vmlist __initdata;
 
 /**
@@ -1953,12 +1891,6 @@ static struct vm_struct *vmlist __initdata;
  *
  * DO NOT USE THIS FUNCTION UNLESS YOU KNOW WHAT YOU'RE DOING.
  */
-/* 
-vm_area_add_early - 在引导过程中早期添加虚拟映射区域  
-@vm: 要添加的 vm_struct  
-此函数用于在调用 vmalloc_init() 之前，将固定的内核虚拟内存区域添加到 vmlist 中。
-@vm->addr、@vm->size 和 @vm->flags 应包含正确的值，其他字段应为零。
-*/
 void __init vm_area_add_early(struct vm_struct *vm)
 {
 	struct vm_struct *tmp, **p;
@@ -2012,16 +1944,13 @@ static void vmap_init_free_space(void)
 	 *  |           The KVA space           |
 	 *  |<--------------------------------->|
 	 */
-	/* 对于空闲的空间创建vmap_area进行管理 */
 	list_for_each_entry(busy, &vmap_area_list, list) {
 		if (busy->va_start - vmap_start > 0) {
-			/* 对空闲的空间分配vmap_area信息 */
 			free = kmem_cache_zalloc(vmap_area_cachep, GFP_NOWAIT);
 			if (!WARN_ON_ONCE(!free)) {
 				free->va_start = vmap_start;
 				free->va_end = busy->va_start;
 
-				/* 将空闲的空间加入到红黑树中 */
 				insert_vmap_area_augment(free, NULL,
 					&free_vmap_area_root,
 						&free_vmap_area_list);
@@ -2054,31 +1983,22 @@ void __init vmalloc_init(void)
 	/*
 	 * Create the cache for vmap_area objects.
 	 */
-	/* 创建vmap_area类型的slab */
 	vmap_area_cachep = KMEM_CACHE(vmap_area, SLAB_PANIC);
 
-	/* 初始化每CPU的 vmap_block_queue 以及 vfree_deferred */
 	for_each_possible_cpu(i) {
 		struct vmap_block_queue *vbq;
 		struct vfree_deferred *p;
 
-		/* 队列初始 */
-
-		/* 非连续内存块队列管理结构，主要是队列以及对应的保护锁 */
 		vbq = &per_cpu(vmap_block_queue, i);
 		spin_lock_init(&vbq->lock);
 		INIT_LIST_HEAD(&vbq->free);
-		/* vmalloc的内存延迟释放管理 */
 		p = &per_cpu(vfree_deferred, i);
 		init_llist_head(&p->list);
-		/* 创建工作队列，用于异步释放内存 */
 		INIT_WORK(&p->wq, free_work);
 	}
 
 	/* Import existing vmlist entries. */
-	/* 对初始化阶段的 vm_struct进行处理 */
 	for (tmp = vmlist; tmp; tmp = tmp->next) {
-		/* 分配struct vmap_area空间 */
 		va = kmem_cache_zalloc(vmap_area_cachep, GFP_NOWAIT);
 		if (WARN_ON_ONCE(!va))
 			continue;
@@ -2143,6 +2063,7 @@ static void clear_vm_uninitialized_flag(struct vm_struct *vm)
 	vm->flags &= ~VM_UNINITIALIZED;
 }
 
+/* 分配vm_strcut的空间，并进行虚拟地址空间分配，并且在vm_struct构建该虚拟地址空间 */
 static struct vm_struct *__get_vm_area_node(unsigned long size,
 		unsigned long align, unsigned long flags, unsigned long start,
 		unsigned long end, int node, gfp_t gfp_mask, const void *caller)
@@ -2332,7 +2253,6 @@ static void vm_remove_mappings(struct vm_struct *area, int deallocate_pages)
 	set_area_direct_map(area, set_direct_map_default_noflush);
 }
 
-/* deallocate_pages：是否释放内存到伙伴系统中 */
 static void __vunmap(const void *addr, int deallocate_pages)
 {
 	struct vm_struct *area;
@@ -2384,9 +2304,6 @@ static inline void __vfree_deferred(const void *addr)
 	 * implementation is lockless, so it works even if we are adding to
 	 * another cpu's list. schedule_work() should be fine with this too.
 	 */
-	/* * 使用 raw_cpu_ptr()，因为可以从可抢占的上下文中调用此函数。 在这里进行
-	抢占是完全可以的，因为 llist_add() 的实现是无锁的，所以即使我们添加到另一个
-	 CPU 的列表，它也可以工作。 schedule_work() 也应该可以正常工作。 */
 	struct vfree_deferred *p = raw_cpu_ptr(&vfree_deferred);
 
 	if (llist_add((struct llist_node *)addr, &p->list))
@@ -2400,13 +2317,6 @@ static inline void __vfree_deferred(const void *addr)
  * This one is just like vfree() but can be called in any atomic context
  * except NMIs.
  */
-/* 
- * vfree_atomic - 释放由 vmalloc() 分配的内存
- * @addr:       内存基地址
- *
- * 这个函数和 vfree() 类似，但是可以在任何原子上下文中调用，除了 NMIs。
- */
-/* 也即该方式是直接通过工作队列的方式进行的释放，因此可以在原子上下文中调用 */
 void vfree_atomic(const void *addr)
 {
 	BUG_ON(in_nmi());
@@ -2421,7 +2331,6 @@ void vfree_atomic(const void *addr)
 static void __vfree(const void *addr)
 {
 	if (unlikely(in_interrupt()))
-		/* 如果处于中断上下文，则延迟释放 */
 		__vfree_deferred(addr);
 	else
 		__vunmap(addr, 1);
@@ -2491,21 +2400,6 @@ EXPORT_SYMBOL(vunmap);
  * vfree() is called on the return value.
  *
  * Return: the address of the area or %NULL on failure
- */
-/* 
-/**
- * vmap - 将页数组映射到虚拟连续空间
- * @pages: 页指针数组
- * @count: 要映射的页数
- * @flags: vm_area->flags
- * @prot: 映射的页面保护
- *
- * 将来自 @pages 的 @count 个页映射到连续的内核虚拟空间。
- * 如果 @flags 包含 %VM_MAP_PUT_PAGES，则页面数组本身（必须是 kmalloc 或 vmalloc 内存）
- * 的所有权以及其中每个页面的一个引用将从调用者转移到 vmap()，并且在对返回值调用 vfree() 时将被释放/丢弃。
- *
- * 返回：区域的地址，如果失败则返回 %NULL
- */
  */
 void *vmap(struct page **pages, unsigned int count,
 	   unsigned long flags, pgprot_t prot)
@@ -2598,12 +2492,9 @@ static void *__vmalloc_area_node(struct vm_struct *area, gfp_t gfp_mask,
 	/* Please note that the recursion is strictly bounded. */
 	/* 分配数组空间，该数组用于保存该虚拟地址区间对应的实际物理page */
 	if (array_size > PAGE_SIZE) {
-	/* 需要注意的是，如果这里的空间大于了一个page，则还是使用的vmalloc基址进行分配
-		LE：这里是否会存在空间不足的情况呢？  思考了下，这里即使出现了空间不足，也不会有那种递归的场景 */
 		pages = __vmalloc_node(array_size, 1, nested_gfp, node,
 					area->caller);
 	} else {
-	/* 小于1页，则直接使用slab进行分配 */
 		pages = kmalloc_node(array_size, nested_gfp, node);
 	}
 
@@ -2613,12 +2504,12 @@ static void *__vmalloc_area_node(struct vm_struct *area, gfp_t gfp_mask,
 		return NULL;
 	}
 
+	/* 数组指针，用于保存该虚拟地址区间对应的page信息 */
 	area->pages = pages;
 	/* 该虚拟地址分配的page数 */
 	area->nr_pages = nr_pages;
 
 	/* 为每个页面分配实际的物理页面 依次分配，因此物理页面可能是不连续的 */
-	/* LNOTE：这里是按页进行分配的，而不是按order进行分配 */
 	for (i = 0; i < area->nr_pages; i++) {
 		struct page *page;
 
@@ -2674,23 +2565,6 @@ fail:
  *
  * Return: the address of the area or %NULL on failure
  */
-/**
- * __vmalloc_node_range - 分配虚拟连续内存
- * @size:          分配大小
- * @align:         期望的对齐方式
- * @start:         vm 区域范围起始地址
- * @end:           vm 区域范围结束地址
- * @gfp_mask:      页面级分配器的标志
- * @prot:          已分配页面的保护掩码
- * @vm_flags:      附加的 vm 区域标志 (例如 %VM_NO_GUARD)
- * @node:          用于分配的节点，或者 NUMA_NO_NODE
- * @caller:        调用者的返回地址
- *
- * 使用 @gfp_mask 标志从页面级分配器分配足够的页面以覆盖 @size。
- * 使用 @prot 的页表保护将它们映射到连续的内核虚拟空间。
- *
- * 返回：区域的地址，如果失败则返回 %NULL
- */
 void *__vmalloc_node_range(unsigned long size, unsigned long align,
 			unsigned long start, unsigned long end, gfp_t gfp_mask,
 			pgprot_t prot, unsigned long vm_flags, int node,
@@ -2721,10 +2595,6 @@ void *__vmalloc_node_range(unsigned long size, unsigned long align,
 	 * flag. It means that vm_struct is not fully initialized.
 	 * Now, it is fully initialized, so remove this flag here.
 	 */
-/* 
-* 在此函数中，新分配的 vm_struct 具有 VM_UNINITIALIZED 标志。 这意味着 vm_struct 尚未完全初始化。
-* 现在，它已完全初始化，因此在此处删除此标志。
- */
 	clear_vm_uninitialized_flag(area);
 
 	kmemleak_vmalloc(area, size, gfp_mask);
@@ -2755,23 +2625,6 @@ fail:
  * with mm people.
  *
  * Return: pointer to the allocated memory or %NULL on error
- */
-/**
- * __vmalloc_node - 分配虚拟连续的内存
- * @size:	    分配大小
- * @align:	    期望的对齐方式
- * @gfp_mask:	    页面分配器的标志
- * @node:	    用于分配的节点，或者为 NUMA_NO_NODE
- * @caller:	    调用者的返回地址
- *
- * 根据 @gfp_mask 标志，从页面分配器中分配足够的页以覆盖 @size。
- * 将这些页映射到连续的内核虚拟地址空间。
- *
- * @gfp_mask 中的回收修饰符（__GFP_NORETRY、__GFP_RETRY_MAYFAIL 和 __GFP_NOFAIL）不受支持。
- *
- * 任何在 GFP_KERNEL 之外使用的 gfp 标志都应与内存管理（mm）相关人员协商。
- *
- * 返回值：指向分配内存的指针；如果发生错误，则返回 %NULL。
  */
 void *__vmalloc_node(unsigned long size, unsigned long align,
 			    gfp_t gfp_mask, int node, const void *caller)
@@ -2806,16 +2659,6 @@ EXPORT_SYMBOL(__vmalloc);
  * use __vmalloc() instead.
  *
  * Return: pointer to the allocated memory or %NULL on error
- */
-/* 
-* vmalloc - 分配虚拟连续内存
- * @size: 分配大小
- *
- * 从页面级分配器分配足够的页以覆盖 @size，并将它们映射到连续的内核虚拟空间。
- *
- * 为了对页面级分配器和保护标志进行严格控制，请改用 __vmalloc()。
- *
- * 返回：指向已分配内存的指针，如果出错则返回 %NULL
  */
 void *vmalloc(unsigned long size)
 {

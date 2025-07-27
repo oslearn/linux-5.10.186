@@ -203,6 +203,7 @@ int get_kernel_page(unsigned long start, int write, struct page **pages)
 }
 EXPORT_SYMBOL_GPL(get_kernel_page);
 
+/* 对页向量中的page进行批量处理 */
 static void pagevec_lru_move_fn(struct pagevec *pvec,
 	void (*move_fn)(struct page *page, struct lruvec *lruvec, void *arg),
 	void *arg)
@@ -212,8 +213,10 @@ static void pagevec_lru_move_fn(struct pagevec *pvec,
 	struct lruvec *lruvec;
 	unsigned long flags = 0;
 
+	/* 遍历数组中的page */
 	for (i = 0; i < pagevec_count(pvec); i++) {
 		struct page *page = pvec->pages[i];
+		/* 获取该页所属的node */
 		struct pglist_data *pagepgdat = page_pgdat(page);
 
 		if (pagepgdat != pgdat) {
@@ -223,12 +226,16 @@ static void pagevec_lru_move_fn(struct pagevec *pvec,
 			spin_lock_irqsave(&pgdat->lru_lock, flags);
 		}
 
+		/* 根据page获取该page所属node对应的lru链表 */
 		lruvec = mem_cgroup_page_lruvec(page, pgdat);
+		/* 调用处理函数 */
 		(*move_fn)(page, lruvec, arg);
 	}
 	if (pgdat)
 		spin_unlock_irqrestore(&pgdat->lru_lock, flags);
+	/* 对数组中的page进行批量释放 */
 	release_pages(pvec->pages, pvec->nr);
+	/* 重置也向量 */
 	pagevec_reinit(pvec);
 }
 
@@ -469,7 +476,9 @@ void lru_cache_add(struct page *page)
 	get_page(page);
 	local_lock(&lru_pvecs.lock);
 	pvec = this_cpu_ptr(&lru_pvecs.lru_add);
+	/* 添加到页向量数据结构中 */
 	if (!pagevec_add(pvec, page) || PageCompound(page))
+		/* 数组中没有空间了的话，就会进行批量处理 */
 		__pagevec_lru_add(pvec);
 	local_unlock(&lru_pvecs.lock);
 }
@@ -1045,6 +1054,7 @@ static void __pagevec_lru_add_fn(struct page *page, struct lruvec *lruvec,
 	SetPageLRU(page);
 	smp_mb__after_atomic();
 
+	/* 计算lru类型索引 */
 	if (page_evictable(page)) {
 		lru = page_lru(page);
 		if (was_unevictable)
@@ -1057,6 +1067,7 @@ static void __pagevec_lru_add_fn(struct page *page, struct lruvec *lruvec,
 			__count_vm_events(UNEVICTABLE_PGCULLED, nr_pages);
 	}
 
+	/* 将页面添加到lru链表中 */
 	add_page_to_lru_list(page, lruvec, lru);
 	trace_mm_lru_insertion(page, lru);
 }
@@ -1065,6 +1076,10 @@ static void __pagevec_lru_add_fn(struct page *page, struct lruvec *lruvec,
  * Add the passed pages to the LRU, then drop the caller's refcount
  * on them.  Reinitialises the caller's pagevec.
  */
+/*
+将指定页面添加到LRU链表，然后递减调用者持有的引用计数。
+该操作会重新初始化调用者的pagevec结构。
+*/
 void __pagevec_lru_add(struct pagevec *pvec)
 {
 	pagevec_lru_move_fn(pvec, __pagevec_lru_add_fn, NULL);

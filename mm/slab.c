@@ -2837,6 +2837,7 @@ static struct page *cache_grow_begin(struct kmem_cache *cachep,
 		offset = 0;
 
 	/* 计算该node对应的着色区在整个着色区的偏移？ */
+	/* 这里计算着色区的偏移，按L1 cache的宽度进行偏移，避免相同大小的slab总是在同一个cache组中碰撞 */
 	offset *= cachep->colour_off;
 
 	/*
@@ -3672,6 +3673,7 @@ static void cache_flusharray(struct kmem_cache *cachep, struct array_cache *ac)
 	n = get_node(cachep, node);
 	spin_lock(&n->list_lock);
 	if (n->shared) {
+		/* 如果共享对象缓存池的数量没有达到limit，则将本地对象缓存池中的空闲对象复制到共享缓存池中 */
 		struct array_cache *shared_array = n->shared;
 		int max = shared_array->limit - shared_array->avail;
 		if (max) {
@@ -3684,6 +3686,9 @@ static void cache_flusharray(struct kmem_cache *cachep, struct array_cache *ac)
 		}
 	}
 
+	/* 尝试释放slab对象，如果slab分配其中没有活跃的对象则将该slab添加到free链表中，
+	有则添加到partial链表中，如果该slab节点中所有的空闲obj超过了n->free_limt，则将
+	该slab分配器加入到临时链表中，稍后调用slabs_destroy进行释放 */
 	free_block(cachep, ac->entry, batchcount, node, &list);
 free_done:
 #if STATS
@@ -4284,6 +4289,7 @@ static void drain_array(struct kmem_cache *cachep, struct kmem_cache_node *n,
  * If we cannot acquire the cache chain mutex then just give up - we'll try
  * again on the next iteration.
  */
+/* 定时回收内存 */
 static void cache_reap(struct work_struct *w)
 {
 	struct kmem_cache *searchp;

@@ -18,6 +18,7 @@
 .set resume_kernel, restore_all
 #endif
 
+/* 在mtvec中设置的异常向量表入口地址 */
 ENTRY(handle_exception)
 	/*
 	 * If coming from userspace, preserve the user thread pointer and load
@@ -167,11 +168,13 @@ skip_context_tracking:
 	la ra, ret_from_exception
 	/* Handle syscalls */
 	li t0, EXC_SYSCALL
+	/* s4:cause寄存器，判断是否系统调用 */
 	beq s4, t0, handle_syscall
 
 	/* Handle other exceptions */
 	/* 逻辑左移指针长度 */
 	slli t0, s4, RISCV_LGPTR
+	/* 跳转到不同的异常处理函数中处理 */
 	la t1, excp_vect_table
 	la t2, excp_vect_table_end
 	move a0, sp /* pt_regs */

@@ -238,6 +238,7 @@ int overcommit_policy_handler(struct ctl_table *, int, void *, size_t *,
 /* test whether an address (unsigned long or pointer) is aligned to PAGE_SIZE */
 #define PAGE_ALIGNED(addr)	IS_ALIGNED((unsigned long)(addr), PAGE_SIZE)
 
+/* 从链表的末尾获取页面 */
 #define lru_to_page(head) (list_entry((head)->prev, struct page, lru))
 
 /*
@@ -662,6 +663,7 @@ static inline void vma_set_anonymous(struct vm_area_struct *vma)
 	vma->vm_ops = NULL;
 }
 
+/* 判断文件操作函数是否为NULL，如果为NULL，则说明为匿名映射区间 */
 static inline bool vma_is_anonymous(struct vm_area_struct *vma)
 {
 	return !vma->vm_ops;

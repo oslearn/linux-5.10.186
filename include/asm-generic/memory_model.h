@@ -51,6 +51,9 @@
 #elif defined(CONFIG_SPARSEMEM_VMEMMAP)
 
 /* memmap is virtually contiguous.  */
+/* ((struct page *)VMEMMAP_START - (memstart_addr >> PAGE_SHIFT)) + pfn
+= VMEMMAP_START + (pfn - memstart_addr >> PAGE_SHIFT) */
+/* 也即这里的struct page结构体的地址是从物理内存的起始地址开始算起的。 */
 #define __pfn_to_page(pfn)	(vmemmap + (pfn))
 #define __page_to_pfn(page)	(unsigned long)((page) - vmemmap)
 
@@ -83,6 +86,8 @@ section[i].section_mem_map == mem_map 的地址 - start_pfn；
 #define	__pfn_to_phys(pfn)	PFN_PHYS(pfn)
 
 #define page_to_pfn __page_to_pfn
+/* 根据pfn获取该pfn对应的page结构体地址，也即page数组的起始地址固定、因此根据pfn相对于物理地址的
+偏移即可获得对应的page结构体 */
 #define pfn_to_page __pfn_to_page
 
 #endif /* __ASSEMBLY__ */

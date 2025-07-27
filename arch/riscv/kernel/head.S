@@ -166,6 +166,7 @@ secondary_start_common:
 	la a0, swapper_pg_dir
 	call relocate
 #endif
+	/* 设置异常向量表 */
 	call setup_trap_vector
 	tail smp_callin
 #endif /* CONFIG_SMP */
@@ -175,6 +176,7 @@ secondary_start_common:
 setup_trap_vector:
 	/* Set trap vector to exception handler */
 	/* 设置异常向量表 */
+	/* 可以看到，这里使用的也是固定地址，而不是向量模式 */
 	la a0, handle_exception
 	csrw CSR_TVEC, a0
 

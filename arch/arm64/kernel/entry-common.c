@@ -121,6 +121,7 @@ static void noinstr el1_abort(struct pt_regs *regs, unsigned long esr)
 	unsigned long far = read_sysreg(far_el1);
 
 	enter_from_kernel_mode(regs);
+	/* 恢复异常前中断状态 */
 	local_daif_inherit(regs);
 	far = untagged_addr(far);
 	/*  */

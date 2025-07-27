@@ -21,6 +21,11 @@ struct worker_pool;
  *
  * Only to be used in workqueue and async.
  */
+/* 
+真正干苦力的可怜家伙们。所有在岗的工作线程（worker）要么担任管理者角色，要么位于空闲列表或忙碌哈希表中。
+有关锁注解（L、I、X...）的详细信息，请参阅 workqueue.c。
+仅用于 workqueue 和 async 场景。
+ */
 struct worker {
 	/* on idle list while idle, on busy hash table while busy */
 	union {
@@ -28,21 +33,29 @@ struct worker {
 		struct hlist_node	hentry;	/* L: while busy */
 	};
 
+	/* 当前正在处理的work */
 	struct work_struct	*current_work;	/* L: work being processed */
+	/* 正在执行的work回调函数 */
 	work_func_t		current_func;	/* L: current_work's fn */
+	/* 当前work所属的pool_workqueue */
 	struct pool_workqueue	*current_pwq; /* L: current_work's pwq */
+	/* 所有被调度并正准备执行的work都挂入该链表中 */
 	struct list_head	scheduled;	/* L: scheduled works */
 
 	/* 64 bytes boundary on 64bit, 32 on 32bit */
 
+	/* 该工作线程的task_struct数据结构 */
 	struct task_struct	*task;		/* I: worker task */
+	/* 该工作线程所属的workr_pool */
 	struct worker_pool	*pool;		/* A: the associated pool */
 						/* L: for rescuers */
+	/* 把该工作线程挂载到workr_pool->workers链表中 */
 	struct list_head	node;		/* A: anchored at pool->workers */
 						/* A: runs through worker->node */
 
 	unsigned long		last_active;	/* L: last active timestamp */
 	unsigned int		flags;		/* X: flags */
+	/* 工作线程id */
 	int			id;		/* I: worker id */
 	int			sleeping;	/* None */
 

@@ -3690,6 +3690,7 @@ noinline bool should_fail_alloc_page(gfp_t gfp_mask, unsigned int order)
 }
 ALLOW_ERROR_INJECTION(should_fail_alloc_page, TRUE);
 
+/* 计算该zone不可分配的内存大小 */
 static inline long __zone_watermark_unusable_free(struct zone *z,
 				unsigned int order, unsigned int alloc_flags)
 {
@@ -3701,6 +3702,7 @@ static inline long __zone_watermark_unusable_free(struct zone *z,
 	 * the high-atomic reserves. This will over-estimate the size of the
 	 * atomic reserve but it avoids a search.
 	 */
+	/* 如果不是harder类型，则还需要保存highatomic大小的内存 */
 	if (likely(!alloc_harder))
 		unusable_free += z->nr_reserved_highatomic;
 
@@ -3719,6 +3721,16 @@ static inline long __zone_watermark_unusable_free(struct zone *z,
  * one free page of a suitable size. Checking now avoids taking the zone lock
  * to check in the allocation paths if no pages are free.
  */
+/*
+当空闲基础页面数量超过'mark'值时返回true。对于高阶检查，
+只要达到order-0水位线且至少有一个合适大小的空闲页面即返回true。
+立即检查可以避免在分配路径中因无空闲页面而获取zone锁的开销。
+*/
+/* 
+
+mark：满足分配需求的最低值
+free_pages：当前zone可用内存大小，包括了水线之下的内存大小，因此在计算的时候需要考虑
+ */
 bool __zone_watermark_ok(struct zone *z, unsigned int order, unsigned long mark,
 			 int highest_zoneidx, unsigned int alloc_flags,
 			 long free_pages)
@@ -3728,11 +3740,15 @@ bool __zone_watermark_ok(struct zone *z, unsigned int order, unsigned long mark,
 	const bool alloc_harder = (alloc_flags & (ALLOC_HARDER|ALLOC_OOM));
 
 	/* free_pages may go negative - that's OK */
+	/* __zone_watermark_unusable_free：计算当前分配策略下该zone不能分配的内存大小
+	free_pages：也即该zone可分配的内存大小 */
 	free_pages -= __zone_watermark_unusable_free(z, order, alloc_flags);
 
+	/* 如果分配优先级为high，则可以使用系统保留内存，因此需要的最小值可以进一步压缩 */
 	if (alloc_flags & ALLOC_HIGH)
 		min -= min / 2;
 
+	/* 计算需要的最小内存大小 */
 	if (unlikely(alloc_harder)) {
 		/*
 		 * OOM victims can try even harder than normal ALLOC_HARDER
@@ -3740,6 +3756,12 @@ bool __zone_watermark_ok(struct zone *z, unsigned int order, unsigned long mark,
 		 * the exit path shortly and free memory. Any allocation it
 		 * makes during the free path will be small and short-lived.
 		 */
+		/*
+		OOM终结进程的内存申请可以比普通ALLOC_HARDER模式更加激进，
+		因为这类进程很快会进入退出路径并释放内存。
+		其在释放路径中执行的任何内存分配都将是短暂且小规模的。
+		*/
+		/* 由于这里可以使用系统预留内存，因此这里在计算所需要的最小内存值时，可以刨除这部分 */
 		if (alloc_flags & ALLOC_OOM)
 			min -= min / 2;
 		else
@@ -3751,6 +3773,7 @@ bool __zone_watermark_ok(struct zone *z, unsigned int order, unsigned long mark,
 	 * are not met, then a high-order request also cannot go ahead
 	 * even if a suitable page happened to be free.
 	 */
+	/* 如果可分配的大小小于需要的最小内存值+最低保留内存值 */
 	if (free_pages <= min + z->lowmem_reserve[highest_zoneidx])
 		return false;
 
@@ -3759,30 +3782,38 @@ bool __zone_watermark_ok(struct zone *z, unsigned int order, unsigned long mark,
 		return true;
 
 	/* For a high-order request, check at least one suitable page is free */
+	/* 判断高阶链表中是否有空闲的内存块 */
 	for (o = order; o < MAX_ORDER; o++) {
 		struct free_area *area = &z->free_area[o];
 		int mt;
 
+		/* 为0，则说明该order下不存在可用的空闲内存 */
 		if (!area->nr_free)
 			continue;
 
+		/* 该order下存在可用的内存块，这里需要进一步判断在
+		MIGRATE_UNMOVABLE,MIGRATE_MOVABLE,MIGRATE_RECLAIMABLE
+		三种类型链表中是否存在可用的内存块，如果存在则满足分配条件 */
 		for (mt = 0; mt < MIGRATE_PCPTYPES; mt++) {
 			if (!free_area_empty(area, mt))
 				return true;
 		}
 
 #ifdef CONFIG_CMA
+		/* CMA分配，且不为NULL */
 		if ((alloc_flags & ALLOC_CMA) &&
 		    !free_area_empty(area, MIGRATE_CMA)) {
 			return true;
 		}
 #endif
+		/* 紧急优先级分配，在MIGRATE_HIGHATOMIC类型中存在空闲内存 */
 		if (alloc_harder && !free_area_empty(area, MIGRATE_HIGHATOMIC))
 			return true;
 	}
 	return false;
 }
 
+/* 判断当前伙伴系统中是否有足够的空间进行分配 */
 bool zone_watermark_ok(struct zone *z, unsigned int order, unsigned long mark,
 		      int highest_zoneidx, unsigned int alloc_flags)
 {
@@ -4100,6 +4131,7 @@ void warn_alloc(gfp_t gfp_mask, nodemask_t *nodemask, const char *fmt, ...)
 	va_start(args, fmt);
 	vaf.fmt = fmt;
 	vaf.va = &args;
+	/* 输出内存分配的进程名、gfp_mask、order等 */
 	pr_warn("%s: %pV, mode:%#x(%pGg), nodemask=%*pbl",
 			current->comm, &vaf, gfp_mask, &gfp_mask,
 			nodemask_pr_args(nodemask));
@@ -4107,7 +4139,9 @@ void warn_alloc(gfp_t gfp_mask, nodemask_t *nodemask, const char *fmt, ...)
 
 	cpuset_print_current_mems_allowed();
 	pr_cont("\n");
+	/* 输出函数调用栈 */
 	dump_stack();
+	/* 输出当前系统内存信息 */
 	warn_alloc_show_mem(gfp_mask, nodemask);
 }
 
@@ -4548,6 +4582,7 @@ static void wake_all_kswapds(unsigned int order, gfp_t gfp_mask,
 static inline unsigned int
 gfp_to_alloc_flags(gfp_t gfp_mask)
 {
+	/* 更新水线值 */
 	unsigned int alloc_flags = ALLOC_WMARK_MIN | ALLOC_CPUSET;
 
 	/*
@@ -4564,9 +4599,12 @@ gfp_to_alloc_flags(gfp_t gfp_mask)
 	 * policy or is asking for __GFP_HIGH memory.  GFP_ATOMIC requests will
 	 * set both ALLOC_HARDER (__GFP_ATOMIC) and ALLOC_HIGH (__GFP_HIGH).
 	 */
+	/* 检查是否设置了HIGH与直接内存回收 */
 	alloc_flags |= (__force int)
 		(gfp_mask & (__GFP_HIGH | __GFP_KSWAPD_RECLAIM));
 
+	/* 检查是否设置了atomic，或者中断或实时上下文，
+	如果设置了则设置ALLOC_HARDER，标识在紧急情况下可以访问部分系统预留内存 */
 	if (gfp_mask & __GFP_ATOMIC) {
 		/*
 		 * Not worth trying to allocate harder for __GFP_NOMEMALLOC even
@@ -4664,6 +4702,7 @@ should_reclaim_retry(gfp_t gfp_mask, unsigned order,
 	 */
 	if (*no_progress_loops > MAX_RECLAIM_RETRIES) {
 		/* Before OOM, exhaust highatomic_reserve */
+		/* 尝试从伙伴系统的MIGRARE_GITHATOMIC类型的空闲链表中迁移一个页块大小的内存块 */
 		return unreserve_highatomic_pageblock(ac, true);
 	}
 
@@ -4673,6 +4712,7 @@ should_reclaim_retry(gfp_t gfp_mask, unsigned order,
 	 * request even if all reclaimable pages are considered then we are
 	 * screwed and have to go OOM.
 	 */
+	/* 计算所有可能的空闲页面，包括空心啊页面以及可回收的页面（不活跃的文件映射页面、活跃的文件映射页面、不活跃的匿名页面、活跃的匿名页面） */
 	for_each_zone_zonelist_nodemask(zone, z, ac->zonelist,
 				ac->highest_zoneidx, ac->nodemask) {
 		unsigned long available;
@@ -4680,13 +4720,16 @@ should_reclaim_retry(gfp_t gfp_mask, unsigned order,
 		unsigned long min_wmark = min_wmark_pages(zone);
 		bool wmark;
 
+		/* 计算可回收的页面 */
 		available = reclaimable = zone_reclaimable_pages(zone);
+		/* 计算完全空闲的页面 */
 		available += zone_page_state_snapshot(zone, NR_FREE_PAGES);
 
 		/*
 		 * Would the allocation succeed if we reclaimed all
 		 * reclaimable pages?
 		 */
+		/* 检查潜在可用的页面是否能满足最低警戒水位的要求，若能满足，则返回true，表示可以重试 */
 		wmark = __zone_watermark_ok(zone, order, min_wmark,
 				ac->highest_zoneidx, alloc_flags, available);
 		trace_reclaim_retry_zone(z, order, reclaimable,
@@ -4763,11 +4806,14 @@ check_retry_cpuset(int cpuset_mems_cookie, struct alloc_context *ac)
 	return false;
 }
 
+/* 内存分配慢速路径 */
 static inline struct page *
 __alloc_pages_slowpath(gfp_t gfp_mask, unsigned int order,
 						struct alloc_context *ac)
 {
+	/* 是否允许直接内存回收 */
 	bool can_direct_reclaim = gfp_mask & __GFP_DIRECT_RECLAIM;
+	/* 当要分配的内存阶数大于了PAGE_ALLOC_COSTLY_ORDER，则说明存在一定的内存分配压力 */
 	const bool costly_order = order > PAGE_ALLOC_COSTLY_ORDER;
 	struct page *page = NULL;
 	unsigned int alloc_flags;
@@ -4784,6 +4830,7 @@ __alloc_pages_slowpath(gfp_t gfp_mask, unsigned int order,
 	 * We also sanity check to catch abuse of atomic reserves being used by
 	 * callers that are not in atomic context.
 	 */
+	/* 检查是否在分配标识只设置了atomic和直接内存回收标识，如果是则说明在非中断上下文滥用了atomic */
 	if (WARN_ON_ONCE((gfp_mask & (__GFP_ATOMIC|__GFP_DIRECT_RECLAIM)) ==
 				(__GFP_ATOMIC|__GFP_DIRECT_RECLAIM)))
 		gfp_mask &= ~__GFP_ATOMIC;
@@ -4800,6 +4847,7 @@ restart:
 	 * kswapd needs to be woken up, and to avoid the cost of setting up
 	 * alloc_flags precisely. So we do that now.
 	 */
+	/* 重新设置分配掩码，快速路径中设置WMARK_LOW，这里慢速路径该为MIN */
 	alloc_flags = gfp_to_alloc_flags(gfp_mask);
 
 	/*
@@ -4808,11 +4856,13 @@ restart:
 	 * there was a cpuset modification and we are retrying - otherwise we
 	 * could end up iterating over non-eligible zones endlessly.
 	 */
+	/* 重新计算首选的zone */
 	ac->preferred_zoneref = first_zones_zonelist(ac->zonelist,
 					ac->highest_zoneidx, ac->nodemask);
 	if (!ac->preferred_zoneref->zone)
 		goto nopage;
 
+	/* 唤醒kswapd内核线程，进行内存回收 */
 	if (alloc_flags & ALLOC_KSWAPD)
 		wake_all_kswapds(order, gfp_mask, ac);
 
@@ -4820,6 +4870,7 @@ restart:
 	 * The adjusted alloc_flags might result in immediate success, so try
 	 * that first
 	 */
+	/* 尝试在新的分配标识下进行内存分配 */
 	page = get_page_from_freelist(gfp_mask, order, alloc_flags, ac);
 	if (page)
 		goto got_pg;
@@ -4839,10 +4890,14 @@ restart:
 
 * 不要对允许忽略水位线的分配尝试此操作，因为 ALLOC_NO_WATERMARKS 的尝试还没有发生。
  */
+	/* 如果允许直接内存回收 
+	并且 （分配的内存较多（分配压力大，）） 
+	且 gfp_pfmemalloc_allowed判断是否允许访问系统预留的内存，如果不允许的话 */
 	if (can_direct_reclaim &&
 			(costly_order ||
 			   (order > 0 && ac->migratetype != MIGRATE_MOVABLE))
 			&& !gfp_pfmemalloc_allowed(gfp_mask)) {
+		/* 尝试先进行直接内存规整  这里INIT_COMPACT_PRIORITY为异步模式*/
 		page = __alloc_pages_direct_compact(gfp_mask, order,
 						alloc_flags, ac,
 						INIT_COMPACT_PRIORITY,
@@ -4887,9 +4942,11 @@ restart:
 
 retry:
 	/* Ensure kswapd doesn't accidentally go to sleep as long as we loop */
+	/* 这里是为了确保kswapd线程不会进入睡眠，因此重新唤醒 */
 	if (alloc_flags & ALLOC_KSWAPD)
 		wake_all_kswapds(order, gfp_mask, ac);
 
+	/* 判断是否允许访问系统预留内存 */
 	reserve_flags = __gfp_pfmemalloc_flags(gfp_mask);
 	if (reserve_flags)
 		alloc_flags = current_alloc_flags(gfp_mask, reserve_flags);
@@ -4899,6 +4956,7 @@ retry:
 	 * ignored. These allocations are high priority and system rather than
 	 * user oriented.
 	 */
+	/* 两种场景下需要重新计算首选zone */
 	if (!(alloc_flags & ALLOC_CPUSET) || reserve_flags) {
 		ac->nodemask = NULL;
 		ac->preferred_zoneref = first_zones_zonelist(ac->zonelist,
@@ -4906,31 +4964,37 @@ retry:
 	}
 
 	/* Attempt with potentially adjusted zonelist and alloc_flags */
+	/* 再次尝试进行页面分配 */
 	page = get_page_from_freelist(gfp_mask, order, alloc_flags, ac);
 	if (page)
 		goto got_pg;
 
 	/* Caller is not willing to reclaim, we can't balance anything */
+	/* 如果不支持直接内存回收，则表示没有其他解决方案了，跳转 */
 	if (!can_direct_reclaim)
 		goto nopage;
 
 	/* Avoid recursion of direct reclaim */
+	/* PF_MEMALLOC标识是否允许忽略水线使用预留内存，如果前面忽略水线都分配失败，则也直接跳转了 */
 	if (current->flags & PF_MEMALLOC)
 		goto nopage;
 
 	/* Try direct reclaim and then allocating */
+	/* 调用直接页面回收机制并尝试进行内存分配 */
 	page = __alloc_pages_direct_reclaim(gfp_mask, order, alloc_flags, ac,
 							&did_some_progress);
 	if (page)
 		goto got_pg;
 
 	/* Try direct compaction and then allocating */
+	/* 调用直接内存规整机制，并尝试分配内存 */
 	page = __alloc_pages_direct_compact(gfp_mask, order, alloc_flags, ac,
 					compact_priority, &compact_result);
 	if (page)
 		goto got_pg;
 
 	/* Do not loop if specifically requested */
+	/* 检查是否允许重试，如果不允许，则跳出 */
 	if (gfp_mask & __GFP_NORETRY)
 		goto nopage;
 
@@ -4938,9 +5002,13 @@ retry:
 	 * Do not retry costly high order allocations unless they are
 	 * __GFP_RETRY_MAYFAIL
 	 */
+	/* 需要分配大块的物理内存，并且分配掩码中没有设置 retry_mayfail,则跳出 */
 	if (costly_order && !(gfp_mask & __GFP_RETRY_MAYFAIL))
 		goto nopage;
 
+	/* 判断是否需要重试直接页面回收机制，若返回非0，则表示需要进行重试
+	did_some_progress：为前面返回的已经成功回收的页面数量
+	no_progress_loops：尝试的次数 */
 	if (should_reclaim_retry(gfp_mask, order, ac, alloc_flags,
 				 did_some_progress > 0, &no_progress_loops))
 		goto retry;
@@ -4951,6 +5019,11 @@ retry:
 	 * implementation of the compaction depends on the sufficient amount
 	 * of free memory (see __compaction_suitable)
 	 */
+	/*
+	如果 order-0 回收无法取得任何进展，重试压缩操作毫无意义，
+	因为当前压缩实现依赖于足够的空闲内存（参见 __compaction_suitable）
+	*/
+	/* 判断是否需要重试内存规整， */
 	if (did_some_progress > 0 &&
 			should_compact_retry(ac, order, alloc_flags,
 				compact_result, &compact_priority,
@@ -4962,22 +5035,27 @@ retry:
 	 * Deal with possible cpuset update races or zonelist updates to avoid
 	 * a unnecessary OOM kill.
 	 */
+	/* 判断是否重新尝试新的cpuset */
 	if (check_retry_cpuset(cpuset_mems_cookie, ac) ||
 	    check_retry_zonelist(zonelist_iter_cookie))
 		goto restart;
 
 	/* Reclaim has failed us, start killing things */
+	/* 尽力了，还是没法分配出所需要的内存，触发OOM Killer机制，
+	通过该机制来中止占用内存较多的进程，从而释放一些内存，并尝试进行内存分配 */
 	page = __alloc_pages_may_oom(gfp_mask, order, ac, &did_some_progress);
 	if (page)
 		goto got_pg;
 
 	/* Avoid allocations with no watermarks from looping endlessly */
+	/* 如果被终止的就是当前进程，且 alloc_flags为ALLOC_OOM或者gfp_mask设置了__GFP_NOMEMALLOC */
 	if (tsk_is_oom_victim(current) &&
 	    (alloc_flags & ALLOC_OOM ||
 	     (gfp_mask & __GFP_NOMEMALLOC)))
 		goto nopage;
 
 	/* Retry as long as the OOM killer is making progress */
+	/* 表示刚才终止进程后释放了一些内存，跳转到retry重试 */
 	if (did_some_progress) {
 		no_progress_loops = 0;
 		goto retry;
@@ -4996,11 +5074,13 @@ nopage:
 	 * Make sure that __GFP_NOFAIL request doesn't leak out and make sure
 	 * we always retry
 	 */
+	/* 如果设置了__GFP_NOFAIL，也即分配不能失败，则只能想尽办法重试 */
 	if (gfp_mask & __GFP_NOFAIL) {
 		/*
 		 * All existing users of the __GFP_NOFAIL are blockable, so warn
 		 * of any new users that actually require GFP_NOWAIT
 		 */
+		/* 如果不能直接回收内存，则告警 */
 		if (WARN_ON_ONCE(!can_direct_reclaim))
 			goto fail;
 
@@ -5025,14 +5105,17 @@ nopage:
 		 * could deplete whole memory reserves which would just make
 		 * the situation worse
 		 */
+		/* 又一次尝试分配内存，使用ALLOC_HARDER分配标识 */
 		page = __alloc_pages_cpuset_fallback(gfp_mask, order, ALLOC_HARDER, ac);
 		if (page)
 			goto got_pg;
 
 		cond_resched();
+		/* 还是分配失败，则只能重试 */
 		goto retry;
 	}
 fail:
+	/* 宣告内存分配失败 */
 	warn_alloc(gfp_mask, ac->nodemask,
 			"page allocation failure: order:%u", order);
 got_pg:
@@ -9050,6 +9133,7 @@ static int __alloc_contig_migrate_range(struct compact_control *cc,
 		.gfp_mask = GFP_USER | __GFP_MOVABLE | __GFP_RETRY_MAYFAIL,
 	};
 
+	/* 迁移准备 */
 	migrate_prep();
 
 	while (pfn < end || !list_empty(&cc->migratepages)) {
@@ -9075,6 +9159,8 @@ static int __alloc_contig_migrate_range(struct compact_control *cc,
 							&cc->migratepages);
 		cc->nr_migratepages -= nr_reclaimed;
 
+		/* 内存迁移，也即通过alloc_migration_target分配新页，将cc->migratepages
+		中的页面进行迁移 */
 		ret = migrate_pages(&cc->migratepages, alloc_migration_target,
 				NULL, (unsigned long)&mtc, cc->mode, MR_CONTIG_RANGE);
 	}

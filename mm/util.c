@@ -729,6 +729,7 @@ struct anon_vma *page_anon_vma(struct page *page)
 }
 
 /* 用于返回page数据结构中mapping成员指向的地址空间 */
+/* 匿名页面则返回NULL */
 struct address_space *page_mapping(struct page *page)
 {
 	struct address_space *mapping;

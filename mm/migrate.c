@@ -62,6 +62,11 @@
  * to be migrated using isolate_lru_page(). If scheduling work on other CPUs is
  * undesirable, use migrate_prep_local()
  */
+/*
+ * 在我们开始使用 isolate_lru_page() 编译要迁移的页面列表之前，
+ * 需要调用 migrate_prep()。
+ * 如果不希望在其他CPU上调度工作，则应使用 migrate_prep_local()。
+ */
 int migrate_prep(void)
 {
 	/*
@@ -1415,6 +1420,25 @@ out:
  * or free list only if ret != 0.
  *
  * Returns the number of pages that were not migrated, or an error code.
+ */
+/*
+ * migrate_pages - 将列表中指定的页面迁移到
+ *                 作为页面迁移目标的已提供的空闲页面。
+ *
+ * @from:           要迁移的页面列表。
+ * @get_new_page:   用于分配作为页面迁移目标的空闲页面的函数。
+ * @put_new_page:   如果迁移失败，用于释放目标页面的函数；
+ *                  如果没有特殊处理的必要，则为NULL。
+ * @private:        要传递给 get_new_page() 的私有数据。
+ * @mode:           指定页面迁移约束（如果有）的迁移模式。
+ * @reason:         页面迁移的原因。
+ *
+ * 该函数会在尝试10次后返回，或者在没有更多页面可移动时返回，
+ * 因为列表已变空或不再存在可重试的页面。
+ * 只有当返回值 ret != 0 时，调用者才应调用 putback_movable_pages()
+ * 将页面返回到LRU或空闲列表。
+ *
+ * 返回未迁移的页面数量，或一个错误码。
  */
 int migrate_pages(struct list_head *from, new_page_t get_new_page,
 		free_page_t put_new_page, unsigned long private,
