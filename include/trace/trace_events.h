@@ -17,6 +17,22 @@
  * We simply do "type item;", and that will create the fields
  * in the structure.
  */
+/*
+ * trace events 的第一阶段。
+ *
+ * 重载事件 tracepoint 头文件 <trace/events/XXX.h> 中的宏，以生成如下结构体：
+ *
+ * struct trace_event_raw_<call> {
+ *     struct trace_entry        ent;
+ *     <type>                    <item>;
+ *     <type2>                   <item2>[<len>];
+ *     [...]
+ * };
+ *
+ * 其中，<type> <item> 字段由 __field(type, item) 宏定义，
+ * 或由 __array(type2, item2, len) 宏定义。
+ * 我们只需展开为 "type item;"，即可在结构体中创建相应的字段。
+ */
 
 #include <linux/trace_events.h>
 
@@ -69,6 +85,15 @@ TRACE_MAKE_SYSTEM_STR();
  * will map the DECLARE_EVENT_CLASS to the tracepoint.
  *
  * TRACE_EVENT is a one to one mapping between tracepoint and template.
+ */
+/*
+ * DECLARE_EVENT_CLASS 可用于为事件添加通用的处理函数。
+ * 也就是说，如果所有事件具有相同的参数，只是追踪点（trace point）不同，
+ * 那么可以使用此机制。
+ * 每个具体的追踪点可以通过 DEFINE_EVENT 来定义，
+ * 它会将 DECLARE_EVENT_CLASS 映射到该追踪点。
+ *
+ * 而 TRACE_EVENT 则是追踪点与模板之间的一对一映射。
  */
 #undef TRACE_EVENT
 #define TRACE_EVENT(name, proto, args, tstruct, assign, print) \
@@ -152,6 +177,7 @@ TRACE_MAKE_SYSTEM_STR();
 #define TRACE_EVENT_PERF_PERM(name, expr...)				\
 	__TRACE_EVENT_PERF_PERM(name, expr)
 
+/* 这里再次include定义tracepoint的头文件 */
 #include TRACE_INCLUDE(TRACE_INCLUDE_FILE)
 
 /*
@@ -169,6 +195,23 @@ TRACE_MAKE_SYSTEM_STR();
  * to keep the offset of each array from the beginning of the event.
  * The size of an array is also encoded, in the higher 16 bits of <item>.
  */
+/*
+ * trace events 的第二阶段。
+ *
+ * 包含以下内容：
+ *
+ * struct trace_event_data_offsets_<call> {
+ *     u32                <item1>;
+ *     u32                <item2>;
+ *     [...]
+ * };
+ *
+ * 其中，每个 `u32 <item>` 是由 `__dynamic_array()` 宏生成的，
+ * 用于记录每个动态数组相对于事件结构体起始位置的偏移量。
+ * 数组的大小也被编码在 `<item>` 的高 16 位中。
+ */
+
+ /* 处理 __dynamic_array 辅助宏生成的数据结构信息。 */
 
 #undef TRACE_DEFINE_ENUM
 #define TRACE_DEFINE_ENUM(a)
@@ -258,6 +301,46 @@ TRACE_MAKE_SYSTEM_STR();
  * output format. Note, this is not needed if the data is read
  * in binary.
  */
+
+ /*
+ * trace events 的第三阶段。
+ *
+ * 重载事件 tracepoint 头文件 <trace/events/XXX.h> 中的宏，以生成如下函数：
+ *
+ * enum print_line_t
+ * trace_raw_output_<call>(struct trace_iterator *iter, int flags)
+ * {
+ *     struct trace_seq *s = &iter->seq;
+ *     struct trace_event_raw_<call> *field;  <-- 在第一阶段中定义
+ *     struct trace_entry *entry;
+ *     struct trace_seq *p = &iter->tmp_seq;
+ *     int ret;
+ *
+ *     entry = iter->ent;
+ *
+ *     if (entry->type != event_<call>->event.type) {
+ *         WARN_ON_ONCE(1);
+ *         return TRACE_TYPE_UNHANDLED;
+ *     }
+ *
+ *     field = (typeof(field))entry;
+ *
+ *     trace_seq_init(p);
+ *     ret = trace_seq_printf(s, "%s: ", <call>);
+ *     if (ret)
+ *         ret = trace_seq_printf(s, <TP_printk> "\n");
+ *     if (!ret)
+ *         return TRACE_TYPE_PARTIAL_LINE;
+ *
+ *     return TRACE_TYPE_HANDLED;
+ * }
+ *
+ * 此函数用于将原始事件以文本形式打印到追踪输出中。
+ * 注意：如果数据以二进制格式读取，则不需要此函数。
+ */
+
+ /* 主要定义跟踪点在 tracefs 中读取 trace/trace_pipe文件时的回调函数，该回调被挂载在
+  trace_event->funcs->trace 中，用于将 ring_buffer 中保存的事件信息格式化输出给用户空间。 */
 
 #undef __entry
 #define __entry field
@@ -438,6 +521,7 @@ static struct trace_event_functions trace_event_type_funcs_##call = {	\
 #undef __bitmask
 #define __bitmask(item, nr_bits) __dynamic_array(unsigned long, item, -1)
 
+//这里为自定义的结构体成员生成对应的成员信息
 #undef DECLARE_EVENT_CLASS
 #define DECLARE_EVENT_CLASS(call, proto, args, tstruct, func, print)	\
 static struct trace_event_fields trace_event_fields_##call[] = {	\
@@ -452,6 +536,7 @@ static struct trace_event_fields trace_event_fields_##call[] = {	\
 /*
  * remember the offset of each array from the beginning of the event.
  */
+/* 记住每个数组相对于事件起始位置的偏移量。 */
 
 #undef __entry
 #define __entry entry
@@ -506,6 +591,7 @@ static struct trace_event_fields trace_event_fields_##call[] = {	\
 #define __bitmask(item, nr_bits) __dynamic_array(unsigned long, item,	\
 					 __bitmask_size_in_longs(nr_bits))
 
+//获取动态数据的偏移
 #undef DECLARE_EVENT_CLASS
 #define DECLARE_EVENT_CLASS(call, proto, args, tstruct, assign, print)	\
 static inline notrace int trace_event_get_offsets_##call(		\
@@ -613,6 +699,98 @@ static inline notrace int trace_event_get_offsets_##call(		\
  *
  */
 
+ /*
+ * trace events 的第四阶段。
+ *
+ * 重载事件 tracepoint 头文件 <trace/events/XXX.h> 中的宏，以生成以下内容：
+ *
+ * 对于使用 TRACE_EVENT 定义的宏：
+ *
+ * static struct trace_event_call event_<call>;
+ *
+ * static void trace_event_raw_event_<call>(void *__data, proto)
+ * {
+ *     struct trace_event_file *trace_file = __data;
+ *     struct trace_event_call *event_call = trace_file->event_call;
+ *     struct trace_event_data_offsets_<call> __maybe_unused __data_offsets;
+ *     unsigned long eflags = trace_file->flags;
+ *     enum event_trigger_type __tt = ETT_NONE;
+ *     struct ring_buffer_event *event;
+ *     struct trace_event_raw_<call> *entry;  <-- 在第一阶段中定义
+ *     struct trace_buffer *buffer;
+ *     unsigned long irq_flags;
+ *     int __data_size;
+ *     int pc;
+ *
+ *     if (!(eflags & EVENT_FILE_FL_TRIGGER_COND)) {
+ *         if (eflags & EVENT_FILE_FL_TRIGGER_MODE)
+ *             event_triggers_call(trace_file, NULL);
+ *         if (eflags & EVENT_FILE_FL_SOFT_DISABLED)
+ *             return;
+ *     }
+ *
+ *     local_save_flags(irq_flags);
+ *     pc = preempt_count();
+ *
+ *     __data_size = trace_event_get_offsets_<call>(&__data_offsets, args);
+ *
+ *     event = trace_event_buffer_lock_reserve(&buffer, trace_file,
+ *                   event_<call>->event.type,
+ *                   sizeof(*entry) + __data_size,
+ *                   irq_flags, pc);
+ *     if (!event)
+ *         return;
+ *     entry = ring_buffer_event_data(event);
+ *
+ *     { <assign>; }  <-- 此处我们通过 __field 和 __array 等宏为字段赋值。
+ *
+ *     if (eflags & EVENT_FILE_FL_TRIGGER_COND)
+ *         __tt = event_triggers_call(trace_file, entry);
+ *
+ *     if (test_bit(EVENT_FILE_FL_SOFT_DISABLED_BIT,
+ *                  &trace_file->flags))
+ *         ring_buffer_discard_commit(buffer, event);
+ *     else if (!filter_check_discard(trace_file, entry, buffer, event))
+ *         trace_buffer_unlock_commit(buffer, event, irq_flags, pc);
+ *
+ *     if (__tt)
+ *         event_triggers_post_call(trace_file, __tt);
+ * }
+ *
+ * // 事件输出函数（用于文本格式化）
+ * static struct trace_event ftrace_event_type_<call> = {
+ *     .trace          = trace_raw_output_<call>,  <-- 第三阶段生成
+ * };
+ *
+ * // 保存 TP_printk 定义的格式字符串
+ * static char print_fmt_<call>[] = <TP_printk>;
+ *
+ * // 定义事件类（class），包含通用行为和字段信息
+ * static struct trace_event_class __used event_class_<template> = {
+ *     .system         = "<system>",
+ *     .fields_array   = trace_event_fields_<call>,
+ *     .fields         = LIST_HEAD_INIT(event_class_##call.fields),
+ *     .raw_init       = trace_event_raw_init,
+ *     .probe          = trace_event_raw_event_##call,
+ *     .reg            = trace_event_reg,
+ * };
+ *
+ * // 定义具体的事件调用结构体
+ * static struct trace_event_call event_<call> = {
+ *     .class          = event_class_<template>,
+ *     {
+ *         .tp         = &__tracepoint_<call>,
+ *     },
+ *     .event          = &ftrace_event_type_<call>,
+ *     .print_fmt      = print_fmt_<call>,
+ *     .flags          = TRACE_EVENT_FL_TRACEPOINT,
+ * };
+ *
+ * // 只有在使用链接器技巧创建数组时，使用指针才是安全的。
+ * static struct trace_event_call __used
+ * __section("_ftrace_events") *__event_<call> = &event_<call>;
+ */
+
 #ifdef CONFIG_PERF_EVENTS
 
 #define _TRACE_PERF_PROTO(call, proto)					\
@@ -670,6 +848,11 @@ static inline notrace int trace_event_get_offsets_##call(		\
 #define __perf_task(t)	(t)
 
 #undef DECLARE_EVENT_CLASS
+
+/* 定义注册到 tracepoint->funcs 中的 trace_event_raw_event_##call，它会去向 ring_buffer 申请
+一个对应的空间来存储事件结构体信息（前面定义的 struct trace_event_raw_##call），并将事件结构体信
+息的数据提交到 ring_buffer 中，后续由用户通过 trace 文件调用 trace_events->funcs->trace 格式化
+读取 */
 #define DECLARE_EVENT_CLASS(call, proto, args, tstruct, assign, print)	\
 									\
 static notrace void							\
@@ -686,12 +869,14 @@ trace_event_raw_event_##call(void *__data, proto)			\
 									\
 	__data_size = trace_event_get_offsets_##call(&__data_offsets, args); \
 									\
+	//这里从ringbuffer中分配空间，并且在结构体中已经保存了common信息
 	entry = trace_event_buffer_reserve(&fbuffer, trace_file,	\
 				 sizeof(*entry) + __data_size);		\
 									\
 	if (!entry)							\
 		return;							\
 									\
+	//对动态数据进行保存
 	tstruct								\
 									\
 	{ assign; }							\
@@ -704,6 +889,9 @@ trace_event_raw_event_##call(void *__data, proto)			\
  * fail to compile unless it too is updated.
  */
 
+ /*ftrace_test_probe 会被编译排除（不包含在最终镜像中），它仅作为编译时的检查机制存在。
+目的是确保一旦 tracepoint 的处理逻辑发生变更，ftrace 探针（probe）就必须同步更新，
+否则将无法通过编译。 */
 #undef DEFINE_EVENT
 #define DEFINE_EVENT(template, call, proto, args)			\
 static inline void ftrace_test_probe_##call(void)			\
@@ -739,7 +927,10 @@ static struct trace_event_class __used __refdata event_class_##call = { \
 	.fields_array		= trace_event_fields_##call,		\
 	.fields			= LIST_HEAD_INIT(event_class_##call.fields),\
 	.raw_init		= trace_event_raw_init,			\
+	// probe 注册到 tracepoint->funcs 中，用于触发事件时调用，当激活事件时调用 reg 来将 probe 进行注册。
 	.probe			= trace_event_raw_event_##call,		\
+	// 事件在用户态或者其他跟踪器激活禁用事件时调用该 reg，trace_event_reg 用于注册卸载事件到 tracepoint，
+	//也用于 perf 的注册卸载。
 	.reg			= trace_event_reg,			\
 	_TRACE_PERF_INIT(call)						\
 };
@@ -748,12 +939,17 @@ static struct trace_event_class __used __refdata event_class_##call = { \
 #define DEFINE_EVENT(template, call, proto, args)			\
 									\
 static struct trace_event_call __used event_##call = {			\
+	//绑定自己所属的事件组
 	.class			= &event_class_##template,		\
 	{								\
+		//该事件对应的 tracepoint 信息
 		.tp			= &__tracepoint_##call,		\
 	},								\
+	//当事件需要向用户空间输出时，调用trace_event_type_funcs_##call 来格式化ring_buffer 中的数据。
 	.event.funcs		= &trace_event_type_funcs_##template,	\
+	//trace_event_type_funcs_##call 格式化时会调用该 print_fmt 来格式化字符串，来源于 TP_printk
 	.print_fmt		= print_fmt_##template,			\
+	//该事件的类型，这里时 TRACEPOINT 类型，也可能是其他的 perf，kprobe 类型。
 	.flags			= TRACE_EVENT_FL_TRACEPOINT,		\
 };									\
 static struct trace_event_call __used					\

@@ -232,11 +232,15 @@ static int __kprobes aarch64_insn_patch_text_cb(void *arg)
 	return ret;
 }
 
+/* 进行指令替换 */
 int __kprobes aarch64_insn_patch_text(void *addrs[], u32 insns[], int cnt)
 {
 	struct aarch64_insn_patch patch = {
+		/* 要替换的地址 */
 		.text_addrs = addrs,
+		/* 待替换的新指令 */
 		.new_insns = insns,
+		/* 要替换的指令条数 */
 		.insn_cnt = cnt,
 		.cpu_count = ATOMIC_INIT(0),
 	};
@@ -244,6 +248,7 @@ int __kprobes aarch64_insn_patch_text(void *addrs[], u32 insns[], int cnt)
 	if (cnt <= 0)
 		return -EINVAL;
 
+	/* 调用aarch64_insn_patch_text_cb(&patch)函数 */
 	return stop_machine_cpuslocked(aarch64_insn_patch_text_cb, &patch,
 				       cpu_online_mask);
 }

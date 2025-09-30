@@ -865,6 +865,7 @@ void set_task_stack_end_magic(struct task_struct *tsk)
 	*stackend = STACK_END_MAGIC;	/* for overflow detection */
 }
 
+/* 感觉像是复制 task struct */
 static struct task_struct *dup_task_struct(struct task_struct *orig, int node)
 {
 	struct task_struct *tsk;
@@ -1418,6 +1419,7 @@ static int copy_mm(unsigned long clone_flags, struct task_struct *tsk)
 	tsk->last_switch_time = 0;
 #endif
 
+	/* struct mm_struct *mm,也即是个指针 */
 	tsk->mm = NULL;
 	tsk->active_mm = NULL;
 
@@ -1440,11 +1442,13 @@ static int copy_mm(unsigned long clone_flags, struct task_struct *tsk)
 	}
 
 	retval = -ENOMEM;
+	/* 这里会分配mm结构体空间 */
 	mm = dup_mm(tsk, current->mm);
 	if (!mm)
 		goto fail_nomem;
 
 good_mm:
+	/* 同父进程一样的mm */
 	tsk->mm = mm;
 	tsk->active_mm = mm;
 	return 0;
@@ -2104,6 +2108,7 @@ static __latent_entropy struct task_struct *copy_process(
 	if (retval)
 		goto bad_fork_cleanup_policy;
 
+	/* 对任务的perf event context等进行初始化 */
 	retval = perf_event_init_task(p);
 	if (retval)
 		goto bad_fork_cleanup_policy;

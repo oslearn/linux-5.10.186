@@ -23,20 +23,28 @@ struct trace_print_flags_u64 {
 	const char		*name;
 };
 
+/* 注册到该tracepoint的回调管理结构体 */
 struct tracepoint_func {
+	/* 回调指针 */
 	void *func;
+	/* 私有数据 */
 	void *data;
+	/* 优先级、值越小优先级越高 */
 	int prio;
 };
 
 struct tracepoint {
+	/* trace对应的名字 */
 	const char *name;		/* Tracepoint name */
 	struct static_key key;
+	/* 快速分支判断，通过修改代码段实现跳过分支判断，这里用于判断是否需要调用trace */
 	struct static_call_key *static_call_key;
 	void *static_call_tramp;
 	void *iterator;
+	/* 由于一个 tracepoint hook 点可以注册多个回调，regfunc 和 unregfunc用于对该tracepoint进行额外操作的注册 。 */
 	int (*regfunc)(void);
 	void (*unregfunc)(void);
+	/* 所有注册到该tracepoint点的回调挂载在该funcs下，按优先级顺序排序 */
 	struct tracepoint_func __rcu *funcs;
 };
 

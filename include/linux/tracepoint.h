@@ -35,6 +35,7 @@ struct trace_eval_map {
 
 extern struct srcu_struct tracepoint_srcu;
 
+/* tracepoint回调函数注册，默认优先级为10 */
 extern int
 tracepoint_probe_register(struct tracepoint *tp, void *probe, void *data);
 extern int
@@ -116,6 +117,28 @@ static inline struct tracepoint *tracepoint_ptr_deref(tracepoint_ptr_t *p)
 	return offset_to_ptr(p);
 }
 
+/* 在 __tracepoints_ptrs 段中，插入一个 32 位的相对偏移值，该值表示从当前位置到
+名为 __tracepoint_<name> 的 tracepoint 结构体之间的距离。 */
+/* 
+为什么这么做？设计意图
+1. 节省空间（尤其在 64 位系统）
+在 x86_64 等 64 位架构上，一个指针占 8 字节。
+但大多数 tracepoint 结构体都在内核文本段附近，相对偏移可以用 32 位有符号整数表示（±2GB 范围足够）。
+使用 .long（4 字节）代替指针（8 字节），节省 50% 空间。
+2. 避免运行时重定位（Runtime Relocation）
+如果使用绝对地址，在可重定位内核（relocatable kernel）中，加载器需要在启动时修正每一个绝对地址（重定位）。
+但 相对偏移不受加载地址影响：只要代码段整体移动，相对距离不变。
+因此，无需运行时重定位，提升启动速度和安全性。
+3. 便于链接器收集所有 tracepoint
+所有 tracepoint 的偏移都集中在 __tracepoints_ptrs 段。
+内核初始化时，可以遍历这个段，还原出每个 tracepoint 的真实地址：
+// 伪代码
+for (each entry in __tracepoints_ptrs) {
+    long offset = *entry;
+    struct tracepoint *tp = (void *)((char *)entry + offset);
+    register_tracepoint(tp);
+}
+*/
 #define __TRACEPOINT_ENTRY(name)					\
 	asm("	.section \"__tracepoints_ptrs\", \"a\"		\n"	\
 	    "	.balign 4					\n"	\
@@ -240,6 +263,14 @@ static inline struct tracepoint *tracepoint_ptr_deref(tracepoint_ptr_t *p)
  * site if it is not watching, as it will need to be active when the
  * tracepoint is enabled.
  */
+/*
+
+确保 __tracepoints 段中的结构体对齐方式不会在段起始位置与结构体之间
+引入不必要的填充（padding）。强制结构体对齐到与段起始位置相同的对齐边界。
+当启用 lockdep 时，无论 tracepoint 是否启用，我们都必须始终检测 RCU
+是否处于“监控”（watching）状态。Tracepoint 的运行依赖于 RCU 处于活跃状态，
+因此即使 tracepoint 当前未启用，也应在该位置发出警告，因为一旦 tracepoint
+被启用，RCU 必须处于可用状态。 */
 #define __DECLARE_TRACE(name, proto, args, cond, data_proto, data_args) \
 	extern int __traceiter_##name(data_proto);			\
 	DECLARE_STATIC_CALL(tp_func_##name, __traceiter_##name);	\
@@ -291,6 +322,10 @@ static inline struct tracepoint *tracepoint_ptr_deref(tracepoint_ptr_t *p)
  * structures, so we create an array of pointers that will be used for iteration
  * on the tracepoints.
  */
+/*
+ * 我们无法保证 GCC 编译器和链接器不会对 tracepoint 结构体进行向上对齐（即增强对齐），
+ * 因此我们创建一个指针数组，用于遍历所有的 tracepoint。
+ */
 #define DEFINE_TRACE_FN(_name, _reg, _unreg, proto, args)		\
 	static const char __tpstrtab_##_name[]				\
 	__section("__tracepoints_strings") = #_name;			\
@@ -325,6 +360,7 @@ static inline struct tracepoint *tracepoint_ptr_deref(tracepoint_ptr_t *p)
 	}								\
 	DEFINE_STATIC_CALL(tp_func_##_name, __traceiter_##_name);
 
+/*  */
 #define DEFINE_TRACE(name, proto, args)		\
 	DEFINE_TRACE_FN(name, NULL, NULL, PARAMS(proto), PARAMS(args));
 
@@ -339,6 +375,7 @@ static inline struct tracepoint *tracepoint_ptr_deref(tracepoint_ptr_t *p)
 
 
 #else /* !TRACEPOINTS_ENABLED */
+/* 也即没有使能tracepoints时 */
 #define __DECLARE_TRACE(name, proto, args, cond, data_proto, data_args) \
 	static inline void trace_##name(proto)				\
 	{ }								\

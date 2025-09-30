@@ -95,6 +95,7 @@
 #include <linux/minmax.h>
 #include <linux/numa.h>
 
+/* 定义了一个numa node个数大小的位图 */
 typedef struct { DECLARE_BITMAP(bits, MAX_NUMNODES); } nodemask_t;
 extern nodemask_t _unused_nodemask_arg_;
 
@@ -390,8 +391,10 @@ static inline void __nodes_fold(nodemask_t *dstp, const nodemask_t *origp,
 enum node_states {
 	N_POSSIBLE,		/* The node could become online at some point */
 	N_ONLINE,		/* The node is online */
+	/* 标识node节点没有高端内存，只有zone_normal */
 	N_NORMAL_MEMORY,	/* The node has regular memory */
 #ifdef CONFIG_HIGHMEM
+	/* 有zone_normal或者zone_high内存区域 */
 	N_HIGH_MEMORY,		/* The node has regular or high memory */
 #else
 	N_HIGH_MEMORY = N_NORMAL_MEMORY,
@@ -407,6 +410,7 @@ enum node_states {
  * on them manage all possible and online nodes.
  */
 
+ /* 也即针对每种状态，具有一个关于所有node节点的位图 */
 extern nodemask_t node_states[NR_NODE_STATES];
 
 #if MAX_NUMNODES > 1
@@ -421,6 +425,7 @@ static inline void node_set_state(int node, enum node_states state)
 	__node_set(node, &node_states[state]);
 }
 
+/* 在node_states[state]中清理指定node位图，标识该node不具有该状态 */
 static inline void node_clear_state(int node, enum node_states state)
 {
 	__node_clear(node, &node_states[state]);
@@ -431,6 +436,7 @@ static inline int num_node_state(enum node_states state)
 	return nodes_weight(node_states[state]);
 }
 
+/* 用于迭代处于特定状态的所有 NUMA 节点 */
 #define for_each_node_state(__node, __state) \
 	for_each_node_mask((__node), node_states[__state])
 
@@ -517,6 +523,7 @@ static inline int node_random(const nodemask_t *mask)
 #define node_possible(node)	node_state((node), N_POSSIBLE)
 
 #define for_each_node(node)	   for_each_node_state(node, N_POSSIBLE)
+/* 遍历所有处于online状态的node节点 */
 #define for_each_online_node(node) for_each_node_state(node, N_ONLINE)
 
 /*

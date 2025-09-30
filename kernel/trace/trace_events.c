@@ -35,6 +35,7 @@
 
 DEFINE_MUTEX(event_mutex);
 
+/* 管理所有注册的事件，通过struct trace_event_call->list进行关联 */
 LIST_HEAD(ftrace_events);
 static LIST_HEAD(ftrace_generic_fields);
 static LIST_HEAD(ftrace_common_fields);
@@ -249,12 +250,14 @@ bool trace_event_ignore_this_pid(struct trace_event_file *trace_file)
 }
 EXPORT_SYMBOL_GPL(trace_event_ignore_this_pid);
 
+/* 从ringbuff中分配指定长度的数据空间 */
 void *trace_event_buffer_reserve(struct trace_event_buffer *fbuffer,
 				 struct trace_event_file *trace_file,
 				 unsigned long len)
 {
 	struct trace_event_call *event_call = trace_file->event_call;
 
+	/* trace过滤 */
 	if ((trace_file->flags & EVENT_FILE_FL_PID_FILTER) &&
 	    trace_event_ignore_this_pid(trace_file))
 		return NULL;
@@ -267,10 +270,13 @@ void *trace_event_buffer_reserve(struct trace_event_buffer *fbuffer,
 	 * interested in the preempt_count at the time the tracepoint was
 	 * hit, we need to subtract one to offset the increment.
 	 */
+	/*如果启用了 CONFIG_PREEMPTION，则 tracepoint 本身会禁用抢占 *（会使 preempt_count 加 1）。由于我们关心的是 tracepoint
+	被触发时的 preempt_count 值，因此需要减去 1 来抵消这个增量。 */
 	if (IS_ENABLED(CONFIG_PREEMPTION))
 		fbuffer->pc--;
 	fbuffer->trace_file = trace_file;
 
+	/* 分配event结构体空间，并且在前面保存了common信息，也即struct trace_entry	ent;字段 */
 	fbuffer->event =
 		trace_event_buffer_lock_reserve(&fbuffer->buffer, trace_file,
 						event_call->event.type, len,
@@ -279,6 +285,7 @@ void *trace_event_buffer_reserve(struct trace_event_buffer *fbuffer,
 		return NULL;
 
 	fbuffer->regs = NULL;
+	//返回保存事件数据的起始地址
 	fbuffer->entry = ring_buffer_event_data(fbuffer->event);
 	return fbuffer->entry;
 }
@@ -292,6 +299,7 @@ int trace_event_reg(struct trace_event_call *call,
 	WARN_ON(!(call->flags & TRACE_EVENT_FL_TRACEPOINT));
 	switch (type) {
 	case TRACE_REG_REGISTER:
+		/* 这里也即将静态定义的probe绑定到态tracepoint的funcs中 */
 		return tracepoint_probe_register(call->tp,
 						 call->class->probe,
 						 file);
@@ -1614,6 +1622,7 @@ subsystem_filter_read(struct file *filp, char __user *ubuf, size_t cnt,
 	return r;
 }
 
+/* tracepoint的过滤函数 */
 static ssize_t
 subsystem_filter_write(struct file *filp, const char __user *ubuf, size_t cnt,
 		       loff_t *ppos)
@@ -1886,6 +1895,7 @@ static const struct file_operations ftrace_event_filter_fops = {
 	.llseek = default_llseek,
 };
 
+/* 过滤函数 */
 static const struct file_operations ftrace_subsystem_filter_fops = {
 	.open = subsystem_open,
 	.read = subsystem_filter_read,
@@ -2297,6 +2307,8 @@ static int event_init(struct trace_event_call *call)
 		return -EINVAL;
 
 	if (call->class->raw_init) {
+		/* 针对静态的tracepoint也即trace_event_raw_init函数，调用register_trace_event(&call->event);对事件进行注册 */
+		/* 其中register_trace_event(&call->event)负责为该事件分配一个type */
 		ret = call->class->raw_init(call);
 		if (ret < 0 && ret != -ENOSYS)
 			pr_warn("Could not initialize trace events/%s\n", name);
@@ -3417,11 +3429,17 @@ static __init int event_trace_enable(void)
 	if (!tr)
 		return -ENODEV;
 
+	/* 遍历_ftrace_events section，里面保存的是event_##call结构体成员 */
 	for_each_event(iter, __start_ftrace_events, __stop_ftrace_events) {
 
+		/* struct trace_event_call结构体 */
 		call = *iter;
+		/* 对该事件进行注册，并分配一个type */
 		ret = event_init(call);
 		if (!ret)
+			/* 将该事件添加到ftrace_events上进行管理 */
+			//这里添加的，主要会在 perf 跟踪器使用，用于 event.type 
+            // 和 perf 系统调用中的 attr.config 字段匹配，寻找匹配的事件点。
 			list_add(&call->list, &ftrace_events);
 	}
 
@@ -3431,6 +3449,7 @@ static __init int event_trace_enable(void)
 	 * are created. Create the file entries now, and attach them
 	 * to the actual file dentries later.
 	 */
+	//遍历 ftrace_events来创建 tr->events 链表，并且在 tracefs 中进行实例化目录
 	__trace_early_add_events(tr);
 
 	early_enable_events(tr, false);

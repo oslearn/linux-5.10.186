@@ -40,6 +40,7 @@ static int meminfo_proc_show(struct seq_file *m, void *v)
 	int lru;
 
 	si_meminfo(&i);
+	/* 获取swap相关数据 */
 	si_swapinfo(&i);
 	committed = vm_memory_committed();
 

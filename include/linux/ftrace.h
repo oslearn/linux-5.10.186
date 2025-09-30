@@ -454,6 +454,7 @@ enum {
 
 #define ftrace_rec_count(rec)	((rec)->flags & FTRACE_REF_MAX)
 
+/* 用于管理动态ftrace信息，也即记录每个支持动态ftrace点的位置的信息 */
 struct dyn_ftrace {
 	unsigned long		ip; /* address of mcount call-site */
 	unsigned long		flags;
@@ -641,6 +642,26 @@ extern int ftrace_make_nop(struct module *mod,
  *  -EPERM  on error writing to the location
  * Any other value will be considered a failure.
  */
+/**
+ * ftrace_init_nop - 初始化一个无操作 (nop) 调用点
+ * @mod: 如果由模块加载初始化调用，则为模块结构体
+ * @rec: 调用点记录 (例如 mcount/fentry)
+ *
+ * 这是一个非常敏感的操作，架构需要非常小心地处理。
+ * 该操作应仔细读取该位置，检查读取到的内容是否确实
+ * 是我们期望的内容，然后如果比较成功，
+ * 它应该写入该位置。
+ *
+ * @rec->ip 处的代码段应包含编译器创建的内容。
+ *
+ * 返回值必须是：
+ *  0 表示成功
+ *  -EFAULT 表示读取位置时出错
+ *  -EINVAL 表示内容比较失败
+ *  -EPERM  表示写入位置时出错
+ * 任何其他值都将被视为失败。
+ */
+
 #ifndef ftrace_init_nop
 static inline int ftrace_init_nop(struct module *mod, struct dyn_ftrace *rec)
 {

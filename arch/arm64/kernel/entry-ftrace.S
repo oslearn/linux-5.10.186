@@ -225,6 +225,14 @@ SYM_CODE_END(ftrace_graph_caller)
  *     - tracer function to probe instrumented function's entry,
  *     - ftrace_graph_caller to set up an exit hook
  */
+ /*
+ * void _mcount(unsigned long return_address)
+ * @return_address: 被插桩函数的返回地址
+ *
+ * 该函数在启用时会进行如下调用：
+ *     - 调用追踪函数，探测被插桩函数的入口；
+ *     - 调用 ftrace_graph_caller，设置函数退出时的钩子（hook）
+ */
 SYM_FUNC_START(_mcount)
 	mcount_enter
 
@@ -260,6 +268,10 @@ NOKPROBE(_mcount)
  * and later on, NOP to branch to ftrace_caller() when enabled or branch to
  * NOP when disabled per-function base.
  */
+ /* _mcount() 用于使用 -pg 编译选项构建内核。但在内核启动初期，所有跳转到 _mcount()
+ 的分支指令最初都会被替换为 NOP（空操作）指令。之后，根据函数级别的启用或禁用状态，
+ 这些 NOP 指令会动态地被替换为跳转到 ftrace_caller() 的分支指令（当启用时），或继续
+ 保持为 NOP 指令（当禁用时）。 */
 SYM_FUNC_START(_mcount)
 	ret
 SYM_FUNC_END(_mcount)

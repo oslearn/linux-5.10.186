@@ -881,6 +881,7 @@ static void __init mm_init(void)
 	kmemleak_init();
 	pgtable_init();
 	debug_objects_mem_init();
+	/* 虚拟地址区间管理初始化 */
 	vmalloc_init();
 	ioremap_huge_init();
 	/* Should be run before the first non-init thread is created */
@@ -962,6 +963,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	trap_init();
 	mm_init();
 
+	/* ftrace初始化 */
 	ftrace_init();
 
 	/* trace_printk can be enabled here */
@@ -1029,6 +1031,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	/* 栈保护 */
 	boot_init_stack_canary();
 
+	/* perf_event初始化的时候将各种pmu注册到pmus链表 */
 	perf_event_init();
 	profile_init();
 	call_function_init();

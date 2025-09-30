@@ -931,15 +931,19 @@ static inline void ftrace_trace_stack(struct trace_array *tr,
 
 #endif
 
+/* 对ringbuffer中的事件信息进行填充 */
 static __always_inline void
 trace_event_setup(struct ring_buffer_event *event,
 		  int type, unsigned long flags, int pc)
 {
+	/* 获取event中保存common信息的起始地址 */
 	struct trace_entry *ent = ring_buffer_event_data(event);
 
+	/* 仅对common信息进行保存 */
 	tracing_generic_entry_update(ent, type, flags, pc);
 }
 
+/* 从ringbuff中预留空间给到event */
 static __always_inline struct ring_buffer_event *
 __trace_buffer_lock_reserve(struct trace_buffer *buffer,
 			  int type,
@@ -948,8 +952,10 @@ __trace_buffer_lock_reserve(struct trace_buffer *buffer,
 {
 	struct ring_buffer_event *event;
 
+	/* 从指定的buffer中预留len长度空间，并返回起始地址 */
 	event = ring_buffer_lock_reserve(buffer, len);
 	if (event != NULL)
+		/* 基础信息填充 */
 		trace_event_setup(event, type, flags, pc);
 
 	return event;
@@ -2622,6 +2628,7 @@ enum print_line_t trace_handle_return(struct trace_seq *s)
 }
 EXPORT_SYMBOL_GPL(trace_handle_return);
 
+/* tracepoint的common信息保存 */
 void
 tracing_generic_entry_update(struct trace_entry *entry, unsigned short type,
 			     unsigned long flags, int pc)
@@ -2655,6 +2662,7 @@ trace_buffer_lock_reserve(struct trace_buffer *buffer,
 }
 
 DEFINE_PER_CPU(struct ring_buffer_event *, trace_buffered_event);
+/* 感觉像是保存该cpu上已经缓存的事件个数 */
 DEFINE_PER_CPU(int, trace_buffered_event_cnt);
 static int trace_buffered_event_ref;
 
@@ -2767,6 +2775,7 @@ void trace_buffered_event_disable(void)
 
 static struct trace_buffer *temp_buffer;
 
+/* 分配event结构体空间，并在前面填充了common信息 */
 struct ring_buffer_event *
 trace_event_buffer_lock_reserve(struct trace_buffer **current_rb,
 			  struct trace_event_file *trace_file,
@@ -2776,21 +2785,26 @@ trace_event_buffer_lock_reserve(struct trace_buffer **current_rb,
 	struct ring_buffer_event *entry;
 	int val;
 
+	/* 获取当前trace对应的ringbuffer */
 	*current_rb = trace_file->tr->array_buffer.buffer;
 
 	if (!ring_buffer_time_stamp_abs(*current_rb) && (trace_file->flags &
 	     (EVENT_FILE_FL_SOFT_DISABLED | EVENT_FILE_FL_FILTERED)) &&
 	    (entry = this_cpu_read(trace_buffered_event))) {
 		/* Try to use the per cpu buffer first */
+		/* 直接使用percpu的buffer */
 		val = this_cpu_inc_return(trace_buffered_event_cnt);
 		if ((len < (PAGE_SIZE - sizeof(*entry) - sizeof(entry->array[0]))) && val == 1) {
+			/* 仅对common事件信息填充 */
 			trace_event_setup(entry, type, flags, pc);
+			/* 保存该事件信息的长度 */
 			entry->array[0] = len;
 			return entry;
 		}
 		this_cpu_dec(trace_buffered_event_cnt);
 	}
 
+	/* 预留ringbuffer空间，并且进行common信息填充 */
 	entry = __trace_buffer_lock_reserve(*current_rb,
 					    type, len, flags, pc);
 	/*
@@ -2801,6 +2815,7 @@ trace_event_buffer_lock_reserve(struct trace_buffer **current_rb,
 	 */
 	if (!entry && trace_file->flags & EVENT_FILE_FL_TRIGGER_COND) {
 		*current_rb = temp_buffer;
+		/* 分配空间失败的情况下，则使用局部的event空间 */
 		entry = __trace_buffer_lock_reserve(*current_rb,
 						    type, len, flags, pc);
 	}
@@ -2846,6 +2861,8 @@ static void output_printk(struct trace_event_buffer *fbuffer)
 	raw_spin_unlock_irqrestore(&tracepoint_iter_lock, flags);
 }
 
+/* 是否对tracepoint信息进行打印 */
+/* /proc/sys/kernel/tracepoint_printk 的write函数 */
 int tracepoint_printk_sysctl(struct ctl_table *table, int write,
 			     void *buffer, size_t *lenp,
 			     loff_t *ppos)
@@ -2879,6 +2896,7 @@ int tracepoint_printk_sysctl(struct ctl_table *table, int write,
 	return ret;
 }
 
+/* 进行tracepoint事件commit */
 void trace_event_buffer_commit(struct trace_event_buffer *fbuffer)
 {
 	if (static_key_false(&tracepoint_printk_key.key))

@@ -764,6 +764,7 @@ static irqreturn_t armv8pmu_handle_irq(struct arm_pmu *cpu_pmu)
 	/*
 	 * Handle the counter(s) overflow(s)
 	 */
+	/* 获取寄存器信息 */
 	regs = get_irq_regs();
 
 	/*
@@ -771,7 +772,9 @@ static irqreturn_t armv8pmu_handle_irq(struct arm_pmu *cpu_pmu)
 	 * to prevent skews in group events.
 	 */
 	armv8pmu_stop(cpu_pmu);
+	/* 依次遍历每个事件 */
 	for (idx = 0; idx < cpu_pmu->num_events; ++idx) {
+		/* 获得该事件 */
 		struct perf_event *event = cpuc->events[idx];
 		struct hw_perf_event *hwc;
 

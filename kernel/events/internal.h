@@ -17,8 +17,12 @@ struct perf_buffer {
 	struct work_struct		work;
 	int				page_order;	/* allocation order  */
 #endif
+	/* 在不使用vmalloc时，nr_pages保存分配的页数，在data_pages[]中保存每个页的地址
+	使用时，该值固定为1，在data_pages[0]中记录首地址即可 */
 	int				nr_pages;	/* nr of data pages  */
+	/* 是否可覆盖写，如果不可覆盖，也即overwrite==0，则在写入数据前需要检查剩余空间是否足够 */
 	int				overwrite;	/* can overwrite itself */
+	/* 是否可写入数据到该ringbuffer中 */
 	int				paused;		/* can write into ring buffer */
 
 	atomic_t			poll;		/* POLL_ for wakeups */
@@ -29,6 +33,7 @@ struct perf_buffer {
 	local_t				wakeup;		/* wakeup stamp      */
 	local_t				lost;		/* nr records lost   */
 
+	/* 水线 */
 	long				watermark;	/* wakeup watermark  */
 	long				aux_watermark;
 	/* poll crap */
@@ -54,7 +59,10 @@ struct perf_buffer {
 	void				**aux_pages;
 	void				*aux_priv;
 
+	/* 保存元数据，固定为一个page大小 */
 	struct perf_event_mmap_page	*user_page;
+	/* 在不使用vmalloc时，nr_pages保存分配的页数，在data_pages[]中保存每个页的地址
+	使用时，该值固定为1，在data_pages[0]中记录首地址即可 */
 	void				*data_pages[];
 };
 
@@ -158,11 +166,56 @@ static inline unsigned long perf_aux_size(struct perf_buffer *rb)
 	return len;							\
 }
 
+/* 定义output函数，这里也即嗲用memcpy_func函数将数据保存到handler->addr指定的位置 */
 #define DEFINE_OUTPUT_COPY(func_name, memcpy_func)			\
 static inline unsigned long						\
 func_name(struct perf_output_handle *handle,				\
 	  const void *buf, unsigned long len)				\
 __DEFINE_OUTPUT_COPY_BODY(true, memcpy_func, handle->addr, buf, size)
+
+/* 
+该函数实现了循环下入到ringbuffer
+
+handle：保存了待写入的位置信息
+buf：要拷贝的数据地址
+len：下拷贝的数据长度
+func_name(struct perf_output_handle *handle, const void *buf, unsigned long len)
+{
+	unsigned long size, written;
+
+	do {
+		//确保数据不会越界
+		size    = min(handle->size, len);
+		//调用对应的拷贝函数
+		written = memcpy_func(__VA_ARGS__);
+		//计算剩余待拷贝的长度
+		written = size - written;
+
+		//剩余待拷贝的数据长度
+		len -= written;
+		//更新数据写入指针位置
+		handle->addr += written;
+		if (true)
+			buf += written;
+		//写完后，更新缓冲区空闲空间字节数
+		handle->size -= written;
+		//如果size为0，表示缓冲区用完，此时需要回绕到开头，从而实现ring buffer的功能
+		if (!handle->size) {
+			struct perf_buffer *rb = handle->rb;
+
+			//对page的索引进行++
+			handle->page++;
+			//进行循环，这里是核心，如果是一页一页的，这里切换到下一页
+			//如果是需要到下一个循环了，则进行循环
+			handle->page &= rb->nr_pages - 1;
+			handle->addr = rb->data_pages[handle->page];
+			handle->size = PAGE_SIZE << page_order(rb);
+		}
+	} while (len && written == size);
+
+	return len;
+}
+*/
 
 static inline unsigned long
 __output_custom(struct perf_output_handle *handle, perf_copy_f copy_func,
@@ -180,6 +233,7 @@ memcpy_common(void *dst, const void *src, unsigned long n)
 	return 0;
 }
 
+/* 该函数实现了对ringbuffer的写入 */
 DEFINE_OUTPUT_COPY(__output_copy, memcpy_common)
 
 static inline unsigned long

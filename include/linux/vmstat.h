@@ -137,6 +137,7 @@ static inline void vm_events_fold_cpu(int cpu)
 /*
  * Zone and node-based page accounting with per cpu differentials.
  */
+/* 这三个结构体用于统计全局（也即所有zone/numa/node）的静态数据 */
 extern atomic_long_t vm_zone_stat[NR_VM_ZONE_STAT_ITEMS];
 extern atomic_long_t vm_numa_stat[NR_VM_NUMA_STAT_ITEMS];
 extern atomic_long_t vm_node_stat[NR_VM_NODE_STAT_ITEMS];
@@ -211,6 +212,7 @@ static inline unsigned long global_node_page_state(enum node_stat_item item)
 	return global_node_page_state_pages(item);
 }
 
+/* 获取指定zone的状态数据 */
 static inline unsigned long zone_page_state(struct zone *zone,
 					enum zone_stat_item item)
 {
@@ -344,9 +346,12 @@ static inline void __dec_node_state(struct pglist_data *pgdat, enum node_stat_it
 	atomic_long_dec(&vm_node_stat[item]);
 }
 
+/* 根据page修改其对应zone的统计信息 */
+
 static inline void __inc_zone_page_state(struct page *page,
 			enum zone_stat_item item)
 {
+	/* 根据该page结构体获得对应的zone结构体，然后增加对应字段的静态统计数据 */
 	__inc_zone_state(page_zone(page), item);
 }
 
@@ -374,6 +379,7 @@ static inline void __dec_node_page_state(struct page *page,
  * We only use atomic operations to update counters. So there is no need to
  * disable interrupts.
  */
+/* 用于对指定zone的相关静态数据进行增减 */
 #define inc_zone_page_state __inc_zone_page_state
 #define dec_zone_page_state __dec_zone_page_state
 #define mod_zone_page_state __mod_zone_page_state
@@ -401,6 +407,7 @@ static inline void __mod_zone_freepage_state(struct zone *zone, int nr_pages,
 					     int migratetype)
 {
 	__mod_zone_page_state(zone, NR_FREE_PAGES, nr_pages);
+	/* 如果为CMA类型，则同时修改该类型的值 */
 	if (is_migrate_cma(migratetype))
 		__mod_zone_page_state(zone, NR_FREE_CMA_PAGES, nr_pages);
 }

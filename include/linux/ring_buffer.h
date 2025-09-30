@@ -12,6 +12,7 @@ struct ring_buffer_iter;
 /*
  * Don't refer to this struct directly, use functions below.
  */
+/* 该结构体的长度除了事件信息，可能还包括时间、长度等信息 */
 struct ring_buffer_event {
 	u32		type_len:5, time_delta:27;
 

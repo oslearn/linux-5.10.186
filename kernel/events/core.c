@@ -136,6 +136,7 @@ task_function_call(struct task_struct *p, remote_function_f func, void *info)
  *
  * returns: @func return value or -ENXIO when the cpu is offline
  */
+/* 在指定cpu上调用函数 */
 static int cpu_function_call(int cpu, remote_function_f func, void *info)
 {
 	struct remote_function_call data = {
@@ -384,6 +385,7 @@ static atomic_t perf_sched_count;
 
 static DEFINE_PER_CPU(atomic_t, perf_cgroup_events);
 static DEFINE_PER_CPU(int, perf_sched_cb_usages);
+/* 管理该pum上的事件列表 */
 static DEFINE_PER_CPU(struct pmu_event_list, pmu_sb_events);
 
 static atomic_t nr_mmap_events __read_mostly;
@@ -397,6 +399,7 @@ static atomic_t nr_bpf_events __read_mostly;
 static atomic_t nr_cgroup_events __read_mostly;
 static atomic_t nr_text_poke_events __read_mostly;
 
+/* 用于管理所有已经注册的pmu */
 static LIST_HEAD(pmus);
 static DEFINE_MUTEX(pmus_lock);
 static struct srcu_struct pmus_srcu;
@@ -1183,6 +1186,7 @@ static void __perf_mux_hrtimer_init(struct perf_cpu_context *cpuctx, int cpu)
 	u64 interval;
 
 	/* no multiplexing needed for SW PMU */
+	/* 软件上下文的PMU，则直接返回了 */
 	if (pmu->task_ctx_nr == perf_sw_context)
 		return;
 
@@ -1197,6 +1201,7 @@ static void __perf_mux_hrtimer_init(struct perf_cpu_context *cpuctx, int cpu)
 	cpuctx->hrtimer_interval = ns_to_ktime(NSEC_PER_MSEC * interval);
 
 	raw_spin_lock_init(&cpuctx->hrtimer_lock);
+	/* 对定时器进行初始化，并且设置超时处理函数 */
 	hrtimer_init(timer, CLOCK_MONOTONIC, HRTIMER_MODE_ABS_PINNED_HARD);
 	timer->function = perf_mux_hrtimer_handler;
 }
@@ -1236,6 +1241,7 @@ void perf_pmu_enable(struct pmu *pmu)
 		pmu->pmu_enable(pmu);
 }
 
+/* 每cpu激活的context list管理 */
 static DEFINE_PER_CPU(struct list_head, active_ctx_list);
 
 /*
@@ -1269,6 +1275,7 @@ static void get_ctx(struct perf_event_context *ctx)
 	refcount_inc(&ctx->refcount);
 }
 
+/* 分配一个task_ctx的kmem_cache，仅x86支持 */
 static void *alloc_task_ctx_data(struct pmu *pmu)
 {
 	if (pmu->task_ctx_cache)
@@ -1369,6 +1376,58 @@ static void put_ctx(struct perf_event_context *ctx)
  *      pmus_lock
  *	  cpuctx->mutex / perf_event_context::mutex
  */
+
+/*
+ * 由于 sys_perf_event_open::move_group 和 perf_pmu_migrate_context() 中 perf_event::ctx 的迁移，
+ 我们需要一些技巧。
+ *
+ * 那些改变 perf_event::ctx 的地方将持有“旧”和“新” ctx 值的 perf_event_ctx::mutex。
+ *
+ * 锁的顺序是根据互斥量的地址。还有另外两个地方 perf_event_context::mutex 会嵌套，它们是：
+ *
+ *  - perf_event_exit_task_context() [ 子进程, 0 ]
+ *      perf_event_exit_event()
+ *        put_event()               [ 父进程, 1 ]
+ *
+ *  - perf_event_init_context()     [ 父进程, 0 ]
+ *      inherit_task_group()
+ *        inherit_group()
+ *          inherit_event()
+ *            perf_event_alloc()
+ *              perf_init_event()
+ *                perf_try_init_event() [ 子进程, 1 ]
+ *
+ * 尽管这里似乎存在明显的死锁——父进程和子进程的嵌套级别在这两者之间是颠倒的。这实际上是安全的，因为生命周期规则将它们分开。也就是说，一个正在退出的任务不能 fork，一个正在生成的任务不能（还不能）退出。
+ *
+ * 但请记住，这些是父子上下文关系，迁移不会影响子进程，因此这两个排序不应该相互作用。
+ *
+ * perf_event::ctx 的变化不会影响子进程（如上所述），因为 sys_perf_event_open() 情况将安装一个新的事件并打破 ctx 父子关系，而 perf_pmu_migrate_context() 仅关注 cpuctx，并且它没有子进程。
+ *
+ * 改变 perf_event::ctx 的地方将发出：
+ *
+ *   perf_remove_from_context();
+ *   synchronize_rcu();
+ *   perf_install_in_context();
+ *
+ * 来实现更改。remove_from_context() + synchronize_rcu() 应该使事件静止，之后我们可以将其安装到新位置。这意味着只有外部向量（perf_fops, prctl）才能在传输过程中扰动事件。因此，所有这些访问器也应该获取 perf_event_context::mutex 来与此序列化。
+ *
+ * 然而；由于在我们等待获取 ctx->mutex 时 event->ctx 可能会改变，我们必须小心并使用下面的 perf_event_ctx_lock() 函数。
+ *
+ * 锁顺序：
+ *    exec_update_lock
+ *	task_struct::perf_event_mutex
+ *	  perf_event_context::mutex
+ *	    perf_event::child_mutex;
+ *	      perf_event_context::lock
+ *	    perf_event::mmap_mutex
+ *	    mmap_lock
+ *	      perf_addr_filters_head::lock
+ *
+ *    cpu_hotplug_lock
+ *      pmus_lock
+ *	  cpuctx->mutex / perf_event_context::mutex
+ */
+
 static struct perf_event_context *
 perf_event_ctx_lock_nested(struct perf_event *event, int nesting)
 {
@@ -1873,6 +1932,7 @@ list_add_event(struct perf_event *event, struct perf_event_context *ctx)
 	lockdep_assert_held(&ctx->lock);
 
 	WARN_ON_ONCE(event->attach_state & PERF_ATTACH_CONTEXT);
+	/* 设置event->attach_state的PERF_ATTACH_CONTEXT */
 	event->attach_state |= PERF_ATTACH_CONTEXT;
 
 	event->tstamp = perf_event_time(event);
@@ -1882,11 +1942,18 @@ list_add_event(struct perf_event *event, struct perf_event_context *ctx)
 	 * list, group events are kept attached to the group so that
 	 * perf_group_detach can, at all times, locate all siblings.
 	 */
+	/* 如果event是group_leader 
+        则将其event->group_entry加入到顶级group链表：ctx->flexible_groups/pinned_groups
+        ctx->flexible_groups/pinned_groups链表只链接group_leader的event */
 	if (event->group_leader == event) {
 		event->group_caps = event->event_caps;
 		add_event_to_groups(event, ctx);
 	}
 
+/* 
+将event->event_entry加入到链表：ctx->event_list 
+        ctx->event_list链表链接context下所有的event
+*/
 	list_add_rcu(&event->event_entry, &ctx->event_list);
 	ctx->nr_events++;
 	if (event->attr.inherit_stat)
@@ -2037,6 +2104,7 @@ static void perf_group_attach(struct perf_event *event)
 	if (event->attach_state & PERF_ATTACH_GROUP)
 		return;
 
+	/* 设置event->attach_state的PERF_ATTACH_GROUP */
 	event->attach_state |= PERF_ATTACH_GROUP;
 
 	if (group_leader == event)
@@ -2046,11 +2114,14 @@ static void perf_group_attach(struct perf_event *event)
 
 	group_leader->group_caps &= event->event_caps;
 
+	/* 把event->sibling_list加入到group_leader->sibling_list链表 */
 	list_add_tail(&event->sibling_list, &group_leader->sibling_list);
 	group_leader->nr_siblings++;
 
+	/* 重新计算group_leader的event->read_size、event->header_size */
 	perf_event__header_size(group_leader);
 
+	/* 重新计算group_leader所有子event的event->read_size、event->header_size */
 	for_each_sibling_event(pos, group_leader)
 		perf_event__header_size(pos);
 }
@@ -2684,7 +2755,9 @@ static int group_can_go_on(struct perf_event *event,
 static void add_event_to_ctx(struct perf_event *event,
 			       struct perf_event_context *ctx)
 {
+	/* 将event加入到context的相关链表 */
 	list_add_event(event, ctx);
+	/* 将event加入到group_leader的链表 */
 	perf_group_attach(event);
 }
 
@@ -2789,10 +2862,13 @@ void perf_pmu_resched(struct pmu *pmu)
  * Very similar to remote_function() + event_function() but cannot assume that
  * things like ctx->is_active and cpuctx->task_ctx are set.
  */
+/* 在各cpu上执行，以安装并且使能性能事件 */
 static int  __perf_install_in_context(void *info)
 {
 	struct perf_event *event = info;
+	/* 获取该事件对应的上下文 */
 	struct perf_event_context *ctx = event->ctx;
+	/* 获取cpu维度的上下文，因为这里都已经掉ipi通信了，所有肯定是cpu维度的了 */
 	struct perf_cpu_context *cpuctx = __get_cpu_context(ctx);
 	struct perf_event_context *task_ctx = cpuctx->task_ctx;
 	bool reprogram = true;
@@ -2856,17 +2932,20 @@ static bool exclusive_event_installable(struct perf_event *event,
  *
  * Very similar to event_function_call, see comment there.
  */
+/* 将新能事件attach到一个context中 */
 static void
 perf_install_in_context(struct perf_event_context *ctx,
 			struct perf_event *event,
 			int cpu)
 {
+	/* LN:get the task of the context */
 	struct task_struct *task = READ_ONCE(ctx->task);
 
 	lockdep_assert_held(&ctx->mutex);
 
 	WARN_ON_ONCE(!exclusive_event_installable(event, ctx));
 
+	/* 设置事件的cpu */
 	if (event->cpu != -1)
 		event->cpu = cpu;
 
@@ -2874,6 +2953,7 @@ perf_install_in_context(struct perf_event_context *ctx,
 	 * Ensures that if we can observe event->ctx, both the event and ctx
 	 * will be 'complete'. See perf_iterate_sb_cpu().
 	 */
+	/* context赋值给event->ctx */
 	smp_store_release(&event->ctx, ctx);
 
 	/*
@@ -2895,7 +2975,14 @@ perf_install_in_context(struct perf_event_context *ctx,
 		return;
 	}
 
+/* task为NULL，也即针对的指定cpu  这里cpu为mask，如-1则为所有cpu */
+/* 
+	如果是cpu维度的context，
+        使用cpu同步机制来调用指定的cpu上运行__perf_install_in_context() 
+        绑定context、event
+*/
 	if (!task) {
+		/* 在各cpu上执行__perf_install_in_context func */
 		cpu_function_call(cpu, __perf_install_in_context, event);
 		return;
 	}
@@ -2938,6 +3025,9 @@ perf_install_in_context(struct perf_event_context *ctx,
 	 */
 	smp_mb();
 again:
+/* 如果是task维度的context，且task当前正在running
+        使用cpu同步机制调用指定的task的运行cpu(即task_cpu(p))上运行__perf_install_in_context()
+        绑定context、event */
 	if (!task_function_call(task, __perf_install_in_context, event))
 		return;
 
@@ -2960,6 +3050,8 @@ again:
 		raw_spin_unlock_irq(&ctx->lock);
 		goto again;
 	}
+	/* 如果是task维度的context，但是task当前不在runnning
+        可以安全的绑定event和context */
 	add_event_to_ctx(event, ctx);
 	raw_spin_unlock_irq(&ctx->lock);
 }
@@ -3896,6 +3988,7 @@ static void perf_event_context_sched_in(struct perf_event_context *ctx,
 	if (cpuctx->sched_cb_usage && pmu->sched_task)
 		pmu->sched_task(cpuctx->task_ctx, true);
 
+	/* 使能pmu */
 	perf_pmu_enable(pmu);
 
 unlock:
@@ -3926,14 +4019,17 @@ void __perf_event_task_sched_in(struct task_struct *prev,
 	 * Since cgroup events are CPU events, we must schedule these in before
 	 * we schedule in the task events.
 	 */
+	/* cgroup相关事件 */
 	if (atomic_read(this_cpu_ptr(&perf_cgroup_events)))
 		perf_cgroup_sched_in(prev, task);
 
+	/* 遍历所有该任务上的perf_event事件 */
 	for_each_task_context_nr(ctxn) {
 		ctx = task->perf_event_ctxp[ctxn];
 		if (likely(!ctx))
 			continue;
 
+		/* 对该task上关联的perf_event进行使能 */
 		perf_event_context_sched_in(ctx, task);
 	}
 
@@ -4591,6 +4687,9 @@ find_lively_task_by_vpid(pid_t vpid)
 /*
  * Returns a matching context with refcount and pincount.
  */
+/* 获取对应的context，
+如果是cpu维度，ctx = &per_cpu_ptr(pmu->pmu_cpu_context, cpu).ctx;
+如果是任务维度，不存在则创建，存在则为 task->perf_event_ctxp[pmu->task_ctx_nr] */
 static struct perf_event_context *
 find_get_context(struct pmu *pmu, struct task_struct *task,
 		struct perf_event *event)
@@ -4602,12 +4701,15 @@ find_get_context(struct pmu *pmu, struct task_struct *task,
 	int ctxn, err;
 	int cpu = event->cpu;
 
+	/* 如果task=null即pid=-1，获取cpu维度的context */
 	if (!task) {
+	/* task为NULL，则说明不针对特定task，所有task均监控 */
 		/* Must be root to operate on a CPU event: */
 		err = perf_allow_cpu(&event->attr);
 		if (err)
 			return ERR_PTR(err);
 
+		/* 获取指定cpu对应的上下文 */
 		cpuctx = per_cpu_ptr(pmu->pmu_cpu_context, cpu);
 		ctx = &cpuctx->ctx;
 		get_ctx(ctx);
@@ -4618,12 +4720,17 @@ find_get_context(struct pmu *pmu, struct task_struct *task,
 		return ctx;
 	}
 
+	/* task不为NULL，也即指定了pid */
+	/* 如果task!=null即pid>=0，获取task维度的context */
 	err = -EINVAL;
+	/* 是hw还是sw context */
 	ctxn = pmu->task_ctx_nr;
 	if (ctxn < 0)
 		goto errout;
 
+	/* 部分架构context需要分配ctx->task_ctx_data */
 	if (event->attach_state & PERF_ATTACH_TASK_DATA) {
+		/* 分配一个slab对象，仅x86支持 */
 		task_ctx_data = alloc_task_ctx_data(pmu);
 		if (!task_ctx_data) {
 			err = -ENOMEM;
@@ -4632,6 +4739,11 @@ find_get_context(struct pmu *pmu, struct task_struct *task,
 	}
 
 retry:
+	/* 获取任务上下文 */
+	/* 
+	获取task维度的context：task->perf_event_ctxp[pmu->task_ctx_nr]
+        如果此前无人创建过此context，则分配空间创建
+	*/
 	ctx = perf_lock_task_context(task, ctxn, &flags);
 	if (ctx) {
 		clone_ctx = unclone_ctx(ctx);
@@ -4646,6 +4758,7 @@ retry:
 		if (clone_ctx)
 			put_ctx(clone_ctx);
 	} else {
+	/* 否则，重新创建task->perf_event_ctxp[pmu->task_ctx_nr] */
 		ctx = alloc_perf_context(pmu, task);
 		err = -ENOMEM;
 		if (!ctx)
@@ -5361,6 +5474,7 @@ __perf_read(struct perf_event *event, char __user *buf, size_t count)
 		return -ENOSPC;
 
 	WARN_ON_ONCE(event->ctx->parent_ctx);
+	/* 如果是能了组标识，则按组进行读取数据 */
 	if (read_format & PERF_FORMAT_GROUP)
 		ret = perf_read_group(event, read_format, buf);
 	else
@@ -5570,6 +5684,7 @@ static int perf_event_set_bpf_prog(struct perf_event *event, u32 prog_fd);
 static int perf_copy_attr(struct perf_event_attr __user *uattr,
 			  struct perf_event_attr *attr);
 
+/* perf_event_open接口创建的匿名文件的 ioctl函数实现 */
 static long _perf_ioctl(struct perf_event *event, unsigned int cmd, unsigned long arg)
 {
 	void (*func)(struct perf_event *);
@@ -5670,6 +5785,7 @@ static long _perf_ioctl(struct perf_event *event, unsigned int cmd, unsigned lon
 	return 0;
 }
 
+/* perf的ioctl实现 */
 static long perf_ioctl(struct file *file, unsigned int cmd, unsigned long arg)
 {
 	struct perf_event *event = file->private_data;
@@ -6111,6 +6227,7 @@ out_put:
 	ring_buffer_put(rb); /* could be last */
 }
 
+/* 该操作函数集是针对为perf_event通过mmap分配的共享内存的操作函数集 */
 static const struct vm_operations_struct perf_mmap_vmops = {
 	.open		= perf_mmap_open,
 	.close		= perf_mmap_close, /* non mergeable */
@@ -6118,6 +6235,7 @@ static const struct vm_operations_struct perf_mmap_vmops = {
 	.page_mkwrite	= perf_mmap_fault,
 };
 
+/* 为该perf_event分配ring_buffer空间 */
 static int perf_mmap(struct file *file, struct vm_area_struct *vma)
 {
 	struct perf_event *event = file->private_data;
@@ -6145,8 +6263,10 @@ static int perf_mmap(struct file *file, struct vm_area_struct *vma)
 	if (ret)
 		return ret;
 
+	/* 计算该vma的大小 */
 	vma_size = vma->vm_end - vma->vm_start;
 
+	/* 计算该vma对应的page数 */
 	if (vma->vm_pgoff == 0) {
 		nr_pages = (vma_size / PAGE_SIZE) - 1;
 	} else {
@@ -6211,6 +6331,7 @@ static int perf_mmap(struct file *file, struct vm_area_struct *vma)
 	 * If we have rb pages ensure they're a power-of-two number, so we
 	 * can do bitmasks instead of modulo.
 	 */
+	/* 2^n对齐 */
 	if (nr_pages != 0 && !is_power_of_2(nr_pages))
 		return -EINVAL;
 
@@ -6220,6 +6341,7 @@ static int perf_mmap(struct file *file, struct vm_area_struct *vma)
 	WARN_ON_ONCE(event->ctx->parent_ctx);
 again:
 	mutex_lock(&event->mmap_mutex);
+	/* 事件的ringbuffer不为NULL，则说明已经分配了 */
 	if (event->rb) {
 		if (data_page_nr(event->rb) != nr_pages) {
 			ret = -EINVAL;
@@ -6283,7 +6405,9 @@ accounting:
 	if (vma->vm_flags & VM_WRITE)
 		flags |= RING_BUFFER_WRITABLE;
 
+	/* ringbuffer为NULL的情况 */
 	if (!rb) {
+		/* 调用该函数为perf_event分配ring_buffer空间 */
 		rb = rb_alloc(nr_pages,
 			      event->attr.watermark ? event->attr.wakeup_watermark : 0,
 			      event->cpu, flags);
@@ -6297,12 +6421,14 @@ accounting:
 		rb->mmap_user = get_current_user();
 		rb->mmap_locked = extra;
 
+		/* 将rb赋值给perf_event的rb成员 */
 		ring_buffer_attach(event, rb);
 
 		perf_event_update_time(event);
 		perf_event_init_userpage(event);
 		perf_event_update_userpage(event);
 	} else {
+	/* ringbuffer不为NULL则分配附加的空间 */
 		ret = rb_alloc_aux(rb, event, vma->vm_pgoff, nr_pages,
 				   event->attr.aux_watermark, flags);
 		if (!ret)
@@ -6326,6 +6452,7 @@ aux_unlock:
 	 * vma.
 	 */
 	vma->vm_flags |= VM_DONTCOPY | VM_DONTEXPAND | VM_DONTDUMP;
+	/* 这里指定通过mmap分配的内存空间的操作函数集 */
 	vma->vm_ops = &perf_mmap_vmops;
 
 	if (event->pmu->event_mapped)
@@ -6350,6 +6477,9 @@ static int perf_fasync(int fd, struct file *filp, int on)
 	return 0;
 }
 
+/* perf_event_open接口在内核创建perf_event时让内核创建了一个匿名文件，该文件的操作函数定义如下： */
+/* 应用在得到fd后，通过调用mmap来让内核分配ring buffer，用perf_buffer结构体表示，并且将ring buffer
+也映射给用户，后续应用和内核就可以通过共享内存的方式实现数据共享。跟这段缓冲区对应的vma的vm_ops是perf_mmap_vmops. */
 static const struct file_operations perf_fops = {
 	.llseek			= no_llseek,
 	.release		= perf_release,
@@ -6437,6 +6567,7 @@ static void perf_pending_event(struct irq_work *entry)
 
 	if (event->pending_wakeup) {
 		event->pending_wakeup = 0;
+		// 应用如果在poll的话，会被唤醒
 		perf_event_wakeup(event);
 	}
 
@@ -7060,7 +7191,11 @@ void perf_output_sample(struct perf_output_handle *handle,
 			perf_aux_sample_output(event, handle, data);
 	}
 
+	/* 如果使能了水线功能 */
 	if (!event->attr.watermark) {
+	/* 其中wakeup_events表示每累计多少次event就唤醒一次，上面的逻辑比较简单，
+	当次数累计够了，其中会对rb->wakeup递增，在perf_output_put_handle中会根
+	据这个值是否有变化来判断是否需要唤醒应用 */
 		int wakeup_events = event->attr.wakeup_events;
 
 		if (wakeup_events) {
@@ -7069,6 +7204,7 @@ void perf_output_sample(struct perf_output_handle *handle,
 
 			if (events >= wakeup_events) {
 				local_sub(wakeup_events, &rb->events);
+				/* 需要唤醒应用了 */
 				local_inc(&rb->wakeup);
 			}
 		}
@@ -7112,6 +7248,7 @@ static u64 perf_virt_to_phys(u64 virt)
 
 static struct perf_callchain_entry __empty_callchain = { .nr = 0, };
 
+/* perf调用链采样 */
 struct perf_callchain_entry *
 perf_callchain(struct perf_event *event, struct pt_regs *regs)
 {
@@ -7145,9 +7282,11 @@ void perf_prepare_sample(struct perf_event_header *header,
 
 	__perf_event_header__init_id(header, data, event);
 
+	/* 采样pc值 */
 	if (sample_type & PERF_SAMPLE_IP)
 		data->ip = perf_instruction_pointer(regs);
 
+	/* 采样调用链 */
 	if (sample_type & PERF_SAMPLE_CALLCHAIN) {
 		int size = 1;
 
@@ -7310,14 +7449,19 @@ __perf_event_output(struct perf_event *event,
 	/* protect the callchain buffers */
 	rcu_read_lock();
 
+	/* 根据perf_event的设置以及当前的上下文来填充perf_sample_data，此时还没进ring buffer缓冲区 */
 	perf_prepare_sample(&header, data, event, regs);
 
+	/* 传入的函数，如perf_output_begin_forward
+	更新handle，其中记录的是要写入的地址 */
 	err = output_begin(&handle, data, event, header.size);
 	if (err)
 		goto exit;
 
+	/* 根据handle中记录的位置信息，将header、data等写入到缓冲区 */
 	perf_output_sample(&handle, &header, data, event);
 
+	/* 更新data_head，同时处理唤醒 */
 	perf_output_end(&handle);
 
 exit:
@@ -7325,6 +7469,7 @@ exit:
 	return err;
 }
 
+/* perf输出函数 */
 void
 perf_event_output_forward(struct perf_event *event,
 			 struct perf_sample_data *data,
@@ -8989,6 +9134,7 @@ static int __perf_event_overflow(struct perf_event *event,
 	READ_ONCE(event->overflow_handler)(event, data, regs);
 
 	if (*perf_event_fasync(event) && event->pending_kill) {
+		/* 标识准备对事件对应的pending进行唤醒，也即对对应的irq_work进行唤醒 */
 		event->pending_wakeup = 1;
 		irq_work_queue(&event->pending);
 	}
@@ -9016,6 +9162,7 @@ struct swevent_htable {
 	int				recursion[PERF_NR_CONTEXTS];
 };
 
+/* 定义percpu的软件事件表 */
 static DEFINE_PER_CPU(struct swevent_htable, swevent_htable);
 
 /*
@@ -9433,11 +9580,14 @@ static int perf_swevent_init(struct perf_event *event)
 	return 0;
 }
 
+/* 软件事件对应的pmu */
 static struct pmu perf_swevent = {
+	/* 软件上下文 */
 	.task_ctx_nr	= perf_sw_context,
 
 	.capabilities	= PERF_PMU_CAP_NO_NMI,
 
+	/* 该pmu的事件处理函数 */
 	.event_init	= perf_swevent_init,
 	.add		= perf_swevent_add,
 	.del		= perf_swevent_del,
@@ -10521,6 +10671,7 @@ static int cpu_clock_event_init(struct perf_event *event)
 	return 0;
 }
 
+/* cpu时钟对应的pmu */
 static struct pmu perf_cpu_clock = {
 	.task_ctx_nr	= perf_sw_context,
 
@@ -10602,6 +10753,7 @@ static int task_clock_event_init(struct perf_event *event)
 	return 0;
 }
 
+/* 任务时钟pmu */
 static struct pmu perf_task_clock = {
 	.task_ctx_nr	= perf_sw_context,
 
@@ -10679,6 +10831,7 @@ static int perf_event_idx_default(struct perf_event *event)
  * Ensures all contexts with the same task_ctx_nr have the same
  * pmu_cpu_context too.
  */
+/* 用于将具有相同task_ctx的上下文归属到同一个cpu上下文中 */
 static struct perf_cpu_context __percpu *find_pmu_context(int ctxn)
 {
 	struct pmu *pmu;
@@ -10686,8 +10839,10 @@ static struct perf_cpu_context __percpu *find_pmu_context(int ctxn)
 	if (ctxn < 0)
 		return NULL;
 
+	/* 遍历已经注册了的pmu */
 	list_for_each_entry(pmu, &pmus, entry) {
 		if (pmu->task_ctx_nr == ctxn)
+			/* 返回cpu上下文 */
 			return pmu->pmu_cpu_context;
 	}
 
@@ -10804,6 +10959,7 @@ static int pmu_dev_alloc(struct pmu *pmu)
 {
 	int ret = -ENOMEM;
 
+	/* 设备结构体分配 */
 	pmu->dev = kzalloc(sizeof(struct device), GFP_KERNEL);
 	if (!pmu->dev)
 		goto out;
@@ -10812,6 +10968,7 @@ static int pmu_dev_alloc(struct pmu *pmu)
 	device_initialize(pmu->dev);
 
 	dev_set_drvdata(pmu->dev, pmu);
+	/* 指定该设备对应的总线 */
 	pmu->dev->bus = &pmu_bus;
 	pmu->dev->release = pmu_dev_release;
 
@@ -10850,6 +11007,11 @@ free_dev:
 static struct lock_class_key cpuctx_mutex;
 static struct lock_class_key cpuctx_lock;
 
+/* 
+pmu：
+name：pmu名
+type：事件类型
+*/
 int perf_pmu_register(struct pmu *pmu, const char *name, int type)
 {
 	int cpu, ret, max = PERF_TYPE_MAX;
@@ -10861,14 +11023,17 @@ int perf_pmu_register(struct pmu *pmu, const char *name, int type)
 		goto unlock;
 
 	pmu->type = -1;
+	/* 如果传入的名字为NULL，则pmu->name=null、pmu->type=-1 */
 	if (!name)
 		goto skip_type;
 	pmu->name = name;
 
+	/* 非软件类型pmu */
 	if (type != PERF_TYPE_SOFTWARE) {
 		if (type >= 0)
 			max = type;
 
+		/* 在idr中动态分配值给pmu->type */
 		ret = idr_alloc(&pmu_idr, pmu, max, 0, GFP_KERNEL);
 		if (ret < 0)
 			goto free_pdc;
@@ -10886,6 +11051,7 @@ int perf_pmu_register(struct pmu *pmu, const char *name, int type)
 	}
 
 skip_type:
+	/* 如果该pmu对应到硬件上下文 */
 	if (pmu->task_ctx_nr == perf_hw_context) {
 		static int hw_context_taken = 0;
 
@@ -10894,6 +11060,8 @@ skip_type:
 		 * sense for two PMUs to share perf_hw_context. PMUs which are
 		 * uncore must use perf_invalid_context.
 		 */
+		/* 除了具有异构 CPU 的系统外，两个 PMU 共享 perf_hw_context 是没有
+		意义的。非核心 PMU 必须使用 perf_invalid_context。 */
 		if (WARN_ON_ONCE(hw_context_taken &&
 		    !(pmu->capabilities & PERF_PMU_CAP_HETEROGENEOUS_CPUS)))
 			pmu->task_ctx_nr = perf_invalid_context;
@@ -10901,23 +11069,31 @@ skip_type:
 		hw_context_taken = 1;
 	}
 
+	/* 初始化cpu维度的perf_cpu_context，
+       perf_cpu_context的作用是用来把某一维度的perf_event链接到一起
+	   因此如果task_ctx_nr对应的context已经存在了，则直接赋值  */
 	pmu->pmu_cpu_context = find_pmu_context(pmu->task_ctx_nr);
 	if (pmu->pmu_cpu_context)
 		goto got_cpu_context;
 
 	ret = -ENOMEM;
+	/* 分配percpu的cpu上下文 */
 	pmu->pmu_cpu_context = alloc_percpu(struct perf_cpu_context);
 	if (!pmu->pmu_cpu_context)
 		goto free_dev;
 
+	/* 遍历每个cpu */
 	for_each_possible_cpu(cpu) {
 		struct perf_cpu_context *cpuctx;
 
+		/* 获取指定cpu对应的contex */
 		cpuctx = per_cpu_ptr(pmu->pmu_cpu_context, cpu);
+		/* 对该context进行初始化，主要是将list进行置空 */
 		__perf_event_init_context(&cpuctx->ctx);
 		lockdep_set_class(&cpuctx->ctx.mutex, &cpuctx_mutex);
 		lockdep_set_class(&cpuctx->ctx.lock, &cpuctx_lock);
 		cpuctx->ctx.pmu = pmu;
+		/* 检查指定cpu在online中是否置位，置位则online */
 		cpuctx->online = cpumask_test_cpu(cpu, perf_online_mask);
 
 		__perf_mux_hrtimer_init(cpuctx, cpu);
@@ -10927,6 +11103,7 @@ skip_type:
 	}
 
 got_cpu_context:
+	/* 给pmu赋值一些默认的操作函数 */
 	if (!pmu->start_txn) {
 		if (pmu->pmu_enable) {
 			/*
@@ -10960,6 +11137,7 @@ got_cpu_context:
 	 * since these cannot be in the IDR. This way the linear search
 	 * is fast, provided a valid software event is provided.
 	 */
+	/* 最重要的一步：将新的pmu加入到pmus链表中 */
 	if (type == PERF_TYPE_SOFTWARE || !name)
 		list_add_rcu(&pmu->entry, &pmus);
 	else
@@ -11067,6 +11245,7 @@ static int perf_try_init_event(struct pmu *pmu, struct perf_event *event)
 	return ret;
 }
 
+/* 查找一个pmu，并绑定到该事件上？ */
 static struct pmu *perf_init_event(struct perf_event *event)
 {
 	int idx, type, ret;
@@ -11086,15 +11265,18 @@ static struct pmu *perf_init_event(struct perf_event *event)
 	 * PERF_TYPE_HARDWARE and PERF_TYPE_HW_CACHE
 	 * are often aliases for PERF_TYPE_RAW.
 	 */
+	/* 获取事件类型 */
 	type = event->attr.type;
 	if (type == PERF_TYPE_HARDWARE || type == PERF_TYPE_HW_CACHE)
 		type = PERF_TYPE_RAW;
 
 again:
 	rcu_read_lock();
+	/* 到radix中根据type查找对应的pmu */
 	pmu = idr_find(&pmu_idr, type);
 	rcu_read_unlock();
 	if (pmu) {
+		/* 进行绑定及初始化 */
 		ret = perf_try_init_event(pmu, event);
 		if (ret == -ENOENT && event->attr.type != type) {
 			type = event->attr.type;
@@ -11176,6 +11358,7 @@ static void account_freq_event(void)
 }
 
 
+/* 对事件进行统计 */
 static void account_event(struct perf_event *event)
 {
 	bool inc = false;
@@ -11248,6 +11431,7 @@ enabled:
 /*
  * Allocate and initialize an event structure
  */
+/* 分配及初始化事件结构体，在进行perf_event_open中会进行调用 */
 static struct perf_event *
 perf_event_alloc(struct perf_event_attr *attr, int cpu,
 		 struct task_struct *task,
@@ -11262,10 +11446,13 @@ perf_event_alloc(struct perf_event_attr *attr, int cpu,
 	long err = -EINVAL;
 
 	if ((unsigned)cpu >= nr_cpu_ids) {
+	/* 也即对所有cpu进行监控 */
 		if (!task || cpu != -1)
+		/* task不为NULL，且cpu不为-1，也即对特定cpu上的特定task进行监控是不被允许的 */
 			return ERR_PTR(-EINVAL);
 	}
 
+	/* 分配结构体空间 */
 	event = kzalloc(sizeof(*event), GFP_KERNEL);
 	if (!event)
 		return ERR_PTR(-ENOMEM);
@@ -11292,6 +11479,7 @@ perf_event_alloc(struct perf_event_attr *attr, int cpu,
 
 	init_waitqueue_head(&event->waitq);
 	event->pending_disable = -1;
+	/* 初始化一个irq_work，该work为pending，函数为perf_pending_event */
 	init_irq_work(&event->pending, perf_pending_event);
 
 	mutex_init(&event->mmap_mutex);
@@ -11311,6 +11499,7 @@ perf_event_alloc(struct perf_event_attr *attr, int cpu,
 
 	event->state		= PERF_EVENT_STATE_INACTIVE;
 
+	/* 如果task不为NULL */
 	if (task) {
 		event->attach_state = PERF_ATTACH_TASK;
 		/*
@@ -11318,13 +11507,16 @@ perf_event_alloc(struct perf_event_attr *attr, int cpu,
 		 * and we cannot use the ctx information because we need the
 		 * pmu before we get a ctx.
 		 */
+		/* 保存task结构体 */
 		event->hw.target = get_task_struct(task);
 	}
 
 	event->clock = &local_clock;
+	/* 如果存在父事件，则需要使用相同的时钟 */
 	if (parent_event)
 		event->clock = parent_event->clock;
 
+		/* 如果溢出处理函数为NULL，且存在父事件，则使用父事件的处理函数及上下文 */
 	if (!overflow_handler && parent_event) {
 		overflow_handler = parent_event->overflow_handler;
 		context = parent_event->overflow_handler_context;
@@ -11355,8 +11547,17 @@ perf_event_alloc(struct perf_event_attr *attr, int cpu,
 
 	pmu = NULL;
 
+	/* 
+	hw:性能事件的细节
+	根据event的attr->freq和attr->sample_period/sample_freq来初始化event->hw:
+		hwc->sample_period
+		hwc->last_period
+		hwc->period_left
+	*/
 	hwc = &event->hw;
+	/* 记录采样周期 */
 	hwc->sample_period = attr->sample_period;
+	/* 使用采样频率，则采样周期时长设置为1 */
 	if (attr->freq && attr->sample_freq)
 		hwc->sample_period = 1;
 	hwc->last_period = hwc->sample_period;
@@ -11367,12 +11568,17 @@ perf_event_alloc(struct perf_event_attr *attr, int cpu,
 	 * We currently do not support PERF_SAMPLE_READ on inherited events.
 	 * See perf_output_read().
 	 */
+	/* inherit时不支持PERF_FORMAT_GROUP */
 	if (attr->inherit && (attr->sample_type & PERF_SAMPLE_READ))
 		goto err_ns;
 
+		/* 是否包含对分支的采样 */
 	if (!has_branch_stack(event))
 		event->attr.branch_sample_type = 0;
 
+	/* 查找一个pmu，并进行绑定
+		根据attr.type在pmus链表中找到对应的pmu，
+        并且调用pmu->event_init(event)来初始化event */
 	pmu = perf_init_event(event);
 	if (IS_ERR(pmu)) {
 		err = PTR_ERR(pmu);
@@ -11400,10 +11606,12 @@ perf_event_alloc(struct perf_event_attr *attr, int cpu,
 			goto err_pmu;
 	}
 
+	/* exclusive类型pmu的event的处理 */
 	err = exclusive_event_init(event);
 	if (err)
 		goto err_pmu;
 
+	/* 是否进行地址过滤 */
 	if (has_addr_filter(event)) {
 		event->addr_filter_ranges = kcalloc(pmu->nr_addr_filters,
 						    sizeof(struct perf_addr_filter_range),
@@ -11444,6 +11652,7 @@ perf_event_alloc(struct perf_event_attr *attr, int cpu,
 		goto err_callchain_buffer;
 
 	/* symmetric to unaccount_event() in _free_event() */
+	/* 关于event操作的一些统计 */
 	account_event(event);
 
 	return event;
@@ -11671,6 +11880,7 @@ set:
 		}
 	}
 
+	/* 将该事件也附加到组长事件对应的rb中 */
 	ring_buffer_attach(event, rb);
 
 	ret = 0;
@@ -11751,6 +11961,7 @@ again:
 	return gctx;
 }
 
+/* perf_event_open系统调用内核实现 */
 /**
  * sys_perf_event_open - open a performance event, associate it to a task/cpu
  *
@@ -11781,47 +11992,61 @@ SYSCALL_DEFINE5(perf_event_open,
 	if (flags & ~PERF_FLAG_ALL)
 		return -EINVAL;
 
+	/* 对用户态传入的参数信息进行拷贝并进行检查 */
 	err = perf_copy_attr(attr_uptr, &attr);
 	if (err)
 		return err;
 
+/* 相关权限检查 */
+
 	/* Do we allow access to perf_event_open(2) ? */
+	/* 判断是否能够安全的访问 */
 	err = security_perf_event_open(&attr, PERF_SECURITY_OPEN);
 	if (err)
 		return err;
 
+	/* 判断是否对内核进行trace */
 	if (!attr.exclude_kernel) {
+		/* 使能内核trace */
 		err = perf_allow_kernel(&attr);
 		if (err)
 			return err;
 	}
 
+	/*  */
 	if (attr.namespaces) {
 		if (!perfmon_capable())
 			return -EACCES;
 	}
 
+	/* 使用频率场景 */
 	if (attr.freq) {
+		/* 检查是否大于了系统默认的采样率100000 0.1us? */
 		if (attr.sample_freq > sysctl_perf_event_sample_rate)
 			return -EINVAL;
 	} else {
+		/* 采样周期检查 */
 		if (attr.sample_period & (1ULL << 63))
 			return -EINVAL;
 	}
 
 	/* Only privileged users can get physical addresses */
 	if ((attr.sample_type & PERF_SAMPLE_PHYS_ADDR)) {
+		/* 如果需要记录物理地址，则需要进行权限检查 */
 		err = perf_allow_kernel(&attr);
 		if (err)
 			return err;
 	}
 
 	/* REGS_INTR can leak data, lockdown must prevent this */
+	/* 如果对寄存器状态进行采集 */
 	if (attr.sample_type & PERF_SAMPLE_REGS_INTR) {
 		err = security_locked_down(LOCKDOWN_PERF);
 		if (err)
 			return err;
 	}
+
+
 
 	/*
 	 * In cgroup mode, the pid argument is used to pass the fd
@@ -11835,11 +12060,16 @@ SYSCALL_DEFINE5(perf_event_open,
 	if (flags & PERF_FLAG_FD_CLOEXEC)
 		f_flags |= O_CLOEXEC;
 
+	/* 为当前event获取一个新的fd编号 */
 	event_fd = get_unused_fd_flags(f_flags);
 	if (event_fd < 0)
 		return event_fd;
 
+	/* 如果当前event需要加入到指定的group leader中，获取到： 
+        group_fd对应的fd结构 和 perf_event结构 */
 	if (group_fd != -1) {
+	/* 也即组员的创建 */
+		/* group为组长对应的文件描述符 */
 		err = perf_fget_light(group_fd, &group);
 		if (err)
 			goto err_fd;
@@ -11850,6 +12080,7 @@ SYSCALL_DEFINE5(perf_event_open,
 			group_leader = NULL;
 	}
 
+	/* 根据pid获取对应的task结构体 */
 	if (pid != -1 && !(flags & PERF_FLAG_PID_CGROUP)) {
 		task = find_lively_task_by_vpid(pid);
 		if (IS_ERR(task)) {
@@ -11858,15 +12089,18 @@ SYSCALL_DEFINE5(perf_event_open,
 		}
 	}
 
+	/* 对指定进程进行trace，组的继承属性与当前组员的不一致，则返回报错 */
 	if (task && group_leader &&
 	    group_leader->attr.inherit != attr.inherit) {
 		err = -EINVAL;
 		goto err_task;
 	}
 
+	/* 创建cgroup fd，这和之前的group leader不一样 */
 	if (flags & PERF_FLAG_PID_CGROUP)
 		cgroup_fd = pid;
 
+	/* 分配和初始化事件结构体 */
 	event = perf_event_alloc(&attr, cpu, task, group_leader, NULL,
 				 NULL, NULL, cgroup_fd);
 	if (IS_ERR(event)) {
@@ -11874,7 +12108,9 @@ SYSCALL_DEFINE5(perf_event_open,
 		goto err_task;
 	}
 
+	/* 如果attr指定需要sample数据，但是pmu没有中断能力，返回出错(主要是针对硬件pmu) */
 	if (is_sampling_event(event)) {
+		/* 如果是采样事件，且不支持中断，则报错 */
 		if (event->pmu->capabilities & PERF_PMU_CAP_NO_INTERRUPT) {
 			err = -EOPNOTSUPP;
 			goto err_alloc;
@@ -11887,6 +12123,7 @@ SYSCALL_DEFINE5(perf_event_open,
 	 */
 	pmu = event->pmu;
 
+	/* 如果用户指定时钟源，把event->clock设置为用户指定值 */
 	if (attr.use_clockid) {
 		err = perf_event_set_clock(event, attr.clockid);
 		if (err)
@@ -11896,7 +12133,9 @@ SYSCALL_DEFINE5(perf_event_open,
 	if (pmu->task_ctx_nr == perf_sw_context)
 		event->event_caps |= PERF_EV_CAP_SOFTWARE;
 
+	/* 如果event和group_leader的pmu type不一致的处理  */
 	if (group_leader) {
+		/* 当前事件为软件事件，但是组长不为软件事件 */
 		if (is_software_event(event) &&
 		    !in_software_context(group_leader)) {
 			/*
@@ -11907,15 +12146,18 @@ SYSCALL_DEFINE5(perf_event_open,
 			 * groups, this is safe because software events
 			 * never fail to schedule.
 			 */
+			/* 组长处于硬件上下文，待加入组员为软件事件，将该软件事件附加到硬件组中 */
 			pmu = group_leader->ctx->pmu;
 		} else if (!is_software_event(event) &&
 			   is_software_event(group_leader) &&
 			   (group_leader->group_caps & PERF_EV_CAP_SOFTWARE)) {
+			/* 待加入事件为为硬件事件，但是组长为软件事件 */
 			/*
 			 * In case the group is a pure software group, and we
 			 * try to add a hardware event, move the whole group to
 			 * the hardware context.
 			 */
+			/* 需要对该组进行切换 */
 			move_group = 1;
 		}
 	}
@@ -11923,6 +12165,15 @@ SYSCALL_DEFINE5(perf_event_open,
 	/*
 	 * Get the target context (task or percpu):
 	 */
+	/* 获取目标上下文，是针对特定的task，还是针对特定的cpu
+	保存了事件上下文的各种信息 */
+	/* 
+	get到perf_event_context，根据perf_event类型得到cpu维度/task维度的context：
+	- 如果pid=-1即task=NULL，获得cpu维度的context，即pmu注册时根据pmu->task_ctx_nr
+	分配的pmu->pmu_cpu_context->ctx
+	- 如果pid>=0即task!=NULL，获得task维度的context，即task->perf_event_ctxp[ctxn]，
+	如果为空则重新创建
+	*/
 	ctx = find_get_context(pmu, task, event);
 	if (IS_ERR(ctx)) {
 		err = PTR_ERR(ctx);
@@ -11932,6 +12183,7 @@ SYSCALL_DEFINE5(perf_event_open,
 	/*
 	 * Look up the group leader (we will attach this event to it):
 	 */
+	/* 如果是组员创建，则检查是否满足一定的要求 */
 	if (group_leader) {
 		err = -EINVAL;
 
@@ -11943,6 +12195,7 @@ SYSCALL_DEFINE5(perf_event_open,
 			goto err_context;
 
 		/* All events in a group should have the same clock */
+		/* 同一个组应该具有相同的时钟 */
 		if (group_leader->clock != event->clock)
 			goto err_context;
 
@@ -11951,6 +12204,7 @@ SYSCALL_DEFINE5(perf_event_open,
 		 * grouping events for different CPUs is broken; since
 		 * you can never concurrently schedule them anyhow.
 		 */
+		/* 确保所有的事件都在相同的cpu上，分组事件位于不同的cpu上是不被允许的，因为是无法并行的调度的 */
 		if (group_leader->cpu != event->cpu)
 			goto err_context;
 
@@ -11958,6 +12212,7 @@ SYSCALL_DEFINE5(perf_event_open,
 		 * Make sure we're both on the same task, or both
 		 * per-CPU events.
 		 */
+		/* event加入gruop，需要task/cpu的context一致 */
 		if (group_leader->ctx->task != ctx->task)
 			goto err_context;
 
@@ -11975,16 +12230,22 @@ SYSCALL_DEFINE5(perf_event_open,
 		/*
 		 * Only a group leader can be exclusive or pinned
 		 */
+		/* 只有group才能设置exclusive/pinned属性 */
 		if (attr.exclusive || attr.pinned)
 			goto err_context;
 	}
 
+	/* 也即将当前事件的output相关内容附加到组长事件的rb中 */
 	if (output_event) {
 		err = perf_event_set_output(event, output_event);
 		if (err)
 			goto err_context;
 	}
 
+	/* 分配perf_event对应的file结构： 
+        file->private_data = event; // file和event结构链接在一起
+        file->f_op = perf_fops；    // file的文件操作函数集
+        后续会把fd和file链接到一起：fd_install(event_fd, event_file); */
 	event_file = anon_inode_getfile("[perf_event]", &perf_fops, event,
 					f_flags);
 	if (IS_ERR(event_file)) {
@@ -11993,6 +12254,7 @@ SYSCALL_DEFINE5(perf_event_open,
 		goto err_context;
 	}
 
+	/* 针对指定task的trace，则需要对该task进行处理？ */
 	if (task) {
 		err = down_read_interruptible(&task->signal->exec_update_lock);
 		if (err)
@@ -12069,11 +12331,14 @@ not_move_group:
 		goto err_locked;
 	}
 
+	/* 事件大小检查
+	根据attr计算：event->read_size、event->header_size、event->id_header_size 并判断是否有超长 */
 	if (!perf_event_validate_size(event)) {
 		err = -E2BIG;
 		goto err_locked;
 	}
 
+	/* 不针对特定task的perf */
 	if (!task) {
 		/*
 		 * Check if the @cpu we're creating an event for is online.
@@ -12081,15 +12346,18 @@ not_move_group:
 		 * We use the perf_cpu_context::ctx::mutex to serialize against
 		 * the hotplug notifiers. See perf_event_{init,exit}_cpu().
 		 */
+		/* 也即该事件为cpu类型的事件，则获取cpu context */
 		struct perf_cpu_context *cpuctx =
 			container_of(ctx, struct perf_cpu_context, ctx);
 
+		/* 判断当前待加入的cpu是否在线 */
 		if (!cpuctx->online) {
 			err = -ENODEV;
 			goto err_locked;
 		}
 	}
 
+	/* 是否需要辅助事件 */
 	if (perf_need_aux_event(event) && !perf_get_aux_event(event, group_leader)) {
 		err = -EINVAL;
 		goto err_locked;
@@ -12099,6 +12367,8 @@ not_move_group:
 	 * Must be under the same ctx::mutex as perf_install_in_context(),
 	 * because we need to serialize with concurrent event creation.
 	 */
+	/* 如果是排他性event：(pmu->capabilities & PERF_PMU_CAP_EXCLUSIVE) 
+        检查context链表中现有的event是否允许新的event插入 */
 	if (!exclusive_event_installable(event, ctx)) {
 		err = -EBUSY;
 		goto err_locked;
@@ -12111,14 +12381,18 @@ not_move_group:
 	 * where we start modifying current state.
 	 */
 
+	 /* 如果group和当前event的pmu type不一致，
+        尝试更改context到当前event */
 	if (move_group) {
 		/*
 		 * See perf_event_ctx_lock() for comments on the details
 		 * of swizzling perf_event::ctx.
 		 */
+		/* 把group_leader从原有的context中remove */
 		perf_remove_from_context(group_leader, 0);
 		put_ctx(gctx);
 
+		/* 把所有group_leader的子event从原有的context中remove */
 		for_each_sibling_event(sibling, group_leader) {
 			perf_remove_from_context(sibling, 0);
 			put_ctx(gctx);
@@ -12140,6 +12414,7 @@ not_move_group:
 		 * By installing siblings first we NO-OP because they're not
 		 * reachable through the group lists.
 		 */
+		/* 把所有group_leader的子event安装到新的context中 */
 		for_each_sibling_event(sibling, group_leader) {
 			perf_event__state_init(sibling);
 			perf_install_in_context(ctx, sibling, sibling->cpu);
@@ -12151,6 +12426,7 @@ not_move_group:
 		 * event. What we want here is event in the initial
 		 * startup state, ready to be add into new context.
 		 */
+		/* 把group_leader安装到新的context中 */
 		perf_event__state_init(group_leader);
 		perf_install_in_context(ctx, group_leader, group_leader->cpu);
 		get_ctx(ctx);
@@ -12162,11 +12438,17 @@ not_move_group:
 	 * perf_install_in_context() which is the point the event is active and
 	 * can use these values.
 	 */
+	/* 预先计算 sample_data 的大小；在持有 ctx::mutex 的情况下进行，这样我们就能确
+	保与后续的新增操作串行化，并且要在调用 perf_install_in_context() 之前完成——因为
+	该函数是事件变为活跃的时间点，事件在活跃后可能会使用这些数值。 */
 	perf_event__header_size(event);
 	perf_event__id_header_size(event);
 
 	event->owner = current;
 
+	/* 将上下文和性能事件进行绑定，并调用相关函数访问性能计数器
+	系统调用对硬件的操作都是在该函数中完成 */
+	/* 把event安装到context当中 */
 	perf_install_in_context(ctx, event, event->cpu);
 	perf_unpin_context(ctx);
 
@@ -12179,6 +12461,7 @@ not_move_group:
 		put_task_struct(task);
 	}
 
+	/* 把当前进程创建的所有event，加入到current->perf_event_list链表中 */
 	mutex_lock(&current->perf_event_mutex);
 	list_add_tail(&event->owner_entry, &current->perf_event_list);
 	mutex_unlock(&current->perf_event_mutex);
@@ -12190,6 +12473,7 @@ not_move_group:
 	 * perf_group_detach().
 	 */
 	fdput(group);
+	/* 把fd和file进行链接 */
 	fd_install(event_fd, event_file);
 	return event_fd;
 
@@ -12844,6 +13128,7 @@ inherit_task_group(struct perf_event *event, struct task_struct *parent,
 		return 0;
 	}
 
+	/* 获取该子任务的task context */
 	child_ctx = child->perf_event_ctxp[ctxn];
 	if (!child_ctx) {
 		/*
@@ -12852,6 +13137,7 @@ inherit_task_group(struct perf_event *event, struct task_struct *parent,
 		 * First allocate and initialize a context for the
 		 * child.
 		 */
+		/* 为NULL，则分配 */
 		child_ctx = alloc_perf_context(parent_ctx->pmu, child);
 		if (!child_ctx)
 			return -ENOMEM;
@@ -12977,6 +13263,7 @@ int perf_event_init_task(struct task_struct *child)
 	mutex_init(&child->perf_event_mutex);
 	INIT_LIST_HEAD(&child->perf_event_list);
 
+	/* 这里分别对sw和hw两个上下文进行初始化 */
 	for_each_task_context_nr(ctxn) {
 		ret = perf_event_init_context(child, ctxn);
 		if (ret) {
@@ -12988,6 +13275,7 @@ int perf_event_init_task(struct task_struct *child)
 	return 0;
 }
 
+/* 为每cpu相关的管理list进行初始化 */
 static void __init perf_event_init_all_cpus(void)
 {
 	struct swevent_htable *swhash;
@@ -12995,11 +13283,14 @@ static void __init perf_event_init_all_cpus(void)
 
 	zalloc_cpumask_var(&perf_online_mask, GFP_KERNEL);
 
+	/* 遍历cpu */
 	for_each_possible_cpu(cpu) {
+		/* 获取该cpu的软件事件表 */
 		swhash = &per_cpu(swevent_htable, cpu);
 		mutex_init(&swhash->hlist_mutex);
 		INIT_LIST_HEAD(&per_cpu(active_ctx_list, cpu));
 
+		/* 该pmu上的事件管理列表初始化 */
 		INIT_LIST_HEAD(&per_cpu(pmu_sb_events.list, cpu));
 		raw_spin_lock_init(&per_cpu(pmu_sb_events.lock, cpu));
 
@@ -13064,6 +13355,7 @@ static void perf_event_exit_cpu_context(int cpu) { }
 
 #endif
 
+/* 设置指定cpu在cpuctx中的状态为online，每个核启动阶段应该会自动调用 */
 int perf_event_init_cpu(unsigned int cpu)
 {
 	struct perf_cpu_context *cpuctx;
@@ -13117,17 +13409,23 @@ void __init perf_event_init(void)
 {
 	int ret;
 
+	/* (1) 初始化idr，给动态type的pmu来分配 */
 	idr_init(&pmu_idr);
 
+	/* (2) 初始化per_cpu变量swevent_htable */
 	perf_event_init_all_cpus();
 	init_srcu_struct(&pmus_srcu);
+	/* (3) 注册"software" pmu */
 	perf_pmu_register(&perf_swevent, "software", PERF_TYPE_SOFTWARE);
 	perf_pmu_register(&perf_cpu_clock, NULL, -1);
 	perf_pmu_register(&perf_task_clock, NULL, -1);
+	/* (4) 注册"tracepoint" pmu */
 	perf_tp_register();
 	perf_event_init_cpu(smp_processor_id());
+	/* 注册reboot通知 */
 	register_reboot_notifier(&perf_reboot_notifier);
 
+	/* (5) 注册"breakpoint" pmu */
 	ret = init_hw_breakpoint();
 	WARN(ret, "hw_breakpoint initialization failed with: %d", ret);
 
@@ -13152,6 +13450,7 @@ ssize_t perf_event_sysfs_show(struct device *dev, struct device_attribute *attr,
 }
 EXPORT_SYMBOL_GPL(perf_event_sysfs_show);
 
+/* 为所有“pmu->name != null”的pmu创建对应的device */
 static int __init perf_event_sysfs_init(void)
 {
 	struct pmu *pmu;
@@ -13159,17 +13458,21 @@ static int __init perf_event_sysfs_init(void)
 
 	mutex_lock(&pmus_lock);
 
+	/* 也即对event_source总线进行注册 */
 	ret = bus_register(&pmu_bus);
 	if (ret)
 		goto unlock;
 
+	/* 遍历pmus链表，创建pmu对应的device */
 	list_for_each_entry(pmu, &pmus, entry) {
+		/* 也即只为带有名字的pmu以及 */
 		if (!pmu->name || pmu->type < 0)
 			continue;
 
 		ret = pmu_dev_alloc(pmu);
 		WARN(ret, "Failed to register pmu: %s, reason %d\n", pmu->name, ret);
 	}
+	/* 设置pmu_bus_running */
 	pmu_bus_running = 1;
 	ret = 0;
 

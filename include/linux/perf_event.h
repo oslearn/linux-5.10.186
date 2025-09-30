@@ -131,9 +131,11 @@ struct hw_perf_event_extra {
 /**
  * struct hw_perf_event - performance event hardware details:
  */
+/* 性能事件的硬件细节 */
 struct hw_perf_event {
 #ifdef CONFIG_PERF_EVENTS
 	union {
+		/* 硬件 */
 		struct { /* hardware */
 			u64		config;
 			u64		last_tag;
@@ -147,9 +149,11 @@ struct hw_perf_event {
 			struct hw_perf_event_extra extra_reg;
 			struct hw_perf_event_extra branch_reg;
 		};
+		/* 软件定时器 */
 		struct { /* software */
 			struct hrtimer	hrtimer;
 		};
+		/* trace点 */
 		struct { /* tracepoint */
 			/* for tp_event->class */
 			struct list_head	tp_list;
@@ -181,6 +185,7 @@ struct hw_perf_event {
 	 * If the event is a per task event, this will point to the task in
 	 * question. See the comment in perf_event_alloc().
 	 */
+	/* 目标上下文，如果是具体的task，则为task结构体指针 */
 	struct task_struct		*target;
 
 	/*
@@ -210,6 +215,7 @@ struct hw_perf_event {
 	/*
 	 * The period to start the next sample with.
 	 */
+	/* 采样周期 */
 	u64				sample_period;
 
 	union {
@@ -264,6 +270,7 @@ struct perf_event;
 #define PERF_PMU_CAP_NO_NMI			0x02
 #define PERF_PMU_CAP_AUX_NO_SG			0x04
 #define PERF_PMU_CAP_EXTENDED_REGS		0x08
+/* 独占属性，只能被绑定为cpu维度或者task维度 */
 #define PERF_PMU_CAP_EXCLUSIVE			0x10
 #define PERF_PMU_CAP_ITRACE			0x20
 #define PERF_PMU_CAP_HETEROGENEOUS_CPUS		0x40
@@ -275,7 +282,10 @@ struct perf_output_handle;
 /**
  * struct pmu - generic performance monitoring unit
  */
+/* 性能监控单元管理结构体 包括了基础信息以及操作函数指针
+为每cpu变量 */
 struct pmu {
+	/* 链接该pmu上关联的所有perf_events？？？ */
 	struct list_head		entry;
 
 	struct module			*module;
@@ -290,13 +300,17 @@ struct pmu {
 	 */
 	int				capabilities;
 
+	/* pmu初始化时进行空间分配，每cpu的数据 */
 	int __percpu			*pmu_disable_count;
+	/* 指向其对应的cpu context */
 	struct perf_cpu_context __percpu *pmu_cpu_context;
 	atomic_t			exclusive_cnt; /* < 0: cpu; > 0: tsk */
+	/* 该pmu对应的任务上下文nr */
 	int				task_ctx_nr;
 	int				hrtimer_interval_ms;
 
 	/* number of address filters this PMU can do */
+	/* 地址过滤的个数 */
 	unsigned int			nr_addr_filters;
 
 	/*
@@ -623,6 +637,7 @@ struct pmu_event_list {
 /**
  * struct perf_event - performance event kernel representation:
  */
+/* 性能事件在内核中的管理结构体 */
 struct perf_event {
 #ifdef CONFIG_PERF_EVENTS
 	/*
@@ -630,12 +645,14 @@ struct perf_event {
 	 *   modifications require ctx->lock
 	 *   RCU safe iterations.
 	 */
+	/* 用于关联到对应的context中sw/hw */
 	struct list_head		event_entry;
 
 	/*
 	 * Locked for modification by both ctx->mutex and ctx->lock; holding
 	 * either sufficies for read.
 	 */
+	/* 对组内的所有perf_event成员进行关联 */
 	struct list_head		sibling_list;
 	struct list_head		active_list;
 	/*
@@ -650,8 +667,10 @@ struct perf_event {
 	 */
 	struct list_head		migrate_entry;
 
+	/* 应该是关联到指定cpu的pmu->entry中管理，也即pmu上关联的所有事件 */
 	struct hlist_node		hlist_entry;
 	struct list_head		active_entry;
+	/* 组员数，仅组长 */
 	int				nr_siblings;
 
 	/* Not serialized. Only written during event initialization. */
@@ -659,7 +678,9 @@ struct perf_event {
 	/* The cumulative AND of all event_caps for events in this group. */
 	int				group_caps;
 
+	/* 指向组长 */
 	struct perf_event		*group_leader;
+	/* 该事件对应的pmu */
 	struct pmu			*pmu;
 	void				*pmu_private;
 
@@ -678,12 +699,16 @@ struct perf_event {
 	u64				total_time_running;
 	u64				tstamp;
 
+	/* 事件属性 */
 	struct perf_event_attr		attr;
 	u16				header_size;
+	/* header信息长度 */
 	u16				id_header_size;
 	u16				read_size;
+	/* 采样相关的详细信息 */
 	struct hw_perf_event		hw;
 
+	/* 指向该事件对应的上下文，cpu或者task */
 	struct perf_event_context	*ctx;
 	atomic_long_t			refcount;
 
@@ -698,12 +723,15 @@ struct perf_event {
 	 * Protect attach/detach and child_list:
 	 */
 	struct mutex			child_mutex;
+	/* 用于关联该事件对应任务的所有子任务中相同的事件，
+	也即按组进行统计时，快速的查找该组下的所有同类型事件 */
 	struct list_head		child_list;
 	struct perf_event		*parent;
 
 	int				oncpu;
 	int				cpu;
 
+	/* 将该事件加入到创建该事件的进程的current->perf_event_list中 */
 	struct list_head		owner_entry;
 	struct task_struct		*owner;
 
@@ -711,6 +739,7 @@ struct perf_event {
 	struct mutex			mmap_mutex;
 	atomic_t			mmap_count;
 
+	/* 该事件的rb */
 	struct perf_buffer		*rb;
 	struct list_head		rb_entry;
 	unsigned long			rcu_batches;
@@ -781,7 +810,10 @@ struct perf_event_groups {
  *
  * Used as a container for task events and CPU events as well:
  */
+/* 事件上下文结构体，任务事件与cpu事件共用 */
+/* 用于链接该cpu/task的相关perf_event */
 struct perf_event_context {
+	/* 上下文对应的pmu */
 	struct pmu			*pmu;
 	/*
 	 * Protect the states of the events in the list,
@@ -796,8 +828,10 @@ struct perf_event_context {
 	struct mutex			mutex;
 
 	struct list_head		active_ctx_list;
+	/* 该红黑树用于连接组内的perf_event，当attr.pinned=1时，放在该链表中 */
 	struct perf_event_groups	pinned_groups;
 	struct perf_event_groups	flexible_groups;
+	/* 通过该链表链接所有的perf_event */
 	struct list_head		event_list;
 
 	struct list_head		pinned_active;
@@ -815,6 +849,7 @@ struct perf_event_context {
 	 */
 	int				rotate_necessary;
 	refcount_t			refcount;
+	/* task维度下， */
 	struct task_struct		*task;
 
 	/*
@@ -848,13 +883,18 @@ struct perf_event_context {
 /**
  * struct perf_event_cpu_context - per cpu event context structure
  */
+/* 链接本cpu的相关的 */
+/* 每个cpu具有两个cpu context,分别对应到hw_context和sw_context */
 struct perf_cpu_context {
+	/* 指向该cpu上关联的所有事件上下文，在事件上下文中会管理该cpu上下文的所有事件组 */
 	struct perf_event_context	ctx;
+	/* 保存当前cpu上运行的task context */
 	struct perf_event_context	*task_ctx;
 	int				active_oncpu;
 	int				exclusive;
 
 	raw_spinlock_t			hrtimer_lock;
+	/* 硬件定时器结构体 */
 	struct hrtimer			hrtimer;
 	ktime_t				hrtimer_interval;
 	unsigned int			hrtimer_active;
@@ -867,6 +907,7 @@ struct perf_cpu_context {
 	struct list_head		sched_cb_entry;
 	int				sched_cb_usage;
 
+	/* 该cpu_context对应的cpu是否online */
 	int				online;
 	/*
 	 * Per-CPU storage for iterators used in visit_groups_merge. The default
@@ -879,14 +920,17 @@ struct perf_cpu_context {
 
 struct perf_output_handle {
 	struct perf_event		*event;
+	/* 对应的ringbuffer */
 	struct perf_buffer		*rb;
 	unsigned long			wakeup;
 	unsigned long			size;
 	u64				aux_flags;
+	/* 在ringbuffer中的起始地址 */
 	union {
 		void			*addr;
 		unsigned long		head;
 	};
+	/* 在rb中的page的索引 */
 	int				page;
 };
 
@@ -984,6 +1028,7 @@ extern u64 perf_event_read_value(struct perf_event *event,
 				 u64 *enabled, u64 *running);
 
 
+/* 保存perf的采样数据 */
 struct perf_sample_data {
 	/*
 	 * Fields set by perf_sample_data_init(), group so as to
@@ -1194,12 +1239,15 @@ static inline void perf_event_task_migrate(struct task_struct *task)
 		task->sched_migrated = 1;
 }
 
+/* 任务切换时，进行perf相关的事件切换 */
 static inline void perf_event_task_sched_in(struct task_struct *prev,
 					    struct task_struct *task)
 {
+	/* 进行事件的切换 */
 	if (static_branch_unlikely(&perf_sched_events))
 		__perf_event_task_sched_in(prev, task);
 
+	/* 感觉这里像是如果是能了perf的软件迁移事件，则这里需要进行采样记录 */
 	if (perf_sw_migrate_enabled() && task->sched_migrated) {
 		struct pt_regs *regs = this_cpu_ptr(&__perf_regs[0]);
 

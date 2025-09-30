@@ -72,6 +72,7 @@ static inline int page_count(struct page *page)
 	return atomic_read(&compound_head(page)->_refcount);
 }
 
+/* 设置指定page结构体的引用计数为v */
 static inline void set_page_count(struct page *page, int v)
 {
 	atomic_set(&page->_refcount, v);

@@ -147,6 +147,7 @@ enum numa_stat_item {
 
 enum zone_stat_item {
 	/* First 128 byte cacheline (assuming 64 bit words) */
+	/* 空闲page页数 */
 	NR_FREE_PAGES,
 	NR_ZONE_LRU_BASE, /* Used only for compaction and reclaim retry */
 	NR_ZONE_INACTIVE_ANON = NR_ZONE_LRU_BASE,
@@ -333,6 +334,7 @@ enum zone_watermarks {
 	NR_WMARK
 };
 
+/* 这里z为指定的zone，也即获取指定zone对应的水位线 */
 #define min_wmark_pages(z) (z->_watermark[WMARK_MIN] + z->watermark_boost)
 #define low_wmark_pages(z) (z->_watermark[WMARK_LOW] + z->watermark_boost)
 #define high_wmark_pages(z) (z->_watermark[WMARK_HIGH] + z->watermark_boost)
@@ -482,8 +484,10 @@ struct zone {
 	/* zone watermarks, access with *_wmark_pages(zone) macros */
 	/* 内存区域可用内存量的低、中、高水位 */
 	unsigned long _watermark[NR_WMARK];
+	/* 优化内存碎片对内存分配的影响，可以动态改变内存区域的基准水位线 */
 	unsigned long watermark_boost;
 
+	/* 该内存区域内预留内存的大小，范围为 128 到 65536 KB 之间 */
 	unsigned long nr_reserved_highatomic;
 
 	/*
@@ -495,7 +499,13 @@ struct zone {
 	 * recalculated at runtime if the sysctl_lowmem_reserve_ratio sysctl
 	 * changes.
 	 */
+	/* 我们并不知道即将分配的内存是否可回收或最终会被释放，所以为了避免白白浪费数 GB 内存，
+	必须为低端 zone 保留一部分内存（否则即便高端 zone 上有大量可回收内存，低端 zone 仍可
+	能发生 OOM）。如果 sysctl_lowmem_reserve_ratio 的值发生变化，该数组会在运行时重新计算。 */
 	/* 保留低内存的数组，在低内存条件下防止内存分配失败 */
+	/* 也即该数组中的值是根据sysctl_lowmem_reserve_ratio的值进行计算的，标识该zone在进行内存分配时
+	针对不同分配场景下自生需要保留的内存大小，如memhigh到该dma zone中分配内存，那么肯定是不能全给的，
+	需要为自己保留一些内存？不清楚这个理解对于该字段的作用是否准确 */
 	long lowmem_reserve[MAX_NR_ZONES];
 
 #ifdef CONFIG_NEED_MULTIPLE_NODES
@@ -557,6 +567,8 @@ struct zone {
 	 * present_pages should get_online_mems() to get a stable value.
 	 */
 	/* 已管理的页面数，该值是zone的可用内存大小-memmap区域后的值 */
+	/* 在从memblock中释放内存到伙伴系统后，会根据释放的内存页的大小对该值进行增加对应page页数 */
+	/* managed_pages = present_pages-reserved_pages */
 	atomic_long_t		managed_pages;
 	/* 表示当前内存区域覆盖的物理页面数量，包括未被分配或未使用的内存页
 	在calculate_node_totalpages中进行的初始化，初始化值为该zone区间的总pfn数 */
@@ -588,6 +600,7 @@ struct zone {
 
 	/* free areas of different sizes */
 	/* 在zone_init_free_lists函数中进行的初始化 */
+	/* 伙伴系统核心管理结构 */
 	struct free_area	free_area[MAX_ORDER];
 
 	/* zone flags, see below */
@@ -636,7 +649,9 @@ struct zone {
 
 	ZONE_PADDING(_pad3_)
 	/* Zone statistics */
+	/* 用于对该zone中物理内存各类数据的静态统计 */
 	atomic_long_t		vm_stat[NR_VM_ZONE_STAT_ITEMS];
+	/* numa相关的统计 */
 	atomic_long_t		vm_numa_stat[NR_VM_NUMA_STAT_ITEMS];
 } ____cacheline_internodealigned_in_smp;
 
@@ -707,6 +722,7 @@ static inline bool zone_intersects(struct zone *zone,
 #define DEF_PRIORITY 12
 
 /* Maximum number of zones on a zonelist */
+/* node节点个数*zone类型数 也即所有node中可能的zone个数 */
 #define MAX_ZONES_PER_ZONELIST (MAX_NUMNODES * MAX_NR_ZONES)
 
 enum {
@@ -791,7 +807,10 @@ typedef struct pglist_data {
 	 * zones may be populated, but it is the full list. It is referenced by
 	 * this node's node_zonelists as well as other node's node_zonelists.
 	 */
+	/* node_zones 只包含“本节点”的 zone（区域）。并非所有 zone 都一定已被填充，
+	但这是完整的列表。它既被本节点的 node_zonelists 所引用，也被其他节点的 node_zonelists 所引用。 */
 	/* 该NUMA节点下的zone  可以看到在一个node中，每种type的zone最多一个 */
+	/* 另外，每个NUMA中，并不一定所有的zone类型都存在 */
 	struct zone node_zones[MAX_NR_ZONES];
 
 	/*
@@ -800,12 +819,14 @@ typedef struct pglist_data {
 	 * node_zones.
 	 */
 	/* 该NUMA节点以及其备用zone节点，按距离远近进行排列 */
+	/* 在不支持NUMA时，MAX_ZONELISTS = 1，也即只有ZONELIST_FALLBACK类型
+	在支持NUMA时，MAX_ZONELISTS=2，还包括了ZONELIST_NOFALLBACK */
 	struct zonelist node_zonelists[MAX_ZONELISTS];
 
 	/* 该节点内存区域数量 */
 	int nr_zones; /* number of populated zones in this node */
 #ifdef CONFIG_FLAT_NODE_MEM_MAP	/* means !SPARSEMEM */
-	/* 节点内管理的所有物理页数组 */
+	/* 节点内管理的所有物理页数组  也即struct page数组 */
 	struct page *node_mem_map;
 #ifdef CONFIG_PAGE_EXTENSION
 	struct page_ext *node_page_ext;
@@ -831,9 +852,11 @@ typedef struct pglist_data {
 	unsigned long node_start_pfn;
 	/* 总的可用物理页个数 */
 	/* 在calculate_node_totalpages函数中对zone进行初始化时会进行更新，保存的是该node中各zone 区间空洞外的可用pfn个数 */
+	/* 也即可用的pfn个数，不包括空洞的 */
 	unsigned long node_present_pages; /* total number of physical pages */
 	/* 总物理页个数，包括空洞页，该值在setup_node_data函数中对齐进行的设置
 	在calculate_node_totalpages函数中对zone进行初始化时会进行更新，保存的是该node中各zone 区间的总pfn大小 */
+	/* 因为是zone区间，因此包含了空洞的 */
 	unsigned long node_spanned_pages; /* total size of physical page
 					     range, including holes */
 	/* NUMA id */
@@ -849,6 +872,7 @@ typedef struct pglist_data {
 	wait_queue_head_t kswapd_wait;
 	wait_queue_head_t pfmemalloc_wait;
 	/* swapd线程 */
+	/* 每个node节点具有自己的kswaped进程，用于回收不常使用的页面 */
 	struct task_struct *kswapd;	/* Protected by
 					   mem_hotplug_begin/end() */
 	int kswapd_order;
@@ -862,6 +886,7 @@ typedef struct pglist_data {
 	/* 等待队列 */
 	wait_queue_head_t kcompactd_wait;
 	/* 进行内存规整 */
+	/* 每个node节点还有分配一个kcompactd进程用于内存规整 */
 	struct task_struct *kcompactd;
 #endif
 	/*
@@ -1261,7 +1286,8 @@ for_each_zone_zonelist - 用于遍历在指定区域索引及以下的 zonelist 
  * PFN_SECTION_SHIFT		pfn to/from section number
  */
 #define PA_SECTION_SHIFT	(SECTION_SIZE_BITS)
-/* arm64 30-12 也即一个section下page的个数 */
+/* arm64 30-12 也即一个section下page的个数  这里也即30 - 12 = 18
+也即一个section的大小为2^30，也即1G */
 #define PFN_SECTION_SHIFT	(SECTION_SIZE_BITS - PAGE_SHIFT)
 
 #define NR_MEM_SECTIONS		(1UL << SECTIONS_SHIFT)
@@ -1345,6 +1371,7 @@ struct mem_section {
 将其定义为 UL 至少需要在错误使用之前进行类型转换。
 */
 	/* 在memory_present函数中设置nid以及online */
+	/* 也即低字节用于另作他用 */
 	unsigned long section_mem_map;
 
 	/* 该section的位图 */
@@ -1373,12 +1400,20 @@ struct mem_section {
 #endif
 
 #define SECTION_NR_TO_ROOT(sec)	((sec) / SECTIONS_PER_ROOT)
+/* 
+NR_MEM_SECTIONS：也即在有效的物理地址范围（48/39）下，所需要的section个数（一个section在arm64中为2^30，也即1G大小）
+SECTIONS_PER_ROOT：也即一个page页（4k）可以存储多少个struct mem_section结构体
+NR_SECTION_ROOTS ： 也即需要多少页来存储管理section的mem_section结构体
+*/
 #define NR_SECTION_ROOTS	DIV_ROUND_UP(NR_MEM_SECTIONS, SECTIONS_PER_ROOT)
 #define SECTION_ROOT_MASK	(SECTIONS_PER_ROOT - 1)
 
 #ifdef CONFIG_SPARSEMEM_EXTREME
+/* 也即在稀疏的扩展模式下，mem_section结构体本身的存储空间采用动态分配的形式，也能进一步节省空间 */
 extern struct mem_section **mem_section;
 #else
+/* NR_SECTION_ROOTS：多少个page
+SECTIONS_PER_ROOT：每个page中能存储的mem_section个数 */
 extern struct mem_section mem_section[NR_SECTION_ROOTS][SECTIONS_PER_ROOT];
 #endif
 
@@ -1429,6 +1464,8 @@ extern size_t mem_section_usage_size(void);
 #define SECTION_MAP_MASK	(~(SECTION_MAP_LAST_BIT-1))
 #define SECTION_NID_SHIFT	3
 
+/* 通过section中的section_mem_map字段获取该section对应memmap的地址地址
+低字节部分应该是用作他用了 */
 static inline struct page *__section_mem_map_addr(struct mem_section *section)
 {
 	unsigned long map = section->section_mem_map;
@@ -1479,6 +1516,7 @@ void offline_mem_sections(unsigned long start_pfn, unsigned long end_pfn);
 #endif
 #endif
 
+/* 根据pfn获取对应的section，本质上就是使用高地址作为section的索引 */
 static inline struct mem_section *__pfn_to_section(unsigned long pfn)
 {
 	return __nr_to_section(pfn_to_section_nr(pfn));

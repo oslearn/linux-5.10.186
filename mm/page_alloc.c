@@ -1629,6 +1629,7 @@ static void __free_pages_ok(struct page *page, unsigned int order,
 	local_irq_restore(flags);
 }
 
+/* 释放指定大小的page页面到伙伴系统中 */
 void __free_pages_core(struct page *page, unsigned int order)
 {
 	unsigned int nr_pages = 1 << order;
@@ -1642,10 +1643,12 @@ void __free_pages_core(struct page *page, unsigned int order)
 	 */
 	/* 在初始化内存映射时，__init_single_page() 将所有页面的引用计数设置为 1
 	（“已分配”/“未释放”）。我们必须将所有相关页面的引用计数设置为 0。 */
+	/* 这里感觉像是进行数据预取 */
 	prefetchw(p);
 	for (loop = 0; loop < (nr_pages - 1); loop++, p++) {
 		prefetchw(p + 1);
 		__ClearPageReserved(p);
+		/* 设置页面的引用计数为0 */
 		set_page_count(p, 0);
 	}
 	__ClearPageReserved(p);
@@ -1714,6 +1717,7 @@ void __init memblock_free_pages(struct page *page, unsigned long pfn,
 {
 	if (early_page_uninitialised(pfn))
 		return;
+	/* 释放指定order大小的物理内存到伙伴系统中 */
 	__free_pages_core(page, order);
 }
 
@@ -4062,6 +4066,7 @@ retry:
 		}
 
 try_this_zone:
+		/* 分配page */
 		page = rmqueue(ac->preferred_zoneref->zone, zone, order,
 				gfp_mask, alloc_flags, ac->migratetype);
 		if (page) {
@@ -5181,6 +5186,7 @@ static inline bool prepare_alloc_pages(gfp_t gfp_mask, unsigned int order,
  * This is the 'heart' of the zoned buddy allocator.
  */
 /* * 这是zoned伙伴分配器的“核心”。 */
+/* 这里返回的是一个指向实际物理地址区间的page结构体 */
 struct page *
 __alloc_pages_nodemask(gfp_t gfp_mask, unsigned int order, int preferred_nid,
 							nodemask_t *nodemask)
@@ -5598,6 +5604,7 @@ static inline void show_node(struct zone *zone)
 		printk("Node %d ", zone_to_nid(zone));
 }
 
+/* 计算可用内存大小 */
 long si_mem_available(void)
 {
 	long available;
@@ -5609,8 +5616,10 @@ long si_mem_available(void)
 	int lru;
 
 	for (lru = LRU_BASE; lru < NR_LRU_LISTS; lru++)
+		/* 也即这里获取全局node中的活跃/非活跃的匿名以及文件页 */
 		pages[lru] = global_node_page_state(NR_LRU_BASE + lru);
 
+	/* 这里获取所有zone中的低水位总内存大小 */
 	for_each_zone(zone)
 		wmark_low += low_wmark_pages(zone);
 
@@ -5618,6 +5627,7 @@ long si_mem_available(void)
 	 * Estimate the amount of memory available for userspace allocations,
 	 * without causing swapping.
 	 */
+	/* 所有zone的剩余可用内存 - 保留内存页 */
 	available = global_zone_page_state(NR_FREE_PAGES) - totalreserve_pages;
 
 	/*
@@ -5625,7 +5635,9 @@ long si_mem_available(void)
 	 * start swapping. Assume at least half of the page cache, or the
 	 * low watermark worth of cache, needs to stay.
 	 */
+	/* 计算可用的pagecaceh */
 	pagecache = pages[LRU_ACTIVE_FILE] + pages[LRU_INACTIVE_FILE];
+	/* 也即这里在计算可使用的pagecache时，会剔除部分 */
 	pagecache -= min(pagecache / 2, wmark_low);
 	available += pagecache;
 
@@ -5634,6 +5646,7 @@ long si_mem_available(void)
 	 * items that are in use, and cannot be freed. Cap this estimate at the
 	 * low watermark.
 	 */
+	/* 可回收 */
 	reclaimable = global_node_page_state_pages(NR_SLAB_RECLAIMABLE_B) +
 		global_node_page_state(NR_KERNEL_MISC_RECLAIMABLE);
 	available += reclaimable - min(reclaimable / 2, wmark_low);
@@ -5646,10 +5659,12 @@ EXPORT_SYMBOL_GPL(si_mem_available);
 
 void si_meminfo(struct sysinfo *val)
 {
+	/* 也即该值为所有释放到伙伴系统的page页总数 */
 	val->totalram = totalram_pages();
 	val->sharedram = global_node_page_state(NR_SHMEM);
 	val->freeram = global_zone_page_state(NR_FREE_PAGES);
 	val->bufferram = nr_blockdev_pages();
+	/* 下面两个值均为0 */
 	val->totalhigh = totalhigh_pages();
 	val->freehigh = nr_free_highpages();
 	val->mem_unit = PAGE_SIZE;
@@ -8479,13 +8494,16 @@ static void calculate_totalreserve_pages(void)
 	unsigned long reserve_pages = 0;
 	enum zone_type i, j;
 
+	/* 遍历所有节点 */
 	for_each_online_pgdat(pgdat) {
 
 		pgdat->totalreserve_pages = 0;
 
+		/* 遍历所有zone */
 		for (i = 0; i < MAX_NR_ZONES; i++) {
 			struct zone *zone = pgdat->node_zones + i;
 			long max = 0;
+			/* 读取该zone所管理的页面总数 */
 			unsigned long managed_pages = zone_managed_pages(zone);
 
 			/* Find valid and maximum lowmem_reserve in the zone */
@@ -8645,6 +8663,13 @@ void setup_per_zone_wmarks(void)
  * 8192MB:	11584k
  * 16384MB:	16384k
  */
+/* 
+初始化 min_free_kbytes。
+对于小内存机器我们希望它小一些（最小 128k）。对于大内存机器我们希望它大一些（最大 256MB）。但它不是线性增长的，因为网络带宽并不会随机器规模线性增加。我们使用
+min_free_kbytes = 4 * sqrt(lowmem_kbytes)，更准确地写为：
+min_free_kbytes = sqrt(lowmem_kbytes * 16)
+由此得到的示例值为
+*/
 /* 设置当前cpu的各个zone的水线 */
 int __meminit init_per_zone_wmark_min(void)
 {
@@ -8677,6 +8702,7 @@ int __meminit init_per_zone_wmark_min(void)
 
 	return 0;
 }
+/* 也即系统启动阶段自动调用 */
 postcore_initcall(init_per_zone_wmark_min)
 
 /*

@@ -437,6 +437,7 @@ void panic(const char *fmt, ...)
 	debug_locks_off();
 	console_flush_on_panic(CONSOLE_FLUSH_PENDING);
 
+	/* 要打印的系统信息 */
 	panic_print_sys_info();
 
 	if (!panic_blink)

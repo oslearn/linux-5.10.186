@@ -14,8 +14,10 @@ typedef void (probes_handler_t) (u32 opcode, long addr, struct pt_regs *);
 
 /* architecture specific copy of original instruction */
 struct arch_probe_insn {
+	/* 如果指令支持单步，则该成员保存的是slot，也即打桩地址处的原始指令slot地址 */
 	probe_opcode_t *insn;
 	pstate_check_t *pstate_cc;
+	/* 针对特殊指令的模拟函数 */
 	probes_handler_t *handler;
 	/* restore address after step xol */
 	unsigned long restore;

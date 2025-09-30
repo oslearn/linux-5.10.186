@@ -104,6 +104,7 @@ static void tp_stub_func(void)
 	return;
 }
 
+/* 也即这里分配count个struct tracepoint_func结构体的空间 */
 static inline void *allocate_probes(int count)
 {
 	struct tp_probes *p  = kmalloc(struct_size(p, probes, count),
@@ -176,6 +177,7 @@ static void debug_print_probes(struct tracepoint_func *funcs)
 		printk(KERN_DEBUG "Probe %d : %p\n", i, funcs[i].func);
 }
 
+/* 附加新的func到funcs上 */
 static struct tracepoint_func *
 func_add(struct tracepoint_func **funcs, struct tracepoint_func *tp_func,
 	 int prio)
@@ -189,12 +191,17 @@ func_add(struct tracepoint_func **funcs, struct tracepoint_func *tp_func,
 		return ERR_PTR(-EINVAL);
 
 	debug_print_probes(*funcs);
+	/* 对原来的 funcs 进行判断，如果存在，说明已经分配过该结构数组了，这里检查新的 tp 是否已经存在，
+	如果不存在，最后会返回新的 tp 应该插入 pos 点。 */
 	old = *funcs;
+	/* 也即这里检查待加入的func是否已经加入，如果没有加入，则确定待插入的位置pos
+	也即这里会将nr_probes遍历完 */
 	if (old) {
 		/* (N -> N+1), (N != 0, 1) probes */
 		for (nr_probes = 0; old[nr_probes].func; nr_probes++) {
 			/* Insert before probes of lower priority */
 			if (pos < 0 && old[nr_probes].prio < prio)
+				/* 也即该插入的位置 */
 				pos = nr_probes;
 			if (old[nr_probes].func == tp_func->func &&
 			    old[nr_probes].data == tp_func->data)
@@ -204,10 +211,12 @@ func_add(struct tracepoint_func **funcs, struct tracepoint_func *tp_func,
 		}
 	}
 	/* + 2 : one for new probe, one for NULL func - stub functions */
+	/* 也即nr_probes为实际的func个数 */
 	new = allocate_probes(nr_probes + 2 - stub_funcs);
 	if (new == NULL)
 		return ERR_PTR(-ENOMEM);
 	if (old) {
+	/* 之前func已经不为NULL，因此这里将func进行插入 */
 		if (stub_funcs) {
 			/* Need to copy one at a time to remove stubs */
 			int probes = 0;
@@ -237,11 +246,13 @@ func_add(struct tracepoint_func **funcs, struct tracepoint_func *tp_func,
 			       (nr_probes - pos) * sizeof(struct tracepoint_func));
 		}
 	} else
+	/* 也即之前为NULL，因此这里直接设置 */
 		pos = 0;
 	new[pos] = *tp_func;
 	new[nr_probes + 1].func = NULL;
 	*funcs = new;
 	debug_print_probes(*funcs);
+	/* 返回原funcs空间头指针 */
 	return old;
 }
 
@@ -349,13 +360,16 @@ static int tracepoint_add_func(struct tracepoint *tp,
 	int ret;
 
 	if (tp->regfunc && !static_key_enabled(&tp->key)) {
+		/* regfunc不为NULL，则调用 */
 		ret = tp->regfunc();
 		if (ret < 0)
 			return ret;
 	}
 
+	/* 获取该tracepoint的funcs的头指针，并附加一个func */
 	tp_funcs = rcu_dereference_protected(tp->funcs,
 			lockdep_is_held(&tracepoints_mutex));
+	/* 附加，并返回原funcs头指针 */
 	old = func_add(&tp_funcs, func, prio);
 	if (IS_ERR(old)) {
 		WARN_ON_ONCE(warn && PTR_ERR(old) != -ENOMEM);
@@ -391,6 +405,8 @@ static int tracepoint_add_func(struct tracepoint *tp,
 		 */
 		fallthrough;
 	case TP_FUNC_N:		/* N->N+1 (N>1) */
+		/* 将新创建的tp_funcs更新到tracepoint */
+		/* 更新新创建的 tp_funcs 到 tracepoint 的 funcs 头部。 */
 		rcu_assign_pointer(tp->funcs, tp_funcs);
 		/*
 		 * Make sure static func never uses incorrect data after a
@@ -404,6 +420,8 @@ static int tracepoint_add_func(struct tracepoint *tp,
 		break;
 	}
 
+	/* 当新的 tp_funcs 附加时，会分配新的空间来容纳原来已有的 回调链表，
+	这里通过 call_rcu 机制等待之前访问 tp_funcs 结束后释放老的数据。 */
 	release_probes(old);
 	return 0;
 }
@@ -519,6 +537,7 @@ EXPORT_SYMBOL_GPL(tracepoint_probe_register_prio_may_exist);
  * performed either with a tracepoint module going notifier, or from
  * within module exit functions.
  */
+/* 对tracepoint点注册回调函数 */
 int tracepoint_probe_register_prio(struct tracepoint *tp, void *probe,
 				   void *data, int prio)
 {

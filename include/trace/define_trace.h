@@ -75,6 +75,7 @@
 #undef TRACE_INCLUDE
 #undef __TRACE_INCLUDE
 
+/* 涉及到了在非标准目录下定义tracepoint的定义头文件时，需要定义的头文件路径宏 */
 #ifndef TRACE_INCLUDE_FILE
 # define TRACE_INCLUDE_FILE TRACE_SYSTEM
 # define UNDEF_TRACE_INCLUDE_FILE
@@ -89,14 +90,19 @@
 
 # define TRACE_INCLUDE(system) __TRACE_INCLUDE(system)
 
+/* 表明我们自己的头文件可以重复包含 */
 /* Let the trace headers be reread */
 #define TRACE_HEADER_MULTI_READ
 
+/* 开始重新包含我们的头文件，到这里由于 TRACE_EVENT 重新定义为了 DEFINE_TRACE，那么我们会生成全局数据结构。 */
 #include TRACE_INCLUDE(TRACE_INCLUDE_FILE)
 
 /* Make all open coded DECLARE_TRACE nops */
 #undef DECLARE_TRACE
 #define DECLARE_TRACE(name, proto, args)
+
+/* 上面处理好tracepoint的相关定义后，从这里开始调用 <trace/trace_events.h>，<trace/perf.h>和 <trace/bpf_probe.h> 
+来完成相关的其他跟踪器定义，以便于这个跟踪点被其他跟踪器使用，这里以 trace_events.h 为例，它是重点，其他两个需要定义的资源很少。 */
 
 #ifdef TRACEPOINTS_ENABLED
 #include <trace/trace_events.h>

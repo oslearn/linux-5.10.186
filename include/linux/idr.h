@@ -16,6 +16,16 @@
 #include <linux/gfp.h>
 #include <linux/percpu.h>
 
+/* 
+Linux中的IDR机制
+IDR（ID Radix Tree）是Linux内核中用于管理整数ID和指针之间关系的一种数据结构。
+它主要用于在需要将整数ID与特定指针关联的场景中，例如进程ID、文件描述符ID等。
+
+IDR的基本原理
+IDR基于Radix树实现，这是一种多叉树结构。Radix树通过将整数ID分成多个部分，每部分
+作为树的一层，从而实现高效的存储和查找。在IDR中，一个32位的整数ID被分成7级，每级5位或2位。
+*/
+
 struct idr {
 	struct radix_tree_root	idr_rt;
 	unsigned int		idr_base;

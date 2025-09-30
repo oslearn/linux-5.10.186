@@ -563,6 +563,7 @@ static __always_inline void *kmalloc_large(size_t size, gfp_t flags)
  *	Try really hard to succeed the allocation but fail
  *	eventually.
  */
+/* 用于分配小于1page大小的内存空间 */
 static __always_inline void *kmalloc(size_t size, gfp_t flags)
 {
 	if (__builtin_constant_p(size)) {
@@ -609,6 +610,7 @@ static __always_inline void *kmalloc_node(size_t size, gfp_t flags, int node)
  * @size: element size.
  * @flags: the type of memory to allocate (see kmalloc).
  */
+/* 分配 n*size 大小的内存空间 */
 static inline void *kmalloc_array(size_t n, size_t size, gfp_t flags)
 {
 	size_t bytes;
@@ -617,6 +619,7 @@ static inline void *kmalloc_array(size_t n, size_t size, gfp_t flags)
 		return NULL;
 	if (__builtin_constant_p(n) && __builtin_constant_p(size))
 		return kmalloc(bytes, flags);
+	/* 从slxb中进行分配 */
 	return __kmalloc(bytes, flags);
 }
 

@@ -5748,6 +5748,7 @@ void get_slabinfo(struct kmem_cache *s, struct slabinfo *sinfo)
 	for_each_kmem_cache_node(s, node, n) {
 		nr_slabs += node_nr_slabs(n);
 		nr_objs += node_nr_objs(n);
+		/* 也即partial中的空闲对象 */
 		nr_free += count_partial(n, count_free);
 	}
 

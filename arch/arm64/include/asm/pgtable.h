@@ -86,6 +86,7 @@ static inline pteval_t __phys_to_pte_val(phys_addr_t phys)
 #endif
 
 #define pte_pfn(pte)		(__pte_to_phys(pte) >> PAGE_SHIFT)
+/* 根据pfn的值，计算该pfn对应的pte表项的值 */
 #define pfn_pte(pfn,)	\
 	__pte(__phys_to_pte_val((phys_addr_t)(pfn) << PAGE_SHIFT) | pg_val())
 
@@ -605,6 +606,7 @@ static inline unsigned long pmd_page_vaddr(pmd_t pmd)
  * Conversion functions: convert a page and ection to a page entry,
  * and a page entry and page directory to the page they refer to.
  */
+/* 根据该page的地址获得该page对应的物理地址的pfn */
 #define mk_pte(page,)	pfn_pte(page_to_pfn(page),)
 
 #if CONFIG_PGTABLE_LEVELS > 2

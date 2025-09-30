@@ -8,11 +8,17 @@
 struct sysinfo {
 	__kernel_long_t uptime;		/* Seconds since boot */
 	__kernel_ulong_t loads[3];	/* 1, 5, and 15 minute load averages */
+	/* 可用内存大小，也即释放到伙伴系统的总内存大小 */
 	__kernel_ulong_t totalram;	/* Total usable main memory size */
+	/* 来源于全局的zone的统计信息 */
 	__kernel_ulong_t freeram;	/* Available memory size */
+	/* 来源于全局node的统计信息 */
 	__kernel_ulong_t sharedram;	/* Amount of shared memory */
+	/*  */
 	__kernel_ulong_t bufferram;	/* Memory used by buffers */
+	/*  */
 	__kernel_ulong_t totalswap;	/* Total swap space size */
+	/*  */
 	__kernel_ulong_t freeswap;	/* swap space still available */
 	__u16 procs;		   	/* Number of current processes */
 	__u16 pad;		   	/* Explicit padding for m68k */

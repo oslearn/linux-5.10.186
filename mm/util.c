@@ -634,6 +634,10 @@ EXPORT_SYMBOL(kvmalloc_node);
  *
  * Context: Either preemptible task context or not-NMI interrupt.
  */
+/* LQ：kmalloc和vmalloc的区别是什么？
+如果该地址区间为vmalloc区间，则调用vfree进行释放。
+这里之所以需要这么处理，是因为在进行空间分配的时候，如果该空间大小超过1page，则使用的vmalloc进行分配，否则使用的kmalloc在slab中进行的分配
+*/
 void kvfree(const void *addr)
 {
 	if (is_vmalloc_addr(addr))

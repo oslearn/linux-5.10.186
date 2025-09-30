@@ -176,6 +176,7 @@ put_callchain_entry(int rctx)
 	put_recursion_context(this_cpu_ptr(callchain_recursion), rctx);
 }
 
+/* perf 从上下文regs中获取调用链信息 */
 struct perf_callchain_entry *
 get_perf_callchain(struct pt_regs *regs, u32 init_nr, bool kernel, bool user,
 		   u32 max_stack, bool crosstask, bool add_mark)
@@ -184,6 +185,7 @@ get_perf_callchain(struct pt_regs *regs, u32 init_nr, bool kernel, bool user,
 	struct perf_callchain_entry_ctx ctx;
 	int rctx;
 
+	/* 这里的空间应该是在初始化的时候分配的，这里应该只是临时使用 */
 	entry = get_callchain_entry(&rctx);
 	if (!entry)
 		return NULL;

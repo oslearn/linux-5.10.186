@@ -62,6 +62,7 @@ int trace_raw_output_prep(struct trace_iterator *iter,
  *
  *     bash-15816 [01]   235.197585: idle_cpu <- irq_enter
  */
+/* 所有tracepoint的common信息 */
 struct trace_entry {
 	unsigned short		type;
 	unsigned char		flags;
@@ -75,6 +76,10 @@ struct trace_entry {
 /*
  * Trace iterator - used by printout routines who present trace
  * results to users and which routines might sleep, etc:
+ */
+/*
+ * 追踪迭代器（trace iterator）—— 供向用户输出追踪结果的打印例程使用，
+ * 这些例程可能会发生睡眠等操作。
  */
 struct trace_iterator {
 	struct trace_array	*tr;
@@ -98,6 +103,7 @@ struct trace_iterator {
 
 	/* The below is zeroed out in pipe_read */
 	struct trace_seq	seq;
+	//该指针应该就是指向struct trace_event_raw_xx的ent成员，也即结构体起始地址
 	struct trace_entry	*ent;
 	unsigned long		lost_events;
 	int			leftover;
@@ -121,7 +127,12 @@ enum trace_iter_flags {
 typedef enum print_line_t (*trace_print_func)(struct trace_iterator *iter,
 				      int flags, struct trace_event *event);
 
+// 当我们读取 trace 或者 trace_pipe 时，通过该结构体格式化相关事件数据并写入对应缓冲区供用户查看。
+// 一般我们会使用人类可读的 trace 形式，它使用的是我们在 TP_printk 中定义的格式化方法，其他的 raw 等
+// 则可能是机器可读的原始数据类型，供用户空间工具解析。另外我们也可以在 tracefs 中设置相关文件来切换
+// 读取的格式化信息方式
 struct trace_event_functions {
+	//调用 cat trace时的输出函数
 	trace_print_func	trace;
 	trace_print_func	raw;
 	trace_print_func	hex;
@@ -129,9 +140,14 @@ struct trace_event_functions {
 };
 
 struct trace_event {
+	/* 全局 hash 表节点，用于根据 type 快速索引到需要的事件点，
+    // 比如用户工具根据读取 /sys/devices/xxx/type 下的值，
+    // 该值对应的就是这个结构体的 type，type 作为 hash 表 key 值，快速索引找到需要设置的事件点  */
 	struct hlist_node		node;
 	struct list_head		list;
+	/* 用于标识该事件点，当一个新的事件点加入全局列表时，type根据内核配置自加形式分配一个新的 type 号 */
 	int				type;
+	/* 保存了如何 trace 该事件点的回调方法 */
 	struct trace_event_functions	*funcs;
 };
 
@@ -196,6 +212,7 @@ struct trace_event_call;
 
 #define TRACE_FUNCTION_TYPE ((const char *)~0UL)
 
+//在trace_events.h中会自动为每个成员生成相关数据
 struct trace_event_fields {
 	const char *type;
 	union {
@@ -206,21 +223,30 @@ struct trace_event_fields {
 			const int  is_signed;
 			const int  filter_type;
 		};
+		/* 返回我们在 struct 中自定义字段使用的大小，用于后续 ring_buffer 分配存储空间 */
 		int (*define_fields)(struct trace_event_call *);
 	};
 };
 
 struct trace_event_class {
+	/* 子系统名 */
 	const char		*system;
+	/* 该组事件的回调函数 */
 	void			*probe;
 #ifdef CONFIG_PERF_EVENTS
+	/* 该事件点用于perf采集时，perf事件的回调 */
 	void			*perf_probe;
 #endif
+	/* 用户态可以通过 写 events/xx/enable 来激活和禁用该跟踪点，这个 reg 保存了对应的回调用于激活和禁用跟踪点 */
 	int			(*reg)(struct trace_event_call *event,
 				       enum trace_reg type, void *data);
+	/*  */
 	struct trace_event_fields *fields_array;
+	/* 目前由 syscall trace 事件使用，用于返回该事件点对应 syscall 的元数据，包括调用号，参数个数，系统调用名称等。 */
 	struct list_head	*(*get_fields)(struct trace_event_call *);
+	/* 同上，不过由 trace_events.h 中生成。 */
 	struct list_head	fields;
+	/* 系统启动阶段初始化每个事件点时调用的回调，这里其实对应的就是将该事件加入内核管理。 */
 	int			(*raw_init)(struct trace_event_call *);
 };
 
@@ -228,11 +254,17 @@ extern int trace_event_reg(struct trace_event_call *event,
 			    enum trace_reg type, void *data);
 
 struct trace_event_buffer {
+	/* 使用的ringbuffer */
 	struct trace_buffer		*buffer;
+	/* 缓存的起始地址，前面部分用于保存一些用户不关心的信息，后面才是用于保存ringbuffer的信息 */
 	struct ring_buffer_event	*event;
+	/* 该事件对应的trace file */
 	struct trace_event_file		*trace_file;
+	/* 保存用户关心的要保存到ringbuffer的起始地址，也即不包括event指针中的前面部分 */
 	void				*entry;
+	/* 异常标识 */
 	unsigned long			flags;
+	/* 异常指针？ */
 	int				pc;
 	struct pt_regs			*regs;
 };
@@ -276,18 +308,27 @@ enum {
 #define TRACE_EVENT_FL_UKPROBE (TRACE_EVENT_FL_KPROBE | TRACE_EVENT_FL_UPROBE)
 
 struct trace_event_call {
+	/* 系统启动初始化时将该事件点结构体数据挂入全局管理链表 */
 	struct list_head	list;
+	/* 该事件属于的事件组，define_trace.h 中自动完成绑定 */
 	struct trace_event_class *class;
+	/* 事件不一定来自于 tracepoint 定义，还可以由 kprobe/syscall trace 来创建 */
 	union {
 		char			*name;
 		/* Set TRACE_EVENT_FL_TRACEPOINT flag when using "tp" */
 		struct tracepoint	*tp;
 	};
+	/* 每个跟踪点与一个 trace_event 结构体绑定，所有在 tracefs 中展示的信息与其他跟踪器配合使用需要它 */
 	struct trace_event	event;
+	/* TP_printk 定义的格式，将会在我们 cat /sys/kernel/debug/tracing/trace 等时，根据 ring_buffer
+	中保存的结构体信息，格式化该字符串，并且也是 format 文件下展示的格式化字符串信息 */
 	char			*print_fmt;
+	/* 每个事件可以有自己的过滤器，由 echo xx > /sys/kernel/debug/tracing/events/xx/xx/filter 时解析，
+	并在事件触发时调用 filter 中的 prog 来解析过滤事件 */
 	struct event_filter	*filter;
 	void			*mod;
 	void			*data;
+	/* 标记跟踪点的一些状态，如过滤器激活，事件类型等 */
 	/*
 	 *   bit 0:		filter_active
 	 *   bit 1:		allow trace by non root (cap any)
@@ -300,6 +341,7 @@ struct trace_event_call {
 	int			flags; /* static flags of different events */
 
 #ifdef CONFIG_PERF_EVENTS
+	/* 当激活事件点支持 perf 采样时，会在 define_trace.h 中填充相关数据 */
 	int				perf_refcount;
 	struct hlist_head __percpu	*perf_events;
 	struct bpf_prog_array __rcu	*prog_array;
@@ -603,16 +645,26 @@ bool trace_event_ignore_this_pid(struct trace_event_file *trace_file);
  * triggers that require testing the fields, it will return true,
  * otherwise false.
  */
+/**
+trace_trigger_soft_disabled - 执行触发器并检测是否为软禁用状态
+@file: 需要检测的事件对应的文件指针
+如果有任何不带过滤器的触发器（triggers）附加到该事件上，
+它们将在此处被调用。如果该事件处于软禁用（soft disabled）状态，
+并且没有任何需要检测字段条件的触发器，则返回 true；
+否则返回 false。 */
 static inline bool
 trace_trigger_soft_disabled(struct trace_event_file *file)
 {
 	unsigned long eflags = file->flags;
 
 	if (!(eflags & EVENT_FILE_FL_TRIGGER_COND)) {
+		/* 触发模式下，满足触发条件，则执行 */
 		if (eflags & EVENT_FILE_FL_TRIGGER_MODE)
 			event_triggers_call(file, NULL, NULL);
+		/* 检查该事件是否关闭 */
 		if (eflags & EVENT_FILE_FL_SOFT_DISABLED)
 			return true;
+		/* 是否满足pid过滤条件 */
 		if (eflags & EVENT_FILE_FL_PID_FILTER)
 			return trace_event_ignore_this_pid(file);
 	}

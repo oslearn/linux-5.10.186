@@ -33,6 +33,12 @@ static void perf_output_wakeup(struct perf_output_handle *handle)
  * We only publish the head (and generate a wakeup) when the outer-most
  * event completes.
  */
+/* 
+我们需要确保当之前的事件尚未完成写入时，较晚的 `event_id` 不会发布头部。然而，
+由于我们需要处理 NMI（不可屏蔽中断），我们无法完全序列化所有事情。
+
+我们只在最外层事件完成后才发布头部（并生成一个唤醒）。
+*/
 static void perf_output_get_handle(struct perf_output_handle *handle)
 {
 	struct perf_buffer *rb = handle->rb;
@@ -44,6 +50,7 @@ static void perf_output_get_handle(struct perf_output_handle *handle)
 	 * can use them.
 	 */
 	(*(volatile unsigned int *)&rb->nest)++;
+	/* 记录当前的wakeup值 */
 	handle->wakeup = local_read(&rb->wakeup);
 }
 
@@ -107,6 +114,9 @@ again:
 	 * See perf_output_begin().
 	 */
 	smp_wmb(); /* B, matches C */
+	// 将head更新到perf_event_mmap_page中，需要注意的是，这个值是单调递增，需要应用
+	// 自己处理回绕的问题，此外，这个值表示下一个要写入的位置，而不是刚刚写入的记录的
+	// 位置，所以需要应用自己备份
 	WRITE_ONCE(rb->user_page->data_head, head);
 
 	/*
@@ -145,6 +155,7 @@ ring_buffer_has_space(unsigned long head, unsigned long tail,
 		return CIRC_SPACE(tail, head, data_size) >= size;
 }
 
+/* 这里只是计算了数据的保存位置，也还没有真正的保存数据到rb中 */
 static __always_inline int
 __perf_output_begin(struct perf_output_handle *handle,
 		    struct perf_sample_data *data,
@@ -167,12 +178,15 @@ __perf_output_begin(struct perf_output_handle *handle,
 	if (event->parent)
 		event = event->parent;
 
+	/* 获取该事件的ringbuffer */
 	rb = rcu_dereference(event->rb);
 	if (unlikely(!rb))
 		goto out;
 
+	/* 如果不能往ringbuffer中写入，则lost */
 	if (unlikely(rb->paused)) {
 		if (rb->nr_pages)
+			/* 增加该rb的lost数 */
 			local_inc(&rb->lost);
 		goto out;
 	}
@@ -180,19 +194,34 @@ __perf_output_begin(struct perf_output_handle *handle,
 	handle->rb    = rb;
 	handle->event = event;
 
+	/* 该rb已经lost的信息数 */
 	have_lost = local_read(&rb->lost);
+	/* 已经存在lost的信息 */
 	if (unlikely(have_lost)) {
 		size += sizeof(lost_event);
 		if (event->attr.sample_id_all)
 			size += event->id_header_size;
 	}
 
+	/* 关闭抢占，同时将rb->nest加1，同时记录rb->wakeup到handle中，用于处理是否需要唤醒应用 */
 	perf_output_get_handle(handle);
 
 	do {
+		/* 这里data_tail在内核这边是只读，由应用负责更新，初始值为0 */
 		tail = READ_ONCE(rb->user_page->data_tail);
+		// head表示要写入的位置对应的偏移量，初始值为0
+		// 在这个循环中，offset记录head推进之间的值，用来检查在此期间rb->head是否有更新
 		offset = head = local_read(&rb->head);
+
+		// 如果overwrite是0，那么表示内核在写入之前需要检查应用是否已经读走，防止数据被覆盖
+		// 当应用在mmap时设置了可写权限，那么overwrite就是0，如果是只读的话，即overwrite是1，
+		// 内核可以放心地覆盖缓冲区的数据，不关心应用是否已经读走
+		// 下面ring_buffer_has_space就是用来判断是否有足够的空间容纳size字节数据:
+		// （tail - head + 1）& （perf_data_size(rb) - 1）>= size
+		// 如果空间无法容纳，返回0，否则返回1
+		/* rb->overwrite == 0，则说明这里的数据是不能覆盖的，因此需要看下是否空间足够 */
 		if (!rb->overwrite) {
+			/* 在rb没有溢出的场景下，检查是否有足够的空间 */
 			if (unlikely(!ring_buffer_has_space(head, tail,
 							    perf_data_size(rb),
 							    size, backward)))
@@ -211,11 +240,19 @@ __perf_output_begin(struct perf_output_handle *handle,
 		 * See perf_output_put_handle().
 		 */
 
+		/* 从后往前写，则head需要加上size的大小 */
 		if (!backward)
 			head += size;
 		else
+		/* 从前往后写，也即数据的记录方向 */
 			head -= size;
+
+	// 这里判断rb->head是否跟offset相等，如果相等，那么将head赋值给rb->head，返回offset
+	// 据此判断在计算head期间rb->head是否发生了更新
+	// 这个while循环退出后，rb->head以及head指向下一个可写的位置，offset表示head推进之前的值
 	} while (local_cmpxchg(&rb->head, offset, head) != offset);
+
+	// 到这里，rb->head表示下一个要写入的位置，而offset表示当前要写入的位置
 
 	if (backward) {
 		offset = head;
@@ -227,17 +264,33 @@ __perf_output_begin(struct perf_output_handle *handle,
 	 * none of the data stores below can be lifted up by the compiler.
 	 */
 
+	/*  */
 	if (unlikely(head - local_read(&rb->wakeup) > rb->watermark))
 		local_add(rb->watermark, &rb->wakeup);
 
+	/* page_shift用于表示ring buffer的data区的大小，即2^n * PAGE_SIZE */
 	page_shift = PAGE_SHIFT + page_order(rb);
 
+	// 计算data区的page索引号，data区有2^n个page组成，这里会计算offset对应的是哪个page
+	// 这里可以看到，head都是单调递增，导致offset此时可能已经超过缓冲区大小，需要处理wrap
 	handle->page = (offset >> page_shift) & (rb->nr_pages - 1);
+	// 计算页内偏移，同时处理了回绕
 	offset &= (1UL << page_shift) - 1;
+	/* 也即获取数据页的起始地址，加上偏移，也即记录数据的地址 */
+	// 这里会兼容两种缓冲区分配方式，一种是一页一页分配，这种方式会出现页之间的虚拟地址不连续，
+	// 通过data_pages[]数组记录每个页的地址，页的数量记录在rb->nr_pages中；第二种是调用vmalloc
+	// 一次分配完毕，这样所有这些页的虚拟地址是连续的，此时nr_pages固定设置为1，即只需要data_pages[0]
+	// 记录首地址即可，具体参考rb_alloc
+	// 如果是虚拟地址连续的情况，因为nr_pages是1，所以上面计算得到的handle->page是0，所以下面
+	// 下面就是rb->data_pages[0] + offset，从而得到要写入的地址
+	// 如果是不连续的情况，上面handle->page计算得到offset所在的page的索引，下面再得到要写入的位置
 	handle->addr = rb->data_pages[handle->page] + offset;
 	handle->size = (1UL << page_shift) - offset;
 
+	// 如果发生过因为缓冲区空间不足导致无法写入，上面会把have_lost设置为发生lost的次数
+	// 下面会往ring buffer中写入一个PERF_RECORD_LOST的记录
 	if (unlikely(have_lost)) {
+	/* 如果已经存在lost */
 		lost_event.header.size = sizeof(lost_event);
 		lost_event.header.type = PERF_RECORD_LOST;
 		lost_event.header.misc = 0;
@@ -246,6 +299,7 @@ __perf_output_begin(struct perf_output_handle *handle,
 
 		/* XXX mostly redundant; @data is already fully initializes */
 		perf_event_header__init_id(&lost_event.header, data, event);
+		//#define perf_output_put(handle, x) perf_output_copy((handle), &(x), sizeof(x))
 		perf_output_put(handle, lost_event);
 		perf_event__output_id_sample(event, handle, data);
 	}
@@ -253,6 +307,7 @@ __perf_output_begin(struct perf_output_handle *handle,
 	return 0;
 
 fail:
+	// 空间不足导致写入失败，记录这种情况发生的次数
 	local_inc(&rb->lost);
 	perf_output_put_handle(handle);
 out:
@@ -302,17 +357,21 @@ void perf_output_end(struct perf_output_handle *handle)
 	rcu_read_unlock();
 }
 
+/* 对分配的ringbuffer进行初始化 */
 static void
 ring_buffer_init(struct perf_buffer *rb, long watermark, int flags)
 {
+	/* 计算大小（byte） */
 	long max_size = perf_data_size(rb);
 
 	if (watermark)
 		rb->watermark = min(max_size, watermark);
 
+	/* 用户未传入水线值的情况下，默认为一半 */
 	if (!rb->watermark)
 		rb->watermark = max_size / 2;
 
+	/* 也即是否可覆盖写 */
 	if (flags & RING_BUFFER_WRITABLE)
 		rb->overwrite = 0;
 	else
@@ -762,6 +821,7 @@ void rb_free_aux(struct perf_buffer *rb)
 }
 
 #ifndef CONFIG_PERF_USE_VMALLOC
+/* 也即按页进行分配，需要使用data_page[]对分配的页的地址进行纪录，页的数量记录在rb->nr_pages中 */
 
 /*
  * Back perf_mmap() with regular GFP_KERNEL-0 pages.
@@ -779,48 +839,64 @@ __perf_mmap_to_page(struct perf_buffer *rb, unsigned long pgoff)
 	return virt_to_page(rb->data_pages[pgoff - 1]);
 }
 
+/* 分配一个page的空间 */
 static void *perf_mmap_alloc_page(int cpu)
 {
 	struct page *page;
 	int node;
 
+	/* 如果为特定cpu，则查找该cpu对应的node */
 	node = (cpu == -1) ? cpu : cpu_to_node(cpu);
+	/* 分配一个页 */
 	page = alloc_pages_node(node, GFP_KERNEL | __GFP_ZERO, 0);
 	if (!page)
 		return NULL;
 
+	/* 获取该page的虚拟地址 */
 	return page_address(page);
 }
 
+/* 按页释放内存 */
 static void perf_mmap_free_page(void *addr)
 {
+	/* 通过虚拟地址获取到对应的page结构体 */
 	struct page *page = virt_to_page(addr);
 
 	page->mapping = NULL;
+	/* 释放内存到伙伴系统 */
 	__free_page(page);
 }
 
+/* nr_pages：待分配的页数
+watermark：预警水线
+cpu：该perf_event对应的cpu
+flags：
+*/
 struct perf_buffer *rb_alloc(int nr_pages, long watermark, int cpu, int flags)
 {
 	struct perf_buffer *rb;
 	unsigned long size;
 	int i;
 
+	/* 计算变长 struct perf_buffer 结构体的长度（字节） */
 	size = sizeof(struct perf_buffer);
 	size += nr_pages * sizeof(void *);
 
 	if (order_base_2(size) >= PAGE_SHIFT+MAX_ORDER)
 		goto fail;
 
+	/* 分配空间 */
 	rb = kzalloc(size, GFP_KERNEL);
 	if (!rb)
 		goto fail;
 
+	/* 分配一个page的空间，用于perf_event_mmap_page 结构体保存元数据 */
 	rb->user_page = perf_mmap_alloc_page(cpu);
 	if (!rb->user_page)
 		goto fail_user_page;
 
 	for (i = 0; i < nr_pages; i++) {
+		/* 依次按页分配，保存每个页的起始地址 */
 		rb->data_pages[i] = perf_mmap_alloc_page(cpu);
 		if (!rb->data_pages[i])
 			goto fail_data_pages;
@@ -856,6 +932,7 @@ void rb_free(struct perf_buffer *rb)
 }
 
 #else
+/* 使能CONFIG_PERF_USE_VMALLOC宏，也即允许使用vmalloc的场景 */
 static struct page *
 __perf_mmap_to_page(struct perf_buffer *rb, unsigned long pgoff)
 {
@@ -868,6 +945,7 @@ __perf_mmap_to_page(struct perf_buffer *rb, unsigned long pgoff)
 
 static void perf_mmap_unmark_page(void *addr)
 {
+	/* 通过vmalloc地址获取page结构体地址 */
 	struct page *page = vmalloc_to_page(addr);
 
 	page->mapping = NULL;
@@ -879,18 +957,23 @@ static void rb_free_work(struct work_struct *work)
 	void *base;
 	int i, nr;
 
+	/* 获得rb */
 	rb = container_of(work, struct perf_buffer, work);
+	/* 要释放的空间大小 */
 	nr = data_page_nr(rb);
 
 	base = rb->user_page;
 	/* The '<=' counts in the user page. */
+	/* 对page结构体进行清空 */
 	for (i = 0; i <= nr; i++)
 		perf_mmap_unmark_page(base + (i * PAGE_SIZE));
 
+	/* 对虚拟地址及实际的物理地址空间进行释放 */
 	vfree(base);
 	kfree(rb);
 }
 
+/* 内存释放函数，通过work进行的释放 */
 void rb_free(struct perf_buffer *rb)
 {
 	schedule_work(&rb->work);
@@ -905,17 +988,20 @@ struct perf_buffer *rb_alloc(int nr_pages, long watermark, int cpu, int flags)
 	size = sizeof(struct perf_buffer);
 	size += sizeof(void *);
 
+	/* 分配perf_buffer空间 */
 	rb = kzalloc(size, GFP_KERNEL);
 	if (!rb)
 		goto fail;
 
 	INIT_WORK(&rb->work, rb_free_work);
 
+	/* 直接分配所有的内存 */
 	all_buf = vmalloc_user((nr_pages + 1) * PAGE_SIZE);
 	if (!all_buf)
 		goto fail_all_buf;
 
 	rb->user_page = all_buf;
+	/* 保存用于保存数据的起始地址 */
 	rb->data_pages[0] = all_buf + PAGE_SIZE;
 	if (nr_pages) {
 		rb->nr_pages = 1;

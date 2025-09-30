@@ -235,6 +235,7 @@ int armpmu_event_set_period(struct perf_event *event)
 	return ret;
 }
 
+/* 获取pmu在该溢出区间内的值 */
 u64 armpmu_event_update(struct perf_event *event)
 {
 	struct arm_pmu *armpmu = to_arm_pmu(event->pmu);
@@ -243,13 +244,17 @@ u64 armpmu_event_update(struct perf_event *event)
 	u64 max_period = arm_pmu_event_max_period(event);
 
 again:
+	/* 获取之前的值 */
 	prev_raw_count = local64_read(&hwc->prev_count);
+	/* 当前pmu的值 */
 	new_raw_count = armpmu->read_counter(event);
 
+	/* 更新hwc->prev_count的值为new_raw_count */
 	if (local64_cmpxchg(&hwc->prev_count, prev_raw_count,
 			     new_raw_count) != prev_raw_count)
 		goto again;
 
+	/* 计算增加的值 */
 	delta = (new_raw_count - prev_raw_count) & max_period;
 
 	local64_add(delta, &event->count);

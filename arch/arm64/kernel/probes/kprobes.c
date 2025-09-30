@@ -36,20 +36,27 @@ DEFINE_PER_CPU(struct kprobe_ctlblk, kprobe_ctlblk);
 static void __kprobes
 post_kprobe_handler(struct kprobe_ctlblk *, struct pt_regs *);
 
+/* 打桩的位置的指令为一条普通的指令，因此这里需要对打桩点指令执行后待执行的下一条指令
+的位置进行提前规划 */
 static void __kprobes arch_prepare_ss_slot(struct kprobe *p)
 {
+	/* 获取slot结构体的地址 */
 	kprobe_opcode_t *addr = p->ainsn.api.insn;
 	void *addrs[] = {addr, addr + 1};
+	/* 替换了两条指令，一条是打桩点，一条是打桩点之后的（触发单步）???? */
 	u32 insns[] = {p->opcode, BRK64_OPCODE_KPROBES_SS};
 
 	/* prepare insn slot */
+	/* 感觉像是在指定的地址填充两条对应的指令 */
 	aarch64_insn_patch_text(addrs, insns, 2);
 
+	/* 刷新指令cache */
 	flush_icache_range((uintptr_t)addr, (uintptr_t)(addr + MAX_INSN_SIZE));
 
 	/*
 	 * Needs restoring of return address after stepping xol.
 	 */
+	/* 也即保存打桩指令执行完后，也即单步调试异常返回的地址，也即桩指令后的下一条指令 */
 	p->ainsn.api.restore = (unsigned long) p->addr +
 	  sizeof(kprobe_opcode_t);
 }
@@ -73,18 +80,22 @@ static void __kprobes arch_simulate_insn(struct kprobe *p, struct pt_regs *regs)
 
 int __kprobes arch_prepare_kprobe(struct kprobe *p)
 {
+	/* 获取打桩点地址 */
 	unsigned long probe_addr = (unsigned long)p->addr;
 
 	if (probe_addr & 0x3)
 		return -EINVAL;
 
 	/* copy instruction */
+	/* 获取该地址处的指令码 */
 	p->opcode = le32_to_cpu(*p->addr);
 
+	/* 检查该地址是否在异常表中，因该是为了避免异常嵌套了 */
 	if (search_exception_tables(probe_addr))
 		return -EINVAL;
 
 	/* decode instruction */
+	/* 对该指令的类型进行判断，如果是需要模拟的，则在p->ainsn中设置对应的模拟函数 */
 	switch (arm_kprobe_decode_insn(p->addr, &p->ainsn)) {
 	case INSN_REJECTED:	/* insn not supported */
 		return -EINVAL;
@@ -94,6 +105,8 @@ int __kprobes arch_prepare_kprobe(struct kprobe *p)
 		break;
 
 	case INSN_GOOD:	/* instruction uses slot */
+		/* get_insn_slot:应该是获取一个用于保存原指令的slot
+		也即支持单步的指令，则将原打桩点的指令保存 */
 		p->ainsn.api.insn = get_insn_slot();
 		if (!p->ainsn.api.insn)
 			return -ENOMEM;
@@ -101,9 +114,12 @@ int __kprobes arch_prepare_kprobe(struct kprobe *p)
 	}
 
 	/* prepare the instruction */
+	/* 如果是普通指令，则断点后的指令也即就是下一条指令 */
 	if (p->ainsn.api.insn)
+		/*  */
 		arch_prepare_ss_slot(p);
 	else
+	/* 需要进行模拟的指令 */
 		arch_prepare_simulate(p);
 
 	return 0;
@@ -190,6 +206,7 @@ static void __kprobes clear_ss_context(struct kprobe_ctlblk *kcb)
 	kcb->ss_ctx.match_addr = 0;
 }
 
+/* 使能单步调试，并且设置regs的pc为slot中的值 */
 static void __kprobes setup_singlestep(struct kprobe *p,
 				       struct pt_regs *regs,
 				       struct kprobe_ctlblk *kcb, int reenter)
@@ -198,6 +215,7 @@ static void __kprobes setup_singlestep(struct kprobe *p,
 
 	if (reenter) {
 		save_previous_kprobe(kcb);
+		/* 标识当前核正在处理kporbe */
 		set_current_kprobe(p);
 		kcb->kprobe_status = KPROBE_REENTER;
 	} else {
@@ -209,10 +227,14 @@ static void __kprobes setup_singlestep(struct kprobe *p,
 		/* prepare for single stepping */
 		slot = (unsigned long)p->ainsn.api.insn;
 
+		/* 设置单步调试模式 */
 		set_ss_context(kcb, slot);	/* mark pending ss */
+		/* 保存中断状态 */
 		kprobes_save_local_irqflag(kcb, regs);
+		/* 修改regs寄存器中的pc为slot的值 */
 		instruction_pointer_set(regs, slot);
 	} else {
+		/* 模拟指令 */
 		/* insn simulation */
 		arch_simulate_insn(p, regs);
 	}
@@ -242,6 +264,7 @@ static int __kprobes reenter_kprobe(struct kprobe *p,
 	return 1;
 }
 
+/* post kprobe处理流程 */
 static void __kprobes
 post_kprobe_handler(struct kprobe_ctlblk *kcb, struct pt_regs *regs)
 {
@@ -327,19 +350,25 @@ static void __kprobes kprobe_handler(struct pt_regs *regs)
 {
 	struct kprobe *p, *cur_kprobe;
 	struct kprobe_ctlblk *kcb;
+	/* 获取触发异常的探测点地址 */
 	unsigned long addr = instruction_pointer(regs);
 
 	kcb = get_kprobe_ctlblk();
+	/* 标识当前kprobe运行中 */
 	cur_kprobe = kprobe_running();
 
+	/* 根据异常地址获取对应的kprobe结构体 */
 	p = get_kprobe((kprobe_opcode_t *) addr);
 
 	if (p) {
 		if (cur_kprobe) {
+			/* 判断是否重入 */
 			if (reenter_kprobe(p, regs, kcb))
 				return;
 		} else {
+			/* 对当前kprobe点进行标识 */
 			/* Probe hit */
+			/* 标识当前cpu正在处理kprobe */
 			set_current_kprobe(p);
 			kcb->kprobe_status = KPROBE_HIT_ACTIVE;
 
@@ -350,7 +379,10 @@ static void __kprobes kprobe_handler(struct pt_regs *regs)
 			 * modify the execution path and no need to single
 			 * stepping. Let's just reset current kprobe and exit.
 			 */
+			/* 调用pre_handler函数，该函数在kprobe注册的时候直接指定的用户函数，
+			并且设置单步调试模式 */
 			if (!p->pre_handler || !p->pre_handler(p, regs)) {
+				/* 设置单步调试模式，并修改regs中的pc值为slot中的值，也即打桩指令 */
 				setup_singlestep(p, regs, kcb, 0);
 			} else
 				reset_current_kprobe();
@@ -400,6 +432,7 @@ static struct break_hook kprobes_break_ss_hook = {
 	.fn = kprobe_breakpoint_ss_handler,
 };
 
+/* kprobe的断点异常处理函数 */
 static int __kprobes
 kprobe_breakpoint_handler(struct pt_regs *regs, unsigned int esr)
 {
@@ -462,6 +495,7 @@ int __kprobes arch_trampoline_kprobe(struct kprobe *p)
 	return 0;
 }
 
+/* arm64下kprobe处理函数 */
 int __init arch_init_kprobes(void)
 {
 	register_kernel_break_hook(&kprobes_break_hook);

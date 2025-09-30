@@ -1021,6 +1021,11 @@ config HAVE_ARCH_PREL32_RELOCATIONS
 	  for PCI fixup, initcalls etc which are only half the size on 64 bit
 	  architectures, and don't require runtime relocation on relocatable
 	  kernels.
+	  #如果某个架构支持基于位置的 32 位重定位（place-relative 32-bit relocations），
+	  #且其工具链（toolchain）和模块加载器（module loader）也都支持该特性，那么就
+	  #可以选择使用该选项。在这种情况下，可以在一些特殊段（如用于 PCI 修复、initcalls
+	  #等的段）中使用相对引用（relative references）。这种方式在 64 位架构上占用的空
+	  #间仅为原来的一半，并且在可重定位内核（relocatable kernels）中不需要运行时重定位。
 
 config ARCH_USE_MEMREMAP_PROT
 	bool

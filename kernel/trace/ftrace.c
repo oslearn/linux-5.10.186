@@ -1087,10 +1087,14 @@ bool is_ftrace_trampoline(unsigned long addr)
 	return ftrace_ops_trampoline(addr) != NULL;
 }
 
+/* 记录用于管理ftrace打桩点的page相关的信息 */
 struct ftrace_page {
 	struct ftrace_page	*next;
+	/* 指向用于记录ftrace条目的满足2^n大小的内存块的起始地址 */
 	struct dyn_ftrace	*records;
+	/* 记录在该records中记录的trace点信息的index */
 	int			index;
+	/* 该块内存中记录的trace点条目数 */
 	int			size;
 };
 
@@ -1505,6 +1509,7 @@ ftrace_ops_test(struct ftrace_ops *ops, unsigned long ip, void *regs)
  * This is a double for. Do not use 'break' to break out of the loop,
  * you must use a goto.
  */
+/* 遍历所有的ftrace点 */
 #define do_for_each_ftrace_rec(pg, rec)					\
 	for (pg = ftrace_pages_start; pg; pg = pg->next) {		\
 		int _____i;						\
@@ -3124,21 +3129,30 @@ static int ftrace_update_code(struct module *mod, struct ftrace_page *new_pgs)
 	if (mod)
 		rec_flags |= FTRACE_FL_DISABLED;
 
+	/* 遍历所有的ftrace_page，检查各trace点，需要时进行指令替换 */
 	for (pg = new_pgs; pg; pg = pg->next) {
 
+		/* 遍历每一个动态trace点的信息 */
 		for (i = 0; i < pg->index; i++) {
 
 			/* If something went wrong, bail without enabling anything */
 			if (unlikely(ftrace_disabled))
 				return -1;
 
+			/* 获取记录该trace点的结构体地址 */
 			p = &pg->records[i];
+			/* 设置其flag */
 			p->flags = rec_flags;
 
 			/*
 			 * Do the initial record conversion from mcount jump
 			 * to the NOP instructions.
 			 */
+			/* 将最初的记录转换从 mcount 跳转指令转换为 NOP (无操作) 指令。 */
+			/* 这里应该是有些架构下，需要在启动阶段对trace点指令从mcount的跳转执行
+			修改为等长的nop指令 */
+			/* CC_USING_NOP_MCOUNT：编译阶段是否已经使用了nop指令替换mcount
+			 ftrace_nop_initialize：进行指令替换 */
 			if (!__is_defined(CC_USING_NOP_MCOUNT) &&
 			    !ftrace_nop_initialize(mod, p))
 				break;
@@ -3154,6 +3168,8 @@ static int ftrace_update_code(struct module *mod, struct ftrace_page *new_pgs)
 	return 0;
 }
 
+/* 为ftrace分配管理动态ftrace点信息的结构体空间，也即尝试分配count个struct ftrace_page
+这里是之所以是尝试分配，是因为分配的page空间大小需要满足2^n page条件，因此可能需要进行多次分配 */
 static int ftrace_allocate_records(struct ftrace_page *pg, int count)
 {
 	int order;
@@ -3163,6 +3179,7 @@ static int ftrace_allocate_records(struct ftrace_page *pg, int count)
 	if (WARN_ON(!count))
 		return -EINVAL;
 
+	/* 计算要分配的page数 */
 	pages = DIV_ROUND_UP(count, ENTRIES_PER_PAGE);
 	order = get_count_order(pages);
 
@@ -3174,6 +3191,7 @@ static int ftrace_allocate_records(struct ftrace_page *pg, int count)
 		order--;
 
  again:
+ 	/* 分配内存 */
 	pg->records = (void *)__get_free_pages(GFP_KERNEL | __GFP_ZERO, order);
 
 	if (!pg->records) {
@@ -3184,9 +3202,12 @@ static int ftrace_allocate_records(struct ftrace_page *pg, int count)
 		goto again;
 	}
 
+	/* 计算为ftrace分配的page数 */
 	ftrace_number_of_pages += 1 << order;
+	/* 也即用于记录ftrace点的满足order要求的空间块数 */
 	ftrace_number_of_groups++;
 
+	/* 可记录的trace点条目数 */
 	cnt = (PAGE_SIZE << order) / ENTRY_SIZE;
 	pg->size = cnt;
 
@@ -3207,6 +3228,7 @@ ftrace_allocate_pages(unsigned long num_to_init)
 	if (!num_to_init)
 		return NULL;
 
+	/* 分配一个struct ftrace_page结构体空间 */
 	start_pg = pg = kzalloc(sizeof(*pg), GFP_KERNEL);
 	if (!pg)
 		return NULL;
@@ -3217,14 +3239,18 @@ ftrace_allocate_pages(unsigned long num_to_init)
 	 * waste as little space as possible.
 	 */
 	for (;;) {
+		/* 尝试为struct ftrace_page分配满足2^n大小的page，
+		因此不一定能存下所有num_to_init个的trace点信息，需要多次分配 */
 		cnt = ftrace_allocate_records(pg, num_to_init);
 		if (cnt < 0)
 			goto free_pages;
 
+		/* 剩余待分配page空间的trace点个数 */
 		num_to_init -= cnt;
 		if (!num_to_init)
 			break;
 
+		/* 分配下一个管理page的struct ftrace_page结构体 */
 		pg->next = kzalloc(sizeof(*pg), GFP_KERNEL);
 		if (!pg->next)
 			goto free_pages;
@@ -6200,14 +6226,18 @@ static int ftrace_process_locs(struct module *mod,
 	unsigned long flags = 0; /* Shut up gcc */
 	int ret = -ENOMEM;
 
+	/* 计算打桩点位置个数 */
 	count = end - start;
 
 	if (!count)
 		return 0;
 
+	/* 按地址大小进行排序 */
 	sort(start, count, sizeof(*start),
 	     ftrace_cmp_ips, NULL);
 
+	/* 为count个trace点分配struct ftrace_page管理结构体
+	以及记录trace点信息的struct dyn_ftrace空间 */
 	start_pg = ftrace_allocate_pages(count);
 	if (!start_pg)
 		return -ENOMEM;
@@ -6239,6 +6269,7 @@ static int ftrace_process_locs(struct module *mod,
 	p = start;
 	pg = start_pg;
 	while (p < end) {
+		/* 获取一个trace点的地址信息 */
 		addr = ftrace_call_adjust(*p++);
 		/*
 		 * Some architecture linkers will pad between
@@ -6249,6 +6280,7 @@ static int ftrace_process_locs(struct module *mod,
 		if (!addr)
 			continue;
 
+		/* 如果该ftrace_page中已经记录满，则切换到下一个ftrace_page中记录 */
 		if (pg->index == pg->size) {
 			/* We should have allocated enough */
 			if (WARN_ON(!pg->next))
@@ -6870,26 +6902,31 @@ void __init ftrace_init(void)
 	int ret;
 
 	local_irq_save(flags);
+	/* arm64下该函数为NULL */
 	ret = ftrace_dyn_arch_init();
 	local_irq_restore(flags);
 	if (ret)
 		goto failed;
 
+	/* 计算打桩点的个数 */
 	count = __stop_mcount_loc - __start_mcount_loc;
 	if (!count) {
 		pr_info("ftrace: No functions to be traced?\n");
 		goto failed;
 	}
 
+	/* [    0.000000] ftrace: allocating 54667 entries in 214 pages */
 	pr_info("ftrace: allocating %ld entries in %ld pages\n",
 		count, DIV_ROUND_UP(count, ENTRIES_PER_PAGE));
 
 	last_ftrace_enabled = ftrace_enabled = 1;
 
+	/*  */
 	ret = ftrace_process_locs(NULL,
 				  __start_mcount_loc,
 				  __stop_mcount_loc);
 
+	/* [    0.000000] ftrace: allocated 214 pages with 5 groups */
 	pr_info("ftrace: allocated %ld pages with %ld groups\n",
 		ftrace_number_of_pages, ftrace_number_of_groups);
 

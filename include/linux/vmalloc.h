@@ -48,7 +48,7 @@ struct notifier_block;		/* in notifier.h */
 #define IOREMAP_MAX_ORDER	(7 + PAGE_SHIFT)	/* 128 pages */
 #endif
 
-/* 该架构体记录了虚拟地址与物理地址对应的一块内存 */
+/* 该结构体记录了虚拟地址与物理地址对应的一块内存 */
 struct vm_struct {
 	/* 用于将一个的vm区间按地址循序进行串联起来 */
 	struct vm_struct	*next;
@@ -58,7 +58,7 @@ struct vm_struct {
 	unsigned long		size;
 	unsigned long		flags;
 	/* 依次保存具体分配的page，该数组空间通过kmalloc分配 */
-	/* 数组指针，用于保存page的地址，也即虚拟地址连续，但是物理地址可能是按page离散的 */
+	/* 数组指针，用于保存struct page结构体的地址，也即虚拟地址连续，但是物理地址可能是按page离散的 */
 	struct page		**pages;
 	/* 实际的物理pages数 */
 	unsigned int		nr_pages;

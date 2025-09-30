@@ -317,13 +317,16 @@ struct vm_userfaultfd_ctx {};
 struct vm_area_struct {
 	/* The first cache line has the info for VMA tree walking. */
 
+	/* 该虚拟地址区间对应的起始与结束地址 */
 	unsigned long vm_start;		/* Our start address within vm_mm. */
 	unsigned long vm_end;		/* The first byte after our end address
 					   within vm_mm. */
 
 	/* linked list of VM areas per task, sorted by address */
+	/* 用于vma形成形成双向链表 */
 	struct vm_area_struct *vm_next, *vm_prev;
 
+	/* 红黑树管理 */
 	struct rb_node vm_rb;
 
 	/*
@@ -336,13 +339,28 @@ struct vm_area_struct {
 
 	/* Second cache line starts here. */
 
+	/* 执行该vma对应的mm */
 	struct mm_struct *vm_mm;	/* The address space we belong to. */
 
 	/*
 	 * Access permissions of this VMA.
 	 * See vmf_insert_mixed_prot() for discussion.
 	 */
+	/* 内存管理结构中页这一级别的访问控制权限，直接应用在底层页表中
+	也即页表中关于内存页的访问权限就是由 `vm_page_prot` 决定的 */
 	pgprot_t vm_page_prot;
+	/* 偏向于整个虚拟内存区域的访问权限以及行为规范。描述的是虚拟内存区域中的整体信息 */
+/* 
+- VM_READ，VM_WRITE，VM_EXEC 定义了虚拟内存区域是否可以被读取，写入，执行等权限。
+	- 比如代码段这块内存区域的权限是可读，可执行，但是不可写。数据段具有可读可写的权限但是不可执行。堆则具有可读可写，可执行的权限
+	（Java 中的字节码存储在堆中，所以需要可执行权限），栈一般是可读可写的权限，一般很少有可执行权限。而文件映射与匿名映射区存放了共享链接库，所以也需要可执行的权限。
+- VM_SHARD 用于指定这块虚拟内存区域映射的物理内存是否可以在多进程之间共享，以便完成进程间通讯。
+	- 设置这个值即为 mmap 的共享映射，不设置的话则为私有映射。这个等后面我们讲到 mmap 的相关实现时还会再次提起。
+- VM_IO 的设置表示这块虚拟内存区域可以映射至设备 IO 空间中。通常在设备驱动程序执行 mmap 进行 IO 空间映射时才会被设置。
+- VM_RESERVED 的设置表示在内存紧张的时候，这块虚拟内存区域非常重要，不能被换出到磁盘中。
+- VM_SEQ_READ 的设置用来暗示内核，应用程序对这块虚拟内存区域的读取是会采用顺序读的方式进行，内核会根据实际情况决定预读后续的内存页数，以便加快下次顺序访问速度。
+- VM_RAND_READ 的设置会暗示内核，应用程序会对这块虚拟内存区域进行随机读取，内核则会根据实际情况减少预读的内存页数甚至停止预读。
+*/
 	unsigned long vm_flags;		/* Flags, see mm.h. */
 
 	/*
@@ -362,6 +380,7 @@ struct vm_area_struct {
 	 */
 	struct list_head anon_vma_chain; /* Serialized by mmap_lock &
 					  * page_table_lock */
+	/* 匿名映射管理 */
 	struct anon_vma *anon_vma;	/* Serialized by page_table_lock */
 
 	/* Function pointers to deal with this struct. */
@@ -371,9 +390,11 @@ struct vm_area_struct {
 	const struct vm_operations_struct *vm_ops;
 
 	/* Information about our backing store: */
+	/* 被映射进虚拟内存中的文件内容在文件中的偏移 */
 	unsigned long vm_pgoff;		/* Offset (within vm_file) in PAGE_SIZE
 					   units */
 	/* 如果是文件映射，这里应该是指向的文件，如果是匿名映射，这里应该是为nULL */
+	/* 用于管理被映射的文件 */
 	struct file * vm_file;		/* File we map to (can be NULL). */
 	void * vm_private_data;		/* was vm_pte (shared mem) */
 
@@ -505,12 +526,18 @@ struct mm_struct {
 		unsigned long hiwater_rss; /* High-watermark of RSS usage */
 		unsigned long hiwater_vm;  /* High-water virtual memory usage */
 
-		/* 已使用的地址空间总和 */
+		/* 下面的变量均表示的是进程虚拟内存空间中虚拟内存的使用情况 */
+		/* 已使用的虚拟地址空间总和，这里只是建立映射的内存大小，非实际分配的物理内存空间大小 */
 		unsigned long total_vm;	   /* Total pages mapped */
+		/* 锁定，不能被swap到磁盘的内存页大小 */
 		unsigned long locked_vm;   /* Pages that have PG_mlocked set */
+		/* 即不能换出也不能移动的内存页总数 */
 		atomic64_t    pinned_vm;   /* Refcount permanently increased */
+		/* 数据段映射的内存页数量 */
 		unsigned long data_vm;	   /* VM_WRITE & ~VM_SHARED & ~VM_STACK */
+		/* 代码中存放可执行文件的内存页总数 */
 		unsigned long exec_vm;	   /* VM_EXEC & ~VM_WRITE & ~VM_STACK */
+		/* 栈映射的内存页总数 */
 		unsigned long stack_vm;	   /* VM_STACK */
 		unsigned long def_flags;
 

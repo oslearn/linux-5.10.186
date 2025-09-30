@@ -16,11 +16,17 @@
  */
 
 /* Policies */
+/* numa下的内存分配策略 */
 enum {
+	/*  */
 	MPOL_DEFAULT,
+	/* 优先在指定节点分配，否则选择离指定节点最近的节点分配 */
 	MPOL_PREFERRED,
+	/* 必须在绑定的节点分配，如果内存不足，则进行swap */
 	MPOL_BIND,
+	/* 本地和远程均可 */
 	MPOL_INTERLEAVE,
+	/* 优先在本地分配，不足时可在远程节点分配 */
 	MPOL_LOCAL,
 	MPOL_MAX,	/* always last member of enum */
 };

@@ -725,6 +725,17 @@ void trace_event_read_unlock(void)
  *
  * Returns the event type number or zero on error.
  */
+/**
+
+register_trace_event - 注册事件类型的输出处理
+@event: 要注册的事件类型
+事件类型存储在一个哈希表中，该哈希表用于查找打印事件的方法。
+如果 @event->type 已经设置，则使用该指定的类型；否则，将自动分配一个类型。
+如果您自行指定类型，请务必将其添加到 trace.h 文件中的 trace_type 枚举中，
+以避免与动态分配的类型发生冲突。
+返回事件类型编号，出错时返回 0。 */
+
+/* 对指定事件注册probe函数 */
 int register_trace_event(struct trace_event *event)
 {
 	unsigned key;
@@ -745,6 +756,7 @@ int register_trace_event(struct trace_event *event)
 
 		if (next_event_type > TRACE_EVENT_TYPE_MAX) {
 
+			/* 分配一个事件类型 */
 			event->type = trace_search_list(&list);
 			if (!event->type)
 				goto out;
@@ -770,6 +782,7 @@ int register_trace_event(struct trace_event *event)
 			goto out;
 	}
 
+	/* 设置默认处理函数 */
 	if (event->funcs->trace == NULL)
 		event->funcs->trace = trace_nop_print;
 	if (event->funcs->raw == NULL)
@@ -781,6 +794,9 @@ int register_trace_event(struct trace_event *event)
 
 	key = event->type & (EVENT_HASHSIZE - 1);
 
+	/* 将该事件加入到hash表中 */
+	/* 最后会根据分配到的 type 作为 key 将事件存储到 event_hash hash 表中，后续创建 events 目录，
+	和用户工具设置事件均通过该 type 快速索引到事件 */
 	hlist_add_head(&event->node, &event_hash[key]);
 
 	ret = event->type;

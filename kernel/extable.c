@@ -50,6 +50,7 @@ struct exception_table_entry *search_kernel_exception_table(unsigned long addr)
 }
 
 /* Given an address, look for it in the exception tables. */
+/* 检查该地址是否在异常表中 */
 const struct exception_table_entry *search_exception_tables(unsigned long addr)
 {
 	const struct exception_table_entry *e;

@@ -1125,6 +1125,7 @@ struct task_struct {
 #endif
 #ifdef CONFIG_NUMA
 	/* Protected by alloc_lock: */
+	/* 支持应用程序调用set_mempolicy接口设置内存分配策略 */
 	struct mempolicy		*mempolicy;
 	short				il_prev;
 	short				pref_node_fork;
@@ -1876,6 +1877,7 @@ static inline int _cond_resched(void) { return 0; }
 
 extern int __cond_resched_lock(spinlock_t *lock);
 
+/* 会执行调度点检查？ */
 #define cond_resched_lock(lock) ({				\
 	___might_sleep(__FILE__, __LINE__, PREEMPT_LOCK_OFFSET);\
 	__cond_resched_lock(lock);				\

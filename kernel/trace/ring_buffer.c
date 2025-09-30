@@ -270,6 +270,7 @@ rb_event_data(struct ring_buffer_event *event)
  * ring_buffer_event_data - return the data of the event
  * @event: the event to get the data from
  */
+/* 返回event结构体中用于保存common信息的起始地址 */
 void *ring_buffer_event_data(struct ring_buffer_event *event)
 {
 	return rb_event_data(event);
@@ -3498,6 +3499,9 @@ rb_reserve_next_event(struct trace_buffer *buffer,
  * Must be paired with ring_buffer_unlock_commit, unless NULL is returned.
  * If NULL is returned, then nothing has been allocated or locked.
  */
+/* 
+从指定的buffer中预留length长度
+这里的len仅是data的长度，不包括event的头部长度 */
 struct ring_buffer_event *
 ring_buffer_lock_reserve(struct trace_buffer *buffer, unsigned long length)
 {
@@ -3527,6 +3531,7 @@ ring_buffer_lock_reserve(struct trace_buffer *buffer, unsigned long length)
 	if (unlikely(trace_recursive_lock(cpu_buffer)))
 		goto out;
 
+	/* 这里在进行空间分配的时候会包括struct ring_buffer_event 需要的空间，内部会根据需要进行增加 */
 	event = rb_reserve_next_event(buffer, cpu_buffer, length);
 	if (!event)
 		goto out_unlock;

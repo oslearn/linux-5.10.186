@@ -95,6 +95,7 @@
 unsigned long max_mapnr;
 EXPORT_SYMBOL(max_mapnr);
 
+/* 该地址应该是memmap，也即保存page结构体的起始地址 */
 struct page *mem_map;
 EXPORT_SYMBOL(mem_map);
 #endif
