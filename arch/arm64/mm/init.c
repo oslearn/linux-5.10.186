@@ -87,6 +87,7 @@ EXPORT_SYMBOL(memstart_addr);
  * range for shrinking its size via /sys/kernel/kexec_crash_size interface.
  */
 #if IS_ENABLED(CONFIG_ZONE_DMA) || IS_ENABLED(CONFIG_ZONE_DMA32)
+/* 也即dma区域的物理地址最大值限制 */
 phys_addr_t __ro_after_init arm64_dma_phys_limit;
 #else
 phys_addr_t __ro_after_init arm64_dma_phys_limit = PHYS_MASK + 1;
@@ -230,7 +231,7 @@ static phys_addr_t __init max_zone_phys(unsigned int zone_bits)
 }
 
 /**
- * min：内存最小pfn
+ * min：memblock中物理内存最小pfn
  * max:内存最大pfn
 */
 static void __init zone_sizes_init(unsigned long min, unsigned long max)
@@ -244,10 +245,10 @@ static void __init zone_sizes_init(unsigned long min, unsigned long max)
 	/* 这里返回最大物理地址 */
 	acpi_zone_dma_bits = fls64(acpi_iort_dma_get_max_cpu_address());
 	dt_zone_dma_bits = fls64(of_dma_get_max_cpu_address(NULL));
-	/* 获取dma的最高地址位数 */
+	/* 获取dma的最高地址位数，由于这里再设备树以及acpi中均获取不到，因此默认采用32位大小，也即4G */
 	zone_dma_bits = min3(32U, dt_zone_dma_bits, acpi_zone_dma_bits);
 	arm64_dma_phys_limit = max_zone_phys(zone_dma_bits);
-	/* 保存该区间的地址限制 */
+	/* 保存该区间的地址限制 也即最大值 */
 	max_zone_pfns[ZONE_DMA] = PFN_DOWN(arm64_dma_phys_limit);
 #endif
 #ifdef CONFIG_ZONE_DMA32
@@ -525,6 +526,8 @@ void __init bootmem_init(void)
 	 * done after the fixed reservations
 	 */
 	/* sparse_init() 尝试从内存块中分配内存，因此必须在固定区域保留之后进行 */
+
+	/* 初始化struct mem_section数组，对各node的分配struct page结构体空间 */
 	sparse_init();
 	zone_sizes_init(min, max);
 

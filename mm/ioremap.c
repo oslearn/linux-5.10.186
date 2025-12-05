@@ -220,6 +220,15 @@ static inline int ioremap_p4d_range(pgd_t *pgd, unsigned long addr,
 	return 0;
 }
 
+/* 
+对指定的虚拟地址与物理地址在页表中建立映射
+
+addr：虚拟地址
+end：虚拟地址结束地址
+phys_addr：对应的物理地址
+prot：页表项权限
+
+*/
 int ioremap_page_range(unsigned long addr,
 		       unsigned long end, phys_addr_t phys_addr, pgprot_t prot)
 {
@@ -242,6 +251,7 @@ int ioremap_page_range(unsigned long addr,
 			break;
 	} while (pgd++, phys_addr += (next - addr), addr = next, addr != end);
 
+	/* 架构相关，arm64中似乎没有使用 */
 	flush_cache_vmap(start, end);
 
 	if (mask & ARCH_PAGE_TABLE_SYNC_MASK)

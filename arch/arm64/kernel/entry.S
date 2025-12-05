@@ -881,7 +881,9 @@ SYM_CODE_START_LOCAL(ret_to_user)
 #ifdef CONFIG_TRACE_IRQFLAGS
 	bl	trace_hardirqs_off
 #endif
+	/* 获取任务结构体中的struct task_struct->thread_info.flags */
 	ldr	x19, [tsk, #TSK_TI_FLAGS]
+	/* 检查是否存在work需要进行处理 */
 	and	x2, x19, #_TIF_WORK_MASK
 	cbnz	x2, work_pending
 finish_ret_to_user:
@@ -900,6 +902,7 @@ finish_ret_to_user:
 work_pending:
 	mov	x0, sp				// 'regs'
 	mov	x1, x19
+	/* 执行包括信号处理等工作？？ */
 	bl	do_notify_resume
 	ldr	x19, [tsk, #TSK_TI_FLAGS]	// re-check for single-step
 	b	finish_ret_to_user

@@ -305,7 +305,9 @@ extern phys_addr_t __phys_addr_symbol(unsigned long x);
 #define __phys_addr_symbol(x)	__pa_symbol_nodebug(x)
 #endif /* CONFIG_DEBUG_VIRTUAL */
 
+/* 将物理地址转换为线性虚拟地址空间   需要注意的是这里的PAGE_OFFSET，也即加上了偏移 */
 #define __phys_to_virt(x)	((unsigned long)((x) - PHYS_OFFSET) | PAGE_OFFSET)
+/* 将物理地址转换为对内核镜像映射的偏移地址，也即在init_pg_dir中映射的虚拟地址 */
 #define __phys_to_kimg(x)	((unsigned long)((x) + kimage_voffset))
 
 /*

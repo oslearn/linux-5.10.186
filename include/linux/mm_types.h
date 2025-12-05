@@ -387,6 +387,7 @@ struct vm_area_struct {
 	/* 针对该虚拟地址区间的操作函数 */
 	/* 其内部可引出所有针对这个区域可以使用的系统调用函数。这样，进程对某一虚
 	拟内存区域的任何操作需要用到的信息，都可以从vm_area_struct中获得 */
+	/* 当对该虚拟内存进行操作时的操作函数 */
 	const struct vm_operations_struct *vm_ops;
 
 	/* Information about our backing store: */

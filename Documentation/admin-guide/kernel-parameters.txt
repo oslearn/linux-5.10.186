@@ -4644,6 +4644,8 @@
 			Reserve I/O ports or memory so the kernel won't use
 			them.  If <base> is less than 0x10000, the region
 			is assumed to be I/O ports; otherwise it is memory.
+			感觉像是用于保留指定的内存预取，会在resouce中对该区域记录为reserve
+			如果该地址区间小于 0x10000（64k）,则为io port
 
 	reservetop=	[X86-32]
 			Format: nn[KMG]

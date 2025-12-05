@@ -731,8 +731,12 @@ static void setup_return(struct pt_regs *regs, struct k_sigaction *ka,
 {
 	__sigrestore_t sigtramp;
 
+	/* 设置寄存器reg0/sp/fp/lr/pc
+	其中pc指向信号处理函数
+	 */
 	regs->regs[0] = usig;
 	regs->sp = (unsigned long)user->sigframe;
+	/* fp */
 	regs->regs[29] = (unsigned long)&user->next_frame->fp;
 	regs->pc = (unsigned long)ka->sa.sa_handler;
 
@@ -758,13 +762,22 @@ static void setup_return(struct pt_regs *regs, struct k_sigaction *ka,
 	if (ka->sa.sa_flags & SA_RESTORER)
 		sigtramp = ka->sa.sa_restorer;
 	else
+		/* 设置lr为VDSO_sigtramp */
 		sigtramp = VDSO_SYMBOL(current->mm->context.vdso, sigtramp);
 
+	/* 也即返回值为 */
 	regs->regs[30] = (unsigned long)sigtramp;
 }
 
+
+/* 
+usig：要处理的信号
+ksig：信号相关信息
+set：
+set：上下文信息
+*/
 static int setup_rt_frame(int usig, struct ksignal *ksig, sigset_t *set,
-			  struct pt_regs *regs)
+			  struct pt_regs *set)
 {
 	struct rt_sigframe_user_layout user;
 	struct rt_sigframe __user *frame;
@@ -772,6 +785,7 @@ static int setup_rt_frame(int usig, struct ksignal *ksig, sigset_t *set,
 
 	fpsimd_signal_preserve_current_state();
 
+	/* 从用户空间栈中分配一个re_sigframe大小的空间 */
 	if (get_sigframe(&user, ksig, regs))
 		return 1;
 
@@ -780,6 +794,7 @@ static int setup_rt_frame(int usig, struct ksignal *ksig, sigset_t *set,
 	__put_user_error(0, &frame->uc.uc_flags, err);
 	__put_user_error(NULL, &frame->uc.uc_link, err);
 
+	/* 将原来的用户态的寄存器值，也即上下文信息保存到新分配的frame中 */
 	err |= __save_altstack(&frame->uc.uc_stack, regs->sp);
 	err |= setup_sigframe(&user, regs, set);
 	if (err == 0) {
@@ -822,6 +837,7 @@ static void handle_signal(struct ksignal *ksig, struct pt_regs *regs)
 		else
 			ret = compat_setup_frame(usig, ksig, oldset, regs);
 	} else {
+		/* 信号处理 */
 		ret = setup_rt_frame(usig, ksig, oldset, regs);
 	}
 
@@ -848,6 +864,7 @@ static void do_signal(struct pt_regs *regs)
 	unsigned long continue_addr = 0, restart_addr = 0;
 	int retval = 0;
 	struct ksignal ksig;
+	/* 判断本地处理是否为系统调用后退出流程 */
 	bool syscall = in_syscall(regs);
 
 	/*
@@ -861,6 +878,7 @@ static void do_signal(struct pt_regs *regs)
 		/*
 		 * Avoid additional syscall restarting via ret_to_user.
 		 */
+		/* 清除系统调用号  regs->syscallno = NO_SYSCALL; } */
 		forget_syscall(regs);
 
 		/*
@@ -882,6 +900,7 @@ static void do_signal(struct pt_regs *regs)
 	 * Get the signal to deliver. When running under ptrace, at this point
 	 * the debugger may change all of our registers.
 	 */
+	/*  */
 	if (get_signal(&ksig)) {
 		/*
 		 * Depending on the signal settings, we may need to revert the
@@ -897,6 +916,7 @@ static void do_signal(struct pt_regs *regs)
 			regs->pc = continue_addr;
 		}
 
+		/* 处理信号 */
 		handle_signal(&ksig, regs);
 		return;
 	}
@@ -938,7 +958,9 @@ asmlinkage void do_notify_resume(struct pt_regs *regs,
 					       (void __user *)NULL, current);
 			}
 
+			/* 检查是否存在信号需要处理 */
 			if (thread_flags & (_TIF_SIGPENDING | _TIF_NOTIFY_SIGNAL))
+				/* 调用信号处理函数 */
 				do_signal(regs);
 
 			if (thread_flags & _TIF_NOTIFY_RESUME) {

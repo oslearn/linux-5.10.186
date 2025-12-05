@@ -103,6 +103,7 @@ static inline pud_t *pud_offset(p4d_t *p4d, unsigned long address)
 #define pud_offset pud_offset
 #endif
 
+/* 获得对应pgd条目的指针 */
 static inline pgd_t *pgd_offset_pgd(pgd_t *pgd, unsigned long address)
 {
 	return (pgd + pgd_index(address));
@@ -122,6 +123,7 @@ static inline pgd_t *pgd_offset_pgd(pgd_t *pgd, unsigned long address)
  * of a process's
  */
 #ifndef pgd_offset_k
+/* 获取init_mm.pgd中address对应的表项 */
 #define pgd_offset_k(address)		pgd_offset(&init_mm, (address))
 #endif
 
@@ -595,6 +597,7 @@ static inline int pgd_same(pgd_t pgd_a, pgd_t pgd_b)
 	set_p4d(p4dp, p4d); \
 })
 
+/* 在4级页表的指定条目中设置指定表项的值 */
 #define set_pgd_safe(pgdp, pgd) \
 ({ \
 	WARN_ON_ONCE(pgd_present(*pgdp) && !pgd_same(*pgdp, pgd)); \

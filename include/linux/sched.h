@@ -976,12 +976,15 @@ struct task_struct {
 	struct nsproxy			*nsproxy;
 
 	/* Signal handlers: */
+	/* 该task的信号 信息 */
 	struct signal_struct		*signal;
+	/* 信号处理函数相关信息 */
 	struct sighand_struct __rcu		*sighand;
 	sigset_t			blocked;
 	sigset_t			real_blocked;
 	/* Restored if set_restore_sigmask() was used: */
 	sigset_t			saved_sigmask;
+	/* 当前task上pending的信号列表 */
 	struct sigpending		pending;
 	unsigned long			sas_ss_sp;
 	size_t				sas_ss_size;

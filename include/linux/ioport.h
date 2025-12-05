@@ -17,7 +17,10 @@
  * Resources are tree-like, allowing
  * nesting etc..
  */
+/* 感觉像是系统资源树，针对的是系统的物理内存地址空间 */
+/* Linux设计了一个通用的数据结构resource来描述各种I/O资源（如：I/O端口、外设内存、DMA和IRQ等）。 */
 struct resource {
+	/* 起始与结束地址 */
 	resource_size_t start;
 	resource_size_t end;
 	const char *name;
@@ -231,8 +234,18 @@ static inline bool resource_contains(struct resource *r1, struct resource *r2)
 
 
 /* Convenience shorthand with allocation */
+/* ioport resource分配 */
+/* 使用I/O端口首先要申请, 申请I/O端口的函数是request_region，对I/O端口的请求是让内核知道你要访问该端口,内核并让你独占该端口 */
+/* 对I/O端口的操作，CPU通过设立专门的I/O指令（如X86的IN和OUT指令）来访问这一空间中的地址单元（也即I/O端口） */
 #define request_region(start,n,name)		__request_region(&ioport_resource, (start), (n), (name), 0)
 #define request_muxed_region(start,n,name)	__request_region(&ioport_resource, (start), (n), (name), IORESOURCE_MUXED)
+/* iomem resource分配 */
+/* 
+使用I/O memory首先要申请,申请I/O memory的函数是request_mem_region，I/O 内存区必须在使用前分配，
+然后才能映射。request_mem_region函数并没有做映射工作，主要是申请一块busy resource region。
+完成映射工作的主要还是ioremap函数，ioremap主要是检查传入地址的合法性，建立页表（包括访问权限），完成物理地址到虚拟地址的转换。
+
+ */
 #define __request_mem_region(start,n,name, excl) __request_region(&iomem_resource, (start), (n), (name), excl)
 #define request_mem_region(start,n,name) __request_region(&iomem_resource, (start), (n), (name), 0)
 #define request_mem_region_exclusive(start,n,name) \
@@ -297,6 +310,7 @@ walk_iomem_res_desc(unsigned long desc, unsigned long flags, u64 start, u64 end,
 		    void *arg, int (*func)(struct resource *, void *));
 
 /* True if any part of r1 overlaps r2 */
+/* 判断是否存在交集 */
 static inline bool resource_overlaps(struct resource *r1, struct resource *r2)
 {
        return (r1->start <= r2->end && r1->end >= r2->start);

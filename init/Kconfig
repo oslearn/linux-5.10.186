@@ -1605,6 +1605,7 @@ config SIGNALFD
 	help
 	  Enable the signalfd() system call that allows to receive signals
 	  on a file descriptor.
+	  # 使能只当系统调用，以通过文件描述符接收信号？？
 
 	  If unsure, say Y.
 
@@ -1815,6 +1816,9 @@ config RSEQ
 	  speeds up getting the current CPU number from user-space,
 	  as well as an ABI to speed up user-space operations on
 	  per-CPU data.
+	  # 启用可重启序列系统调用 (restartable sequences system call)。它为当前 CPU 号
+	  # 值提供了一个用户空间缓存，这可以加快从用户空间获取当前 CPU 号的速度，并提供一个
+	  # ABI (应用程序二进制接口) 以加速用户空间对每 CPU 数据的操作。
 
 	  If unsure, say Y.
 

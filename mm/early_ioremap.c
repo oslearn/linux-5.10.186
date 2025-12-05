@@ -77,6 +77,7 @@ static unsigned long slot_virt[FIX_BTMAPS_SLOTS] __initdata;
 
 /* early ioremap初始化函数
 初始化完成后，early_ioremap和early_iounmap就可以使用了 */
+/*  */
 void __init early_ioremap_setup(void)
 {
 	int i;

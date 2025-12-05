@@ -610,7 +610,7 @@ static __always_inline void *kmalloc_node(size_t size, gfp_t flags, int node)
  * @size: element size.
  * @flags: the type of memory to allocate (see kmalloc).
  */
-/* 分配 n*size 大小的内存空间 */
+/* 为数组分配空间：分配 n*size 大小的内存空间，均是从slab中进行的分配 */
 static inline void *kmalloc_array(size_t n, size_t size, gfp_t flags)
 {
 	size_t bytes;

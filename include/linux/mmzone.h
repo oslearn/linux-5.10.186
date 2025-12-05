@@ -94,11 +94,16 @@ extern int page_group_by_mobility_disabled;
 
 #define MIGRATETYPE_MASK ((1UL << PB_migratetype_bits) - 1)
 
+/* 获取该page块对应的迁移类型 */
 #define get_pageblock_migratetype(page)					\
 	get_pfnblock_flags_mask(page, page_to_pfn(page), MIGRATETYPE_MASK)
 
+/* 每个zone结构体中含有一个该结构体的数组，数组大小与order一致
+也就每个zone中每个order具有一个该结构体 */
 struct free_area {
+	/* 每个迁移类型一个链表 */
 	struct list_head	free_list[MIGRATE_TYPES];
+	/* 该order下所有迁移类型的总的剩余空间大小 */
 	unsigned long		nr_free;
 };
 
@@ -148,39 +153,63 @@ enum numa_stat_item {
 enum zone_stat_item {
 	/* First 128 byte cacheline (assuming 64 bit words) */
 	/* 空闲page页数 */
+	/* 系统当前可用的空闲页数量 */
 	NR_FREE_PAGES,
 	NR_ZONE_LRU_BASE, /* Used only for compaction and reclaim retry */
+	/* 所有zone统计的非活跃的匿名页数之和 */
 	NR_ZONE_INACTIVE_ANON = NR_ZONE_LRU_BASE,
+	/* 所有zone统计的活跃的匿名页数之和 */
 	NR_ZONE_ACTIVE_ANON,
+	/* 所有zone统计的非活跃的文件页数之和 */
 	NR_ZONE_INACTIVE_FILE,
+	/* 所有zone统计的活跃的文件页数之和 */
 	NR_ZONE_ACTIVE_FILE,
+	/* 所有zone统计的不可释放的页数之和 */
 	NR_ZONE_UNEVICTABLE,
+	/* 脏页、回写页和不稳定页的数量 */
 	NR_ZONE_WRITE_PENDING,	/* Count of dirty, writeback and unstable pages */
+	/* mlock的页数 */
 	NR_MLOCK,		/* mlock()ed pages found and moved off LRU */
+	/* 分配给页表的页数 */
 	NR_PAGETABLE,		/* used for pagetables */
 	/* Second 128 byte cacheline */
+	/* dma缓存区页数量 */
 	NR_BOUNCE,
 #if IS_ENABLED(CONFIG_ZSMALLOC)
 	NR_ZSPAGES,		/* allocated in zsmalloc */
 #endif
+	/* 可用CMA页面的数量 */
 	NR_FREE_CMA_PAGES,
 	NR_VM_ZONE_STAT_ITEMS };
 
 enum node_stat_item {
 	NR_LRU_BASE,
+	/* 所有node统计的非活跃的匿名页数之和 */
 	NR_INACTIVE_ANON = NR_LRU_BASE, /* must match order of LRU_[IN]ACTIVE */
+	/* 活跃的匿名页数之和 */
 	NR_ACTIVE_ANON,		/*  "     "     "   "       "         */
+	/* 非活跃的文件页数之和 */
 	NR_INACTIVE_FILE,	/*  "     "     "   "       "         */
+	/* 非活跃的文件页数之和 */
 	NR_ACTIVE_FILE,		/*  "     "     "   "       "         */
+	/* 不可释放的页数之和 */
 	NR_UNEVICTABLE,		/*  "     "     "   "       "         */
+	/* 可回收 slab 缓存对象占用的页数。已经分配出去的reclaimable slab object的内存大小. */
 	NR_SLAB_RECLAIMABLE_B,
+	/*  不可回收 slab 缓存对象占用的页数。已经分配出去的unreclaimable slab object的内存大小*/
 	NR_SLAB_UNRECLAIMABLE_B,
+	/* 匿名 lru 的临时隔离页面 */
 	NR_ISOLATED_ANON,	/* Temporary isolated pages from anon lru */
+	/* 文件 lru 的临时隔离页面 */
 	NR_ISOLATED_FILE,	/* Temporary isolated pages from file lru */
+	
 	WORKINGSET_NODES,
+	/* 先前被驱逐的页面的重新fault缺页异常的次数 */
 	WORKINGSET_REFAULT_BASE,
 	WORKINGSET_REFAULT_ANON = WORKINGSET_REFAULT_BASE,
+	/*  */
 	WORKINGSET_REFAULT_FILE,
+	/*  */
 	WORKINGSET_ACTIVATE_BASE,
 	WORKINGSET_ACTIVATE_ANON = WORKINGSET_ACTIVATE_BASE,
 	WORKINGSET_ACTIVATE_FILE,
@@ -341,8 +370,11 @@ enum zone_watermarks {
 #define wmark_pages(z, i) (z->_watermark[i] + z->watermark_boost)
 
 struct per_cpu_pages {
+	/* 当前缓存数 */
 	int count;		/* number of pages in the list */
+	/* 排空的阈值水线 */
 	int high;		/* high watermark, emptying needed */
+	/*  */
 	int batch;		/* chunk size for buddy add/remove */
 
 	/* Lists of pages, one per migrate type stored on the pcp-lists */
@@ -572,9 +604,11 @@ struct zone {
 	atomic_long_t		managed_pages;
 	/* 表示当前内存区域覆盖的物理页面数量，包括未被分配或未使用的内存页
 	在calculate_node_totalpages中进行的初始化，初始化值为该zone区间的总pfn数 */
+	/* 含空洞 */
 	unsigned long		spanned_pages;
 	/* 表示当前内存区域内实际存在并可用的物理页面数量。这些页面是经过初始化且可以访问的页面
 	在calculate_node_totalpages中进行的初始化，初始化值为可用的内存 */
+	/* 不含空洞 */
 	unsigned long		present_pages;
 
 	const char		*name;
@@ -1335,6 +1369,7 @@ static inline unsigned long section_nr_to_pfn(unsigned long sec)
 
 struct mem_section_usage {
 #ifdef CONFIG_SPARSEMEM_VMEMMAP
+	/* unsigned long name[BITS_TO_LONGS(bits)] */
 	DECLARE_BITMAP(subsection_map, SUBSECTIONS_PER_SECTION);
 #endif
 	/* See declaration of similar field in struct zone */
@@ -1544,12 +1579,15 @@ static inline int pfn_section_valid(struct mem_section *ms, unsigned long pfn)
 #endif
 
 #ifndef CONFIG_HAVE_ARCH_PFN_VALID
+/* 判断该pfn是否有效 */
 static inline int pfn_valid(unsigned long pfn)
 {
 	struct mem_section *ms;
 
+	/* 通过pfn获取section number */
 	if (pfn_to_section_nr(pfn) >= NR_MEM_SECTIONS)
 		return 0;
+	/* 获取section 结构体 */
 	ms = __nr_to_section(pfn_to_section_nr(pfn));
 	if (!valid_section(ms))
 		return 0;

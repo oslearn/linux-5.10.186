@@ -60,6 +60,7 @@ phys_addr_t __fdt_pointer __initdata;
 /*
  * Standard memory resources
  */
+/* 标准的内存资源 */
 static struct resource mem_res[] = {
 	{
 		.name = "Kernel code",
@@ -201,17 +202,19 @@ static void __init setup_machine_fdt(phys_addr_t dt_phys)
 	}
 
 	/* Early fixups are done, map the FDT as read-only now */
-	/* 对fdt的内存空间进行映射，也即在memblock中添加 */
+	/* 标识设备树部分内存只读 */
 	fixmap_remap_fdt(dt_phys, &size, PAGE_KERNEL_RO);
 
 	name = of_flat_dt_get_machine_name();
 	if (!name)
 		return;
 
+	/* Machine model: linux,dummy-virt */
 	pr_info("Machine model: %s\n", name);
 	dump_stack_set_arch_desc("%s (DT)", name);
 }
 
+/*  */
 static void __init request_standard_resources(void)
 {
 	struct memblock_region *region;
@@ -219,31 +222,42 @@ static void __init request_standard_resources(void)
 	unsigned long i = 0;
 	size_t res_size;
 
+	/* 保存代码段与数据段信息，需要注意的是这里没有对只读数据等资源进行记录 */
 	kernel_code.start   = __pa_symbol(_text);
 	kernel_code.end     = __pa_symbol(__init_begin - 1);
 	kernel_data.start   = __pa_symbol(_sdata);
 	kernel_data.end     = __pa_symbol(_end - 1);
 
+	/* 为每个memblock分配resource结构体 */
 	num_standard_resources = memblock.memory.cnt;
 	res_size = num_standard_resources * sizeof(*standard_resources);
 	standard_resources = memblock_alloc(res_size, SMP_CACHE_BYTES);
 	if (!standard_resources)
 		panic("%s: Failed to allocate %zu bytes\n", __func__, res_size);
 
+	/* 遍历所有的memblock，为每个region初始化resource */
 	for_each_mem_region(region) {
+		/* 获取该resource结构体 */
 		res = &standard_resources[i++];
+		/* 如果该region未映射，则为保留内存 */
 		if (memblock_is_nomap(region)) {
 			res->name  = "reserved";
 			res->flags = IORESOURCE_MEM;
 		} else {
+		/* 否则为系统ram */
 			res->name  = "System RAM";
 			res->flags = IORESOURCE_SYSTEM_RAM | IORESOURCE_BUSY;
 		}
+		/* 获取该memblock的起始与结束地址 */
 		res->start = __pfn_to_phys(memblock_region_memory_base_pfn(region));
 		res->end = __pfn_to_phys(memblock_region_memory_end_pfn(region)) - 1;
 
+		/* 如果res为iomem_resource的子区间，则将该res子区间加入到iomem_resource的子节点中
+		ret：0，加入成功， 非0：res非iomem_resource的子区间 */
+		/* 这里也即如果res为iomem的子区间，则加入到该iomem中，因为iomem为[0，-1]，因此肯定都是子资源 */
 		request_resource(&iomem_resource, res);
 
+		/* 这里将kernel_code插入到res中 */
 		if (kernel_code.start >= res->start &&
 		    kernel_code.end <= res->end)
 			request_resource(res, &kernel_code);
@@ -251,6 +265,7 @@ static void __init request_standard_resources(void)
 		    kernel_data.end <= res->end)
 			request_resource(res, &kernel_data);
 #ifdef CONFIG_KEXEC_CORE
+		/* 支持捕获内核时 */
 		/* Userspace will find "Crash kernel" region in /proc/iomem. */
 		if (crashk_res.end && crashk_res.start >= res->start &&
 		    crashk_res.end <= res->end)
@@ -263,22 +278,27 @@ static int __init reserve_memblock_reserved_regions(void)
 {
 	u64 i, j;
 
+	/* 遍历所有的标准资源 */
 	for (i = 0; i < num_standard_resources; ++i) {
 		struct resource *mem = &standard_resources[i];
 		phys_addr_t r_start, r_end, mem_size = resource_size(mem);
 
+		/* 检查该resource 对应的区间是否为保留内存 */
 		if (!memblock_is_region_reserved(mem->start, mem_size))
 			continue;
 
+		/* 遍历reserved的memblock */
 		for_each_reserved_mem_range(j, &r_start, &r_end) {
 			resource_size_t start, end;
 
+			/* 获取该resource对应的PFN地址区间 */
 			start = max(PFN_PHYS(PFN_DOWN(r_start)), mem->start);
 			end = min(PFN_PHYS(PFN_UP(r_end)) - 1, mem->end);
 
 			if (start > mem->end || end < mem->start)
 				continue;
 
+			/* 将该[start,end]区域作为新的子resource加入到mem中 */
 			reserve_region_with_split(mem, start, end, "reserved");
 		}
 	}
@@ -350,6 +370,8 @@ void __init __no_sanitize_address setup_arch(char **cmdline_p)
 	if (!efi_enabled(EFI_BOOT) && ((u64)_text % MIN_KIMG_ALIGN) != 0)
 	     pr_warn(FW_BUG "Kernel image misaligned at boot, please fix your bootloader!");
 
+	/* 对超出线性区域可管理的内存、超出物理地址支持范围的内存从memblock中进行移出；
+	对内核镜像部分、设备树中的保留内存、crush部分内存进行保留 */
 	arm64_memblock_init();
 
 	paging_init();

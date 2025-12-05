@@ -447,6 +447,13 @@ config MAGIC_SYSRQ
 	  send a BREAK and then within 5 seconds a command keypress. The
 	  keys are documented in <file:Documentation/admin-guide/sysrq.rst>.
 	  Don't say Y unless you really know what this hack does.
+	  #如果你在这里选择“Y”（即启用此功能），即使系统崩溃（例如在内核调试期间），
+	  #你也将对系统拥有一定的控制权。举例来说，你将能够将缓冲区缓存刷新到磁盘，
+	  #立即重启系统，或者转储一些状态信息。这通过在按住 SysRq 键（通常是 
+	  #Alt+PrintScreen）的同时按下各种按键来实现。它也适用于串口控制台
+	  #（至少在 PC 硬件上是这样），如果你发送一个 BREAK 信号，然后在 5 秒
+	  #内按下命令键。这些按键在 <file:Documentation/admin-guide/sysrq.rst> 
+	  #文件中有详细说明。除非你真正了解这个“hack”的功能，否则不要选择“Y”。
 
 config MAGIC_SYSRQ_DEFAULT_ENABLE
 	hex "Enable magic SysRq key functions by default"

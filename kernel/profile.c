@@ -142,7 +142,9 @@ int __ref profile_init(void)
 
 /* Profile event notifications */
 
+/* 任务退出通知机制 */
 static BLOCKING_NOTIFIER_HEAD(task_exit_notifier);
+/* 任务释放通知机制 */
 static ATOMIC_NOTIFIER_HEAD(task_free_notifier);
 static BLOCKING_NOTIFIER_HEAD(munmap_notifier);
 

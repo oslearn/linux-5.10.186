@@ -354,6 +354,7 @@ int __init deferred_page_init_max_threads(const struct cpumask *node_cpumask);
 * 遍历 memblock 中空闲的（记忆 && !保留）区域。 
 * 一旦 memblock 初始化完成，就可以使用。
 */
+/* 也即这里查找在&memblock.memory中存在，而在memblock.reserved中不存在的内存，也即未使用的内存 */
 #define for_each_free_mem_range(i, nid, flags, p_start, p_end, p_nid)	\
 	__for_each_mem_range(i, &memblock.memory, &memblock.reserved,	\
 			     nid, flags, p_start, p_end, p_nid)

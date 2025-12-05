@@ -18,10 +18,14 @@
 #include <asm/fixmap.h>
 #include <asm/tlbflush.h>
 
+/* 
+
+*/
 static void __iomem *__ioremap_caller(phys_addr_t phys_addr, size_t size,
 				      pgprot_t prot, void *caller)
 {
 	unsigned long last_addr;
+	/* 在该page中的偏移 */
 	unsigned long offset = phys_addr & ~PAGE_MASK;
 	int err;
 	unsigned long addr;
@@ -31,6 +35,7 @@ static void __iomem *__ioremap_caller(phys_addr_t phys_addr, size_t size,
 	 * Page align the mapping address and size, taking account of any
 	 * offset.
 	 */
+	/* 该页的页对齐地址 */
 	phys_addr &= PAGE_MASK;
 	size = PAGE_ALIGN(size + offset);
 
@@ -47,21 +52,31 @@ static void __iomem *__ioremap_caller(phys_addr_t phys_addr, size_t size,
 	if (WARN_ON(pfn_valid(__phys_to_pfn(phys_addr))))
 		return NULL;
 
+	/* 在内核中分配虚拟地址区间，VM_IOREMAP标识该区间为ioremep的区域 */
 	area = get_vm_area_caller(size, VM_IOREMAP, caller);
 	if (!area)
 		return NULL;
 	addr = (unsigned long)area->addr;
 	area->phys_addr = phys_addr;
 
+	/* 在页表中建立虚拟地址与该io物理地址之间的映射 */
 	err = ioremap_page_range(addr, addr + size, phys_addr, prot);
 	if (err) {
 		vunmap((void *)addr);
 		return NULL;
 	}
 
+	/* 返回映射后的虚拟地址 */
 	return (void __iomem *)(offset + addr);
 }
 
+/* 
+将指定的物理地址区间映射到虚拟地址空间中
+phys_addr：待映射的物理地址
+size：带映射的区间大小
+prot：页表项权限
+ret：返回映射后的虚拟地址区间
+*/
 void __iomem *__ioremap(phys_addr_t phys_addr, size_t size, pgprot_t prot)
 {
 	return __ioremap_caller(phys_addr, size, prot,

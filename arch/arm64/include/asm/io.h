@@ -163,10 +163,32 @@ extern void __memset_io(volatile void __iomem *, int, size_t);
 /*
  * I/O memory mapping functions.
  */
+/* __iomem 注释，用于标记指向 I/O 内存的指针。 这些注释的工作方式与 __user 标记非常相似，
+只是它们引用了不同的地址空间。 与 __user 一样，__iomem 标记在内核代码中充当文档角色； 它被编译器忽略。 */
 extern void __iomem *__ioremap(phys_addr_t phys_addr, size_t size, pgprot_t prot);
 extern void iounmap(volatile void __iomem *addr);
 extern void __iomem *ioremap_cache(phys_addr_t phys_addr, size_t size);
 
+/* 
+map bus memory into CPU space
+addr:内存的总线地址 bus address of the memory
+size：size of the resource to map
+
+The returned address is not guaranteed to be usable directly as a virtual address.
+返回的地址不能保证可以直接当成虚拟地址进行使用
+
+简单点说就是不应该直接使用通过ioremap返回的内核虚拟地址，而是通过辅助函数
+readb/readw/readl/writeb/writew/writel 等来进行访问ioremap返回的内核虚拟地址。
+
+
+ * ioremap performs a platform specific sequence of operations to
+ * make bus memory CPU accessible via the readb/readw/readl/writeb/
+ * writew/writel functions and the other mmio helpers. The returned
+ * address is not guaranteed to be usable directly as a virtual
+ * address.
+ 
+ ioremap不能映射System RAM
+*/
 #define ioremap(addr, size)		__ioremap((addr), (size), __pgprot(PROT_DEVICE_nGnRE))
 #define ioremap_wc(addr, size)		__ioremap((addr), (size), __pgprot(PROT_NORMAL_NC))
 

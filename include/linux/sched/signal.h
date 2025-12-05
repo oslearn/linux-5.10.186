@@ -21,6 +21,7 @@ struct sighand_struct {
 	spinlock_t		siglock;
 	refcount_t		count;
 	wait_queue_head_t	signalfd_wqh;
+	/* 保存了该task下各信号的处理函数 */
 	struct k_sigaction	action[_NSIG];
 };
 

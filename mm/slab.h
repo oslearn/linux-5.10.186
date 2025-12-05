@@ -177,6 +177,7 @@ struct seq_file;
 struct file;
 
 struct slabinfo {
+	/* 也即总的对象数-free */
 	unsigned long active_objs;
 	unsigned long num_objs;
 	unsigned long active_slabs;

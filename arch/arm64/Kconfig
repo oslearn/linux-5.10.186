@@ -1904,6 +1904,7 @@ config RELOCATABLE
 
 config RANDOMIZE_BASE
 	bool "Randomize the address of the kernel image"
+	# 地址随机化，开启后System.map中的符号地址与实际的/proc/kallsym中的符号地址不同，且每次启动加载的地址也会不同
 	select ARM64_MODULE_PLTS if MODULES
 	select RELOCATABLE
 	help

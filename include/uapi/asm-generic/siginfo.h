@@ -109,6 +109,13 @@ union __sifields {
 };
 
 #ifndef __ARCH_HAS_SWAPPED_SIGINFO
+/* 
+si_signo：si_signo是信号的编号，从1到64的值都是合法的。
+si_code：（待确认）si_sicode记录了信号的来源，比如SI_USER表示信号是由进程调用kill()发出的，SI_QUEUE是
+			由进程调用sigqueue()发出的，SI_KERNEL则说明该信号由内核产生的。
+_sifields：_sifields对不同的信号会有不同的含义，通常包括信号发送进程的si_pid，发送进程所属user的
+			si_uid等。对于由sigqueue()发送的信号，还包括"sigval "参数所携带的附加信息。
+*/
 #define __SIGINFO 			\
 struct {				\
 	int si_signo;			\

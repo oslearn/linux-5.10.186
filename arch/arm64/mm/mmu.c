@@ -51,6 +51,7 @@ EXPORT_SYMBOL(vabits_actual);
 
 /* 该值为内核镜像虚拟地址与实际物理地址之间的差值 */
 /* LQ：如果这里使用的是虚拟地址与物理地址进行计算的差值，这里虚拟地址应该处于kmalloc区间？那么不是位于线性映射区间了？ */
+/* 这里应该就是实际的内核镜像 */
 u64 kimage_voffset __ro_after_init;
 EXPORT_SYMBOL(kimage_voffset);
 
@@ -106,6 +107,7 @@ static phys_addr_t __init early_pgtable_alloc(int shift)
 	phys_addr_t phys;
 	void *ptr;
 
+	/* 本质上也即从memblock中进行分配 */
 	phys = memblock_phys_alloc(PAGE_SIZE, PAGE_SIZE);
 	if (!phys)
 		panic("Failed to allocate page table page\n");
@@ -505,6 +507,7 @@ static void update_mapping_prot(phys_addr_t phys, unsigned long virt,
 	flush_tlb_kernel_range(virt, virt + size);
 }
 
+/* 在线性区间建立映射 */
 static void __init __map_memblock(pgd_t *pgdp, phys_addr_t start,
 				  phys_addr_t end, pgprot_t prot, int flags)
 {
@@ -554,6 +557,7 @@ static void __init map_mem(pgd_t *pgdp)
 	 * So temporarily mark them as NOMAP to skip mappings in
 	 * the following for-loop
 	 */
+	/* 标记指定区间为nomap，在iomem中会被标识为reserved */
 	memblock_mark_nomap(kernel_start, kernel_end - kernel_start);
 
 #ifdef CONFIG_KEXEC_CORE
@@ -562,6 +566,7 @@ static void __init map_mem(pgd_t *pgdp)
 		    IS_ENABLED(CONFIG_ZONE_DMA32))
 			flags |= NO_BLOCK_MAPPINGS | NO_CONT_MAPPINGS;
 		else if (crashk_res.end)
+			/* 标记指定区间为nomap，在iomem中会被标识为reserved */
 			memblock_mark_nomap(crashk_res.start,
 					    resource_size(&crashk_res));
 	}
@@ -577,6 +582,7 @@ static void __init map_mem(pgd_t *pgdp)
 		 * if MTE is present. Otherwise, it has the same attributes as
 		 * PAGE_KERNEL.
 		 */
+		/* 在线性区间建立映射 */
 		__map_memblock(pgdp, start, end, pgprot_tagged(PAGE_KERNEL),
 			       flags);
 	}
@@ -639,12 +645,15 @@ static void __init map_kernel_segment(pgd_t *pgdp, void *va_start, void *va_end,
 				      pgprot_t prot, struct vm_struct *vma,
 				      int flags, unsigned long vm_flags)
 {
+	/* 获取该符号对应的物理地址，这里的虚拟地址本质上是线性区间的虚拟地址
+	该函数的作用就是将该线性映射区间的物理内存映射到vmalloc区间 */
 	phys_addr_t pa_start = __pa_symbol(va_start);
 	unsigned long size = va_end - va_start;
 
 	BUG_ON(!PAGE_ALIGNED(pa_start));
 	BUG_ON(!PAGE_ALIGNED(size));
 
+	/* 在页表中对该地址区间建立虚拟地址与物理地址的映射，并采用early_pgtable_alloc进行页表的内存分配 */
 	__create_pgd_mapping(pgdp, pa_start, (unsigned long)va_start, size, prot,
 			     early_pgtable_alloc, flags);
 
@@ -658,6 +667,7 @@ static void __init map_kernel_segment(pgd_t *pgdp, void *va_start, void *va_end,
 	vma->flags	= VM_MAP | vm_flags;
 	vma->caller	= __builtin_return_address(0);
 
+	/* 保存vm_struct结构体 */
 	vm_area_add_early(vma);
 }
 
@@ -735,6 +745,7 @@ static bool arm64_early_this_cpu_has_bti(void)
  */
 static void __init map_kernel(pgd_t *pgdp)
 {
+	/* 定义静态的vm_struct结构体 */
 	static struct vm_struct vmlinux_text, vmlinux_rodata, vmlinux_inittext,
 				vmlinux_initdata, vmlinux_data;
 
@@ -769,6 +780,7 @@ static void __init map_kernel(pgd_t *pgdp)
 
 	/* 如果传入的页表的页表中的固定映射区域还没有初始化过，则这里直接进行设置 */
 	if (!READ_ONCE(pgd_val(*pgd_offset_pgd(pgdp, FIXADDR_START)))) {
+	/* 这里获取FIXADDR_START地址在pgdp页表（也即swapper）中对应表项的值，如果该表项值为NULL，则进入 */
 		/*
 		 * The fixmap falls in a separate pgd to the kernel, and doesn't
 		 * live in the carveout for the swapper_pg_dir. We can simply
@@ -822,6 +834,7 @@ void __init paging_init(void)
 	/* 从init_mm中清除固定映射区域 */
 	pgd_clear_fixmap();
 
+	/* lm_alias:获取swapper_pg_dir的虚拟地址 */
 	cpu_replace_ttbr1(lm_alias(swapper_pg_dir));
 	init_mm.pgd = swapper_pg_dir;
 
@@ -1276,6 +1289,7 @@ static inline pud_t * fixmap_pud(unsigned long addr)
 
 	BUG_ON(p4d_none(p4d) || p4d_bad(p4d));
 
+	/* 返回该内核镜像在kimg映射中的虚拟地址 */
 	return pud_offset_kimg(p4dp, addr);
 }
 
@@ -1321,6 +1335,7 @@ void __init early_fixmap_init(void)
 	/* 获取addr地址对应pgd全局页表中的entry，而这个pgd全局页表正是swapper_pg_dir全局页表 */
 	/* 获取该地址在 init_mm中，也即swapper_pg_dir中的pgd条目的值，也即pgd中该addr对应的条目地址 */
 	pgdp = pgd_offset_k(addr);
+	/* 也即return (p4d_t *)pgdp; */
 	p4dp = p4d_offset(pgdp, addr);
 	/* 读取该页表项对应的值 */
 	p4d = READ_ONCE(*p4dp);
@@ -1340,8 +1355,9 @@ void __init early_fixmap_init(void)
 	} else {
 	/* 也即一般场景下走该分支 */
 		if (p4d_none(p4d))
-			/* 也即pgd中的该项为NULL，也即还没有指定对应的pud */
+			/* 也即pgd中的该项为NULL，也即还没有指定对应的pud 这里在该pgd条目中填写pud的地址 */
 			__p4d_populate(p4dp, __pa_symbol(bm_pud), PUD_TYPE_TABLE);
+		/* 获得pud在init_pg_dir中映射的虚拟地址 */
 		pudp = fixmap_pud(addr);
 	}
 	/* 如果pud中的表项为NULL */
@@ -1383,6 +1399,7 @@ void __init early_fixmap_init(void)
 IPI 进行 TLB 广播，那么我们在这里可能会遇到问题。
 这里应该是针对的启动阶段的固定地址映射区间的设置
 */
+/* 也即这里 */
 void __set_fixmap(enum fixed_addresses idx,
 			       phys_addr_t phys, pgprot_t flags)
 {
@@ -1396,7 +1413,7 @@ void __set_fixmap(enum fixed_addresses idx,
 	ptep = fixmap_pte(addr);
 
 	if (pgprot_val(flags)) {
-		/* 在ptep表项中设置该pte的值 */
+		/* 在ptep表项中设置该pte的值 也即对传入的物理地址区间进行映射 */
 		set_pte(ptep, pfn_pte(phys >> PAGE_SHIFT, flags));
 	} else {
 		/* 清空该pte */

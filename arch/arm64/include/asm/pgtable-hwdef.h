@@ -50,6 +50,7 @@
 #define PMD_SHIFT		ARM64_HW_PGTABLE_LEVEL_SHIFT(2)
 #define PMD_SIZE		(_AC(1, UL) << PMD_SHIFT)
 #define PMD_MASK		(~(PMD_SIZE-1))
+/* 1个page可以填充的pte条目数   4K/8type  也即每个条目8字节 */
 #define PTRS_PER_PMD		PTRS_PER_PTE
 #endif
 
@@ -60,6 +61,7 @@
 #define PUD_SHIFT		ARM64_HW_PGTABLE_LEVEL_SHIFT(1)
 #define PUD_SIZE		(_AC(1, UL) << PUD_SHIFT)
 #define PUD_MASK		(~(PUD_SIZE-1))
+/* 1个page可以填充的pud条目数 */
 #define PTRS_PER_PUD		PTRS_PER_PTE
 #endif
 

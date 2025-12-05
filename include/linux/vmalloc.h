@@ -25,6 +25,10 @@ struct notifier_block;		/* in notifier.h */
 #define VM_NO_GUARD		0x00000040      /* don't add guard page */
 #define VM_KASAN		0x00000080      /* has allocated kasan shadow memory */
 #define VM_FLUSH_RESET_PERMS	0x00000100	/* reset direct map and flush TLB on unmap, can't be freed in atomic context */
+/* 
+也即这里将pages[]数组本身的内存交由vmap进行管理，也即在后续调用
+vfree对该虚拟地址区间进行释放的时候，会自动将该pages[]数组空间给释放掉
+*/
 #define VM_MAP_PUT_PAGES	0x00000200	/* put pages and free array in vfree */
 
 /*
@@ -204,11 +208,19 @@ map_kernel_range_noflush(unsigned long start, unsigned long size,
 {
 	return size >> PAGE_SHIFT;
 }
+/* 
+为指定的虚拟内存区间建立起与离散的各page之间的页表映射
+这里noflush，应该是不会主动刷新tlb
+
+int map_kernel_range_noflush(unsigned long addr, unsigned long size,
+			     pgprot_t prot, struct page **pages)
+*/
 #define map_kernel_range map_kernel_range_noflush
 static inline void
 unmap_kernel_range_noflush(unsigned long addr, unsigned long size)
 {
 }
+/* 在页表中解除指定范围的地址映射关系 */
 #define unmap_kernel_range unmap_kernel_range_noflush
 static inline void set_vm_flush_reset_perms(void *addr)
 {

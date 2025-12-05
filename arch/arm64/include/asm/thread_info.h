@@ -61,6 +61,9 @@ void arch_release_task_struct(struct task_struct *tsk);
 
 #endif
 
+
+/* LQ：这些标识对应到的是内核中的什么成员呢？ */
+/* 存在信号pending */
 #define TIF_SIGPENDING		0	/* signal pending */
 #define TIF_NEED_RESCHED	1	/* rescheduling necessary */
 #define TIF_NOTIFY_RESUME	2	/* callback before returning to user */

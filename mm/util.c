@@ -981,6 +981,7 @@ error:
  * Return: the size of the cmdline field copied. Note that the copy does
  * not guarantee an ending NULL byte.
  */
+/* 获取进程的完整的命令路径 也即命令+环境变量 */
 int get_cmdline(struct task_struct *task, char *buffer, int buflen)
 {
 	int res = 0;
@@ -1004,6 +1005,7 @@ int get_cmdline(struct task_struct *task, char *buffer, int buflen)
 	if (len > buflen)
 		len = buflen;
 
+	/* 从task的arg_start读取参数到buffer中 */
 	res = access_process_vm(task, arg_start, buffer, len, FOLL_FORCE);
 
 	/*
@@ -1018,6 +1020,7 @@ int get_cmdline(struct task_struct *task, char *buffer, int buflen)
 			len = env_end - env_start;
 			if (len > buflen - res)
 				len = buflen - res;
+			/* 读取指定长度的环境变量？？ */
 			res += access_process_vm(task, env_start,
 						 buffer+res, len,
 						 FOLL_FORCE);

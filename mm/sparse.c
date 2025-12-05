@@ -489,7 +489,7 @@ static unsigned long __init section_map_size(void)
 }
 
 #else
-/* 一个section下，用于保存struct page结构体的内存空间大小 */
+/* 也即一个section中对应page页所需要的struct page结构体空间大小 */
 static unsigned long __init section_map_size(void)
 {
 	return PAGE_ALIGN(sizeof(struct page) * PAGES_PER_SECTION);
@@ -552,6 +552,7 @@ static void __init sparse_buffer_init(unsigned long size, int nid)
 	sparsemap_buf_end = sparsemap_buf + size;
 }
 
+/* 释放未使用完的内存？？ */
 static void __init sparse_buffer_fini(void)
 {
 	unsigned long size = sparsemap_buf_end - sparsemap_buf;
@@ -574,10 +575,12 @@ void * __meminit sparse_buffer_alloc(unsigned long size)
 		else {
 			/* Free redundant aligned space */
 			if ((unsigned long)(ptr - sparsemap_buf) > 0)
+				/* 释放中间部分的非对其的内存空间 */
 				sparse_buffer_free((unsigned long)(ptr - sparsemap_buf));
 			sparsemap_buf = ptr + size;
 		}
 	}
+	/* 返回分配的内存空间起始地址 */
 	return ptr;
 }
 
@@ -677,7 +680,7 @@ void __init sparse_init(void)
 		/* 获取其他section的node id */
 		int nid = sparse_early_nid(__nr_to_section(pnum_end));
 
-		/* 只计算与第一个section同node的section */
+		/* 只计算与第一个section同node的section个数 */
 		if (nid == nid_begin) {
 			map_count++;
 			continue;

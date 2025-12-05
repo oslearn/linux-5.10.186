@@ -53,13 +53,16 @@ int get_option(char **str, int *pint)
 
 	if (!cur || !(*cur))
 		return 0;
+	/* 将字符串转为数值 */
 	*pint = simple_strtol(cur, str, 0);
 	if (cur == *str)
 		return 0;
+	/* 逗号，也即还未结束 */
 	if (**str == ',') {
 		(*str)++;
 		return 2;
 	}
+	/* 为-好 */
 	if (**str == '-')
 		return 3;
 

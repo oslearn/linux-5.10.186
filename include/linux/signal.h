@@ -59,6 +59,7 @@ enum siginfo_layout siginfo_layout(unsigned sig, int si_code);
 
 /* We don't use <linux/bitops.h> for these because there is no need to
    be atomic.  */
+/* 在信号集中设置指定的信号 */
 static inline void sigaddset(sigset_t *set, int _sig)
 {
 	unsigned long sig = _sig - 1;
@@ -68,6 +69,7 @@ static inline void sigaddset(sigset_t *set, int _sig)
 		set->sig[sig / _NSIG_BPW] |= 1UL << (sig % _NSIG_BPW);
 }
 
+/* 应该是删除指定信号 */
 static inline void sigdelset(sigset_t *set, int _sig)
 {
 	unsigned long sig = _sig - 1;
@@ -77,6 +79,7 @@ static inline void sigdelset(sigset_t *set, int _sig)
 		set->sig[sig / _NSIG_BPW] &= ~(1UL << (sig % _NSIG_BPW));
 }
 
+/* 检查指定sig信号是否为信号集set中的成员 */
 static inline int sigismember(sigset_t *set, int _sig)
 {
 	unsigned long sig = _sig - 1;
@@ -88,6 +91,7 @@ static inline int sigismember(sigset_t *set, int _sig)
 
 #endif /* __HAVE_ARCH_SIG_BITOPS */
 
+/* 判断信号集是否为空集 */
 static inline int sigisemptyset(sigset_t *set)
 {
 	switch (_NSIG_WORDS) {
@@ -187,6 +191,7 @@ _SIG_SET_OP(signotset, _sig_not)
 #undef _SIG_SET_OP
 #undef _sig_not
 
+/* 对sigset_t进行清空 */
 static inline void sigemptyset(sigset_t *set)
 {
 	switch (_NSIG_WORDS) {
@@ -200,6 +205,7 @@ static inline void sigemptyset(sigset_t *set)
 	}
 }
 
+/* 全部bit填充为FFFF */
 static inline void sigfillset(sigset_t *set)
 {
 	switch (_NSIG_WORDS) {

@@ -50,6 +50,14 @@ struct task_struct;
 	.func		= default_wake_function,				\
 	.entry		= { NULL, NULL } }
 
+/* 
+struct wait_queue_entry name =
+{
+	.private	= tsk,
+	.func		= default_wake_function,
+	.entry		= { NULL, NULL }
+}
+*/
 #define DECLARE_WAITQUEUE(name, tsk)						\
 	struct wait_queue_entry name = __WAITQUEUE_INITIALIZER(name, tsk)
 

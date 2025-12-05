@@ -20,6 +20,7 @@ typedef struct kernel_siginfo {
 struct sigqueue {
 	struct list_head list;
 	int flags;
+	/* 信号相关信息 */
 	kernel_siginfo_t info;
 	struct user_struct *user;
 };
@@ -27,14 +28,21 @@ struct sigqueue {
 /* flags values. */
 #define SIGQUEUE_PREALLOC	1
 
+/* 待处理信号信息，通过list关联到task->pending或者task->signal->shared_pending中
+这里signal为待处理信号的位图列表 */
 struct sigpending {
+	/* 待处理信号的链表，成员为struct sigqueue结构体，见上、包括了信号的基本信息 */
 	struct list_head list;
+	/* 待处理信号的位图 */
 	sigset_t signal;
 };
 
+/* 信号处理函数相关信息 */
 struct sigaction {
 #ifndef __ARCH_HAS_IRIX_SIGACTION
+	/* 指向信号处理函数 */
 	__sighandler_t	sa_handler;
+	/* 信号处理特性，如SA_ONESHOT就是表示信号处理函数注册后只被执行一次，执行完后信号又恢复默认行为 */
 	unsigned long	sa_flags;
 #else
 	unsigned int	sa_flags;
@@ -43,9 +51,11 @@ struct sigaction {
 #ifdef __ARCH_HAS_SA_RESTORER
 	__sigrestore_t sa_restorer;
 #endif
+	/* 信号屏蔽相关 */
 	sigset_t	sa_mask;	/* mask last for extensibility */
 };
 
+/* 传递信号处理函数 */
 struct k_sigaction {
 	struct sigaction sa;
 #ifdef __ARCH_HAS_KA_RESTORER
@@ -63,8 +73,11 @@ struct old_sigaction {
 #endif
 
 struct ksignal {
+	/* 信号处理函数？？？ */
 	struct k_sigaction ka;
+	/* 信号信息 */
 	kernel_siginfo_t info;
+	/* 信号值 */
 	int sig;
 };
 

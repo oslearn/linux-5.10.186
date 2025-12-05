@@ -181,6 +181,7 @@ static unsigned long __init_memblock memblock_addrs_overlap(phys_addr_t base1, p
 	return ((base1 < (base2 + size2)) && (base2 < (base1 + size1)));
 }
 
+/* 检查指定的地址区间[base,base+size]是否在指定type的memblock中存在交集，存在则返回true */
 bool __init_memblock memblock_overlaps_region(struct memblock_type *type,
 					phys_addr_t base, phys_addr_t size)
 {
@@ -188,6 +189,7 @@ bool __init_memblock memblock_overlaps_region(struct memblock_type *type,
 
 	memblock_cap_size(base, &size);
 
+	/* 检查是否存在交集 */
 	for (i = 0; i < type->cnt; i++)
 		if (memblock_addrs_overlap(base, size, type->regions[i].base,
 					   type->regions[i].size))
@@ -219,6 +221,7 @@ __memblock_find_range_bottom_up(phys_addr_t start, phys_addr_t end,
 	phys_addr_t this_start, this_end, cand;
 	u64 i;
 
+	/* 从memblock中查找未使用的内存 */
 	for_each_free_mem_range(i, nid, flags, &this_start, &this_end, NULL) {
 		this_start = clamp(this_start, start, end);
 		this_end = clamp(this_end, start, end);
@@ -285,6 +288,7 @@ __memblock_find_range_top_down(phys_addr_t start, phys_addr_t end,
  * Return:
  * Found address on success, 0 on failure.
  */
+/* 在指定范围和node中查找可用内存 */
 static phys_addr_t __init_memblock memblock_find_in_range_node(phys_addr_t size,
 					phys_addr_t align, phys_addr_t start,
 					phys_addr_t end, int nid,
@@ -725,6 +729,7 @@ int __init_memblock memblock_add(phys_addr_t base, phys_addr_t size)
  * Return:
  * 0 on success, -errno on failure.
  */
+/* 将指定范围内存从memblock中独立出来 */
 static int __init_memblock memblock_isolate_range(struct memblock_type *type,
 					phys_addr_t base, phys_addr_t size,
 					int *start_rgn, int *end_rgn)
@@ -954,6 +959,7 @@ int __init_memblock memblock_mark_mirror(phys_addr_t base, phys_addr_t size)
  *
  * Return: 0 on success, -errno on failure.
  */
+/* 设置指定地址对应的memblock为MEMBLOCK_NOMAP标识 */
 int __init_memblock memblock_mark_nomap(phys_addr_t base, phys_addr_t size)
 {
 	return memblock_setclr_flag(base, size, 1, MEMBLOCK_NOMAP);
@@ -966,6 +972,7 @@ int __init_memblock memblock_mark_nomap(phys_addr_t base, phys_addr_t size)
  *
  * Return: 0 on success, -errno on failure.
  */
+/* 清除指定地址所在的memblock的MEMBLOCK_NOMAP标识 */
 int __init_memblock memblock_clear_nomap(phys_addr_t base, phys_addr_t size)
 {
 	return memblock_setclr_flag(base, size, 0, MEMBLOCK_NOMAP);
@@ -1404,6 +1411,7 @@ __next_mem_pfn_range_in_zone(u64 *idx, struct zone *zone,
 * 返回值：
 * 成功时返回分配的内存块的物理地址，失败时返回 %0。
 */
+/* 在memblock中进行额你存分配，并在reserved中对内存进行保留 */
 phys_addr_t __init memblock_alloc_range_nid(phys_addr_t size,
 					phys_addr_t align, phys_addr_t start,
 					phys_addr_t end, int nid,
@@ -1422,9 +1430,10 @@ phys_addr_t __init memblock_alloc_range_nid(phys_addr_t size,
 	}
 
 again:
-	/* 从指定的node中查找内存 */
+	/* 从指定的node中查找内存，注意这里并没有从memblock中删除该区间 */
 	found = memblock_find_in_range_node(size, align, start, end, nid,
 					    flags);
+	/* 这里进行内存保留 */
 	if (found && !memblock_reserve(found, size))
 		goto done;
 
@@ -1475,6 +1484,7 @@ done:
  * Return: physical address of the allocated memory block on success,
  * %0 on failure.
  */
+/* 从memblock的指定范围内分配内存，在启动阶段进行内存分配时，会使用上 */
 phys_addr_t __init memblock_phys_alloc_range(phys_addr_t size,
 					     phys_addr_t align,
 					     phys_addr_t start,
@@ -1563,6 +1573,7 @@ static void * __init memblock_alloc_internal(
 	if (!alloc)
 		return NULL;
 
+	/* 物理地址转虚拟地址 */
 	return phys_to_virt(alloc);
 }
 
@@ -1599,6 +1610,11 @@ static void * __init memblock_alloc_internal(
 * 返回：
 * 成功时返回分配的内存块的虚拟地址，失败时返回 NULL。
 */
+/* memblock_alloc_exact_nid_raw(size, section_map_size(),
+					addr, MEMBLOCK_ALLOC_ACCESSIBLE, nid);
+
+section_map_size() = return PAGE_ALIGN(sizeof(struct page) * PAGES_PER_SECTION)
+					*/
 void * __init memblock_alloc_exact_nid_raw(
 			phys_addr_t size, phys_addr_t align,
 			phys_addr_t min_addr, phys_addr_t max_addr,
@@ -1938,6 +1954,7 @@ bool __init_memblock memblock_is_region_memory(phys_addr_t base, phys_addr_t siz
  * Return:
  * True if they intersect, false if not.
  */
+/* 检查指定的内存区间是否与保留内存区间有交集，有则返回true */
 bool __init_memblock memblock_is_region_reserved(phys_addr_t base, phys_addr_t size)
 {
 	return memblock_overlaps_region(&memblock.reserved, base, size);

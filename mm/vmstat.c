@@ -160,6 +160,7 @@ void vm_events_fold_cpu(int cpu)
  *
  * vm_stat contains the global counters
  */
+/* nuam、node、zone全局静态数据统计 */
 atomic_long_t vm_zone_stat[NR_VM_ZONE_STAT_ITEMS] __cacheline_aligned_in_smp;
 atomic_long_t vm_numa_stat[NR_VM_NUMA_STAT_ITEMS] __cacheline_aligned_in_smp;
 atomic_long_t vm_node_stat[NR_VM_NODE_STAT_ITEMS] __cacheline_aligned_in_smp;
@@ -1003,6 +1004,7 @@ unsigned long sum_zone_numa_state(int node,
 /*
  * Determine the per node value of a stat item.
  */
+/* 获取该node的vmstat静态统计数据 */
 unsigned long node_page_state_pages(struct pglist_data *pgdat,
 				    enum node_stat_item item)
 {
@@ -1385,6 +1387,7 @@ static void frag_stop(struct seq_file *m, void *arg)
  * Walk zones in a node and print using a callback.
  * If @assert_populated is true, only use callback for zones that are populated.
  */
+/* 遍历该node的所有zone，并调用回调函数进行打印 */
 static void walk_zones_in_node(struct seq_file *m, pg_data_t *pgdat,
 		bool assert_populated, bool nolock,
 		void (*print)(struct seq_file *m, pg_data_t *, struct zone *))
@@ -1393,12 +1396,14 @@ static void walk_zones_in_node(struct seq_file *m, pg_data_t *pgdat,
 	struct zone *node_zones = pgdat->node_zones;
 	unsigned long flags;
 
+	/* 遍历该node下的每一个zone */
 	for (zone = node_zones; zone - node_zones < MAX_NR_ZONES; ++zone) {
 		if (assert_populated && !populated_zone(zone))
 			continue;
 
 		if (!nolock)
 			spin_lock_irqsave(&zone->lock, flags);
+		/* 调用回调函数进行打印 */
 		print(m, pgdat, zone);
 		if (!nolock)
 			spin_unlock_irqrestore(&zone->lock, flags);
@@ -1414,6 +1419,7 @@ static void frag_show_print(struct seq_file *m, pg_data_t *pgdat,
 
 	seq_printf(m, "Node %d, zone %8s ", pgdat->node_id, zone->name);
 	for (order = 0; order < MAX_ORDER; ++order)
+		/* 打印该order下所有迁移类型的总的空闲块数 */
 		seq_printf(m, "%6lu ", zone->free_area[order].nr_free);
 	seq_putc(m, '\n');
 }
@@ -1433,19 +1439,23 @@ static void pagetypeinfo_showfree_print(struct seq_file *m,
 {
 	int order, mtype;
 
+	/* 遍历该zone的各个迁移类型 */
 	for (mtype = 0; mtype < MIGRATE_TYPES; mtype++) {
 		seq_printf(m, "Node %4d, zone %8s, type %12s ",
 					pgdat->node_id,
 					zone->name,
 					migratetype_names[mtype]);
+		/* 遍历不同的order */
 		for (order = 0; order < MAX_ORDER; ++order) {
 			unsigned long freecount = 0;
 			struct free_area *area;
 			struct list_head *curr;
 			bool overflow = false;
 
+			/* 获取该order对应的free_area */
 			area = &(zone->free_area[order]);
 
+			/* 遍历该order下对应的迁移类型，并进行计数 */
 			list_for_each(curr, &area->free_list[mtype]) {
 				/*
 				 * Cap the free_list iteration because it might
@@ -1487,6 +1497,7 @@ static int pagetypeinfo_showfree(struct seq_file *m, void *arg)
 	return 0;
 }
 
+/* 打印指定node的zone信息 */
 static void pagetypeinfo_showblockcount_print(struct seq_file *m,
 					pg_data_t *pgdat, struct zone *zone)
 {
@@ -1503,11 +1514,13 @@ static void pagetypeinfo_showblockcount_print(struct seq_file *m,
 		if (!page)
 			continue;
 
+		/* 检查该page对应的zone */
 		if (page_zone(page) != zone)
 			continue;
 
 		mtype = get_pageblock_migratetype(page);
 
+		/* 统计其迁移类型 */
 		if (mtype < MIGRATE_TYPES)
 			count[mtype]++;
 	}
@@ -1527,6 +1540,7 @@ static int pagetypeinfo_showblockcount(struct seq_file *m, void *arg)
 
 	seq_printf(m, "\n%-23s", "Number of blocks type ");
 	for (mtype = 0; mtype < MIGRATE_TYPES; mtype++)
+		/* 打印迁移类型名 */
 		seq_printf(m, "%12s ", migratetype_names[mtype]);
 	seq_putc(m, '\n');
 	walk_zones_in_node(m, pgdat, true, false,
@@ -1576,6 +1590,7 @@ static int pagetypeinfo_show(struct seq_file *m, void *arg)
 	seq_printf(m, "Page block order: %d\n", pageblock_order);
 	seq_printf(m, "Pages per block:  %lu\n", pageblock_nr_pages);
 	seq_putc(m, '\n');
+	/* 打印各zone的各迁移类型的空闲块数 */
 	pagetypeinfo_showfree(m, pgdat);
 	pagetypeinfo_showblockcount(m, pgdat);
 	pagetypeinfo_showmixedcount(m, pgdat);
@@ -1594,6 +1609,7 @@ static const struct seq_operations pagetypeinfo_op = {
 	.start	= frag_start,
 	.next	= frag_next,
 	.stop	= frag_stop,
+	/* 按numa node进行遍历 */
 	.show	= pagetypeinfo_show,
 };
 
@@ -1601,6 +1617,7 @@ static bool is_zone_first_populated(pg_data_t *pgdat, struct zone *zone)
 {
 	int zid;
 
+	/* 获取该node中的第一个管理有实际内存的zone */
 	for (zid = 0; zid < MAX_NR_ZONES; zid++) {
 		struct zone *compare = &pgdat->node_zones[zid];
 
@@ -1616,6 +1633,7 @@ static void zoneinfo_show_print(struct seq_file *m, pg_data_t *pgdat,
 {
 	int i;
 	seq_printf(m, "Node %d, zone %8s", pgdat->node_id, zone->name);
+	/* 该zone为该node下的第一个管理有实际内存的zone，则打印该node的静态统计信息 */
 	if (is_zone_first_populated(pgdat, zone)) {
 		seq_printf(m, "\n  per-node stats");
 		for (i = 0; i < NR_VM_NODE_STAT_ITEMS; i++) {
@@ -1639,6 +1657,7 @@ static void zoneinfo_show_print(struct seq_file *m, pg_data_t *pgdat,
 		   zone->present_pages,
 		   zone_managed_pages(zone));
 
+	/* 内存水线？ */
 	seq_printf(m,
 		   "\n        protection: (%ld",
 		   zone->lowmem_reserve[0]);
@@ -1652,6 +1671,7 @@ static void zoneinfo_show_print(struct seq_file *m, pg_data_t *pgdat,
 		return;
 	}
 
+	/* 输出该zone的静态统计数据 */
 	for (i = 0; i < NR_VM_ZONE_STAT_ITEMS; i++)
 		seq_printf(m, "\n      %-12s %lu", zone_stat_name(i),
 			   zone_page_state(zone, i));
@@ -1663,6 +1683,7 @@ static void zoneinfo_show_print(struct seq_file *m, pg_data_t *pgdat,
 #endif
 
 	seq_printf(m, "\n  pagesets");
+	/* 打印该zone针对每cpu的缓存信息 */
 	for_each_online_cpu(i) {
 		struct per_cpu_pageset *pageset;
 

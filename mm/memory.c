@@ -5314,6 +5314,9 @@ EXPORT_SYMBOL_GPL(generic_access_phys);
  * Access another process' address space as given in mm.  If non-NULL, use the
  * given task for page fault accounting.
  */
+/* 从指定的mm中访问只当task的内存空间
+ret:返回获取的数据长度
+*/
 int __access_remote_vm(struct task_struct *tsk, struct mm_struct *mm,
 		unsigned long addr, void *buf, int len, unsigned int gup_flags)
 {
@@ -5400,6 +5403,9 @@ int access_remote_vm(struct mm_struct *mm, unsigned long addr,
  * Source/target buffer must be kernel space,
  * Do not walk the page table directly, use get_user_pages
  */
+/* 访问指定进程的地址空间，目标buffer必须是内核地址空间，不能直接查询页表，需要使用get_user_pages
+
+ret：返回读取到的数据长度*/
 int access_process_vm(struct task_struct *tsk, unsigned long addr,
 		void *buf, int len, unsigned int gup_flags)
 {

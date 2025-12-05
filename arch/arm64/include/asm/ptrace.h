@@ -188,6 +188,7 @@ struct pt_regs {
 	u32 unused2;
 	s32 syscallno;
 #else
+	/* 系统调用号？？？ */
 	s32 syscallno;
 	u32 unused2;
 #endif

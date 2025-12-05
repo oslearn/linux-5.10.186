@@ -175,8 +175,10 @@ static inline void cpu_replace_ttbr1(pgd_t *pgdp)
 		ttbr1 |= TTBR_CNP_BIT;
 	}
 
+	/* 下面才是真的进行ttbr1的修改 */
 	replace_phys = (void *)__pa_symbol(idmap_cpu_replace_ttbr1);
 
+	/* 在修改ttbt1时，需要使用ttbr0页表 */
 	cpu_install_idmap();
 	replace_phys(ttbr1);
 	cpu_uninstall_idmap();

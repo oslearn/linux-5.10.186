@@ -72,6 +72,7 @@ SYM_CODE_START(__kernel_rt_sigreturn)
 //	PLEASE DO NOT MODIFY
 	mov	x8, #__NR_rt_sigreturn
 //	PLEASE DO NOT MODIFY
+/* 系统调用，查询系统调用表 sys_rt_sigreturn */
 	svc	#0
 //	PLEASE DO NOT MODIFY
 //	.cfi_endproc

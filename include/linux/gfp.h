@@ -491,6 +491,11 @@ static inline enum zone_type gfp_zone(gfp_t flags)
  * can allocate highmem pages, the *get*page*() variants return
  * virtual kernel addresses to the allocated page(s).
  */
+/*
+只有一个页分配器函数实现，但有两大类命名空间（接口）。
+alloc_page*() 系列返回 struct page*，因此可以分配 highmem（高内存）页；
+而 getpage*() 系列返回分配页面的内核虚拟地址。
+*/
 
 static inline int gfp_zonelist(gfp_t flags)
 {

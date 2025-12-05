@@ -548,12 +548,16 @@ unsigned long __get_pfnblock_flags_mask(struct page *page,
 	unsigned long bitidx, word_bitidx;
 	unsigned long word;
 
+	/* 获取该pfn对应的位图 */
 	bitmap = get_pageblock_bitmap(page, pfn);
+	/* 获取位图索引 */
 	bitidx = pfn_to_bitidx(page, pfn);
+	/* 计算索引 */
 	word_bitidx = bitidx / BITS_PER_LONG;
 	bitidx &= (BITS_PER_LONG-1);
 
 	word = bitmap[word_bitidx];
+	/* 获取位图值 */
 	return (word >> bitidx) & mask;
 }
 
@@ -8001,6 +8005,7 @@ restart:
 		kernelcore_remaining = kernelcore_node;
 
 		/* Go through each range of PFNs within this node */
+		/* 遍历指定节点的所有memblock */
 		for_each_mem_pfn_range(i, nid, &start_pfn, &end_pfn, NULL) {
 			unsigned long size_pages;
 
@@ -8090,6 +8095,7 @@ static void check_for_memory(pg_data_t *pgdat, int nid)
 {
 	enum zone_type zone_type;
 
+	/* 遍历所有zone类型 */
 	for (zone_type = 0; zone_type <= ZONE_MOVABLE - 1; zone_type++) {
 		/* 遍历所有node中的zone */
 		struct zone *zone = &pgdat->node_zones[zone_type];
@@ -8149,6 +8155,7 @@ void __init free_area_init(unsigned long *max_zone_pfn)
 	bool descending;
 
 	/* Record where the zone boundaries are */
+	/* 用于保存每个zone的最大最小值 */
 	memset(arch_zone_lowest_possible_pfn, 0,
 				sizeof(arch_zone_lowest_possible_pfn));
 	memset(arch_zone_highest_possible_pfn, 0,
@@ -8214,7 +8221,10 @@ void __init free_area_init(unsigned long *max_zone_pfn)
 	/* 
 	将早期节点映射打印出来，并根据活动在线内存范围初始化子段映射，以便未来能够对内存映射进行“子段”扩展。
 	*/
+	/* 遍历 */
 	pr_info("Early memory node ranges\n");
+	/* for_each_mem_pfn_range(i, nid, p_start, p_end, p_nid)
+	for (i = -1, __next_mem_pfn_range(&i, nid, p_start, p_end, p_nid); i >= 0; __next_mem_pfn_range(&i, nid, p_start, p_end, p_nid)) */
 	for_each_mem_pfn_range(i, MAX_NUMNODES, &start_pfn, &end_pfn, &nid) {
 		pr_info("  node %3d: [mem %#018Lx-%#018Lx]\n", nid,
 			(u64)start_pfn << PAGE_SHIFT,

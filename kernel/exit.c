@@ -204,6 +204,7 @@ static void __exit_signal(struct task_struct *tsk)
 	spin_unlock(&sighand->siglock);
 
 	__cleanup_sighand(sighand);
+	/* 清除task中的信号pending标识 */
 	clear_tsk_thread_flag(tsk, TIF_SIGPENDING);
 	if (group_dead) {
 		flush_sigqueue(&sig->shared_pending);
@@ -478,6 +479,7 @@ assign_new_owner:
  * Turn us into a lazy TLB process if we
  * aren't already..
  */
+/* 也即这里会释放mm */
 static void exit_mm(void)
 {
 	struct mm_struct *mm = current->mm;
@@ -757,6 +759,8 @@ static void check_stack_usage(void)
 static inline void check_stack_usage(void) {}
 #endif
 
+
+/* 进程退出 */
 void __noreturn do_exit(long code)
 {
 	struct task_struct *tsk = current;
@@ -793,6 +797,9 @@ void __noreturn do_exit(long code)
 	}
 
 	profile_task_exit(tsk);
+
+	/* LQ：这里通过notify机制添加任务退出监控点？？？ 为啥选在这里？？？ */
+
 	kcov_task_exit(tsk);
 
 	ptrace_event(PTRACE_EVENT_EXIT, code);
@@ -842,10 +849,13 @@ void __noreturn do_exit(long code)
 	tsk->exit_code = code;
 	taskstats_exit(tsk, group_dead);
 
+	/* 这里释放了mm */
 	exit_mm();
 
 	if (group_dead)
 		acct_process();
+	/* tracepoint
+	这里的tsk就是前面通过struct task_struct *tsk = current;获取的 */
 	trace_sched_process_exit(tsk);
 
 	exit_sem(tsk);
@@ -944,6 +954,7 @@ void complete_and_exit(struct completion *comp, long code)
 }
 EXPORT_SYMBOL(complete_and_exit);
 
+/* 系统调用下来 */
 SYSCALL_DEFINE1(exit, int, error_code)
 {
 	do_exit((error_code&0xff)<<8);
@@ -953,6 +964,7 @@ SYSCALL_DEFINE1(exit, int, error_code)
  * Take down every thread in the group.  This is called by fatal signals
  * as well as by sys_exit_group (below).
  */
+/* 按组进行退出 */
 void
 do_group_exit(int exit_code)
 {
@@ -977,6 +989,7 @@ do_group_exit(int exit_code)
 		spin_unlock_irq(&sighand->siglock);
 	}
 
+	/* 任务退出 */
 	do_exit(exit_code);
 	/* NOTREACHED */
 }

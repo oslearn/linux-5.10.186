@@ -38,6 +38,7 @@ EXPORT_SYMBOL(ioport_resource);
 struct resource iomem_resource = {
 	.name	= "PCI mem",
 	.start	= 0,
+	/* 该值直接包括了整个地址区间 */
 	.end	= -1,
 	.flags	= IORESOURCE_MEM,
 };
@@ -61,6 +62,12 @@ static DEFINE_RWLOCK(resource_lock);
 static struct resource *bootmem_resource_free;
 static DEFINE_SPINLOCK(bootmem_resource_lock);
 
+/* 
+p：获取该指定p resouce的下一个resouce
+sibling_only：
+	true：只获取该p节点的兄弟节点
+	false：优先获取该节点的子节点，如果均不存在，则获取该p节点的父节点的兄弟节点
+*/
 static struct resource *next_resource(struct resource *p, bool sibling_only)
 {
 	/* Caller wants to traverse through siblings only */
@@ -69,11 +76,15 @@ static struct resource *next_resource(struct resource *p, bool sibling_only)
 
 	if (p->child)
 		return p->child;
+	/* 优先返回兄弟节点，否则返回父节点 */
+	/* 没有兄弟节点，且父节点不为NULL，则返回其父节点 */
 	while (!p->sibling && p->parent)
 		p = p->parent;
 	return p->sibling;
 }
 
+/* 获取指定v节点对应的下一个节点，
+因为next_resource函数的sibling_only参数为false，因此这里会依次遍历child、 */
 static void *r_next(struct seq_file *m, void *v, loff_t *pos)
 {
 	struct resource *p = v;
@@ -102,6 +113,9 @@ static void r_stop(struct seq_file *m, void *v)
 	read_unlock(&resource_lock);
 }
 
+/* 
+v:当前遍历的resource节点
+*/
 static int r_show(struct seq_file *m, void *v)
 {
 	struct resource *root = PDE_DATA(file_inode(m->file));
@@ -110,6 +124,7 @@ static int r_show(struct seq_file *m, void *v)
 	int width = root->end < 0x10000 ? 4 : 8;
 	int depth;
 
+	/* 这里应该是仅遍历 MAX_IORES_LEVEL 层级 */
 	for (depth = 0, p = r; depth < MAX_IORES_LEVEL; depth++, p = p->parent)
 		if (p->parent == root)
 			break;
@@ -121,6 +136,7 @@ static int r_show(struct seq_file *m, void *v)
 		start = end = 0;
 	}
 
+	/* 打印输出 */
 	seq_printf(m, "%*s%0*llx-%0*llx : %s\n",
 			depth * 2, "",
 			width, start,
@@ -140,6 +156,7 @@ static int __init ioresources_init(void)
 {
 	proc_create_seq_data("ioports", 0, NULL, &resource_op,
 			&ioport_resource);
+	/* 输出iomem_resource资源信息 */
 	proc_create_seq_data("iomem", 0, NULL, &resource_op, &iomem_resource);
 	return 0;
 }
@@ -182,30 +199,44 @@ static struct resource *alloc_resource(gfp_t flags)
 }
 
 /* Return the conflict entry if you can't request it */
+/* 如果new为root的子区间，则将该new子区间加入到root的子节点中
+ret：0、NULL，加入成功， 
+非0：
+	root：也即传入的父节点，new不完全是root的子区间或者与root就没有交集
+	other: new与root的中的子resource存在交集，则返回该存在交集的子resource*/
 static struct resource * __request_resource(struct resource *root, struct resource *new)
 {
 	resource_size_t start = new->start;
 	resource_size_t end = new->end;
 	struct resource *tmp, **p;
 
+	/* 检查该new资源是否有效 */
 	if (end < start)
 		return root;
+	/* 检查该new资源是否是root的子区间 */
 	if (start < root->start)
 		return root;
 	if (end > root->end)
 		return root;
+	/*  */
 	p = &root->child;
+	/* 依次遍历root的所有子节点，将该资源加入到root的子节点中 */
 	for (;;) {
 		tmp = *p;
 		if (!tmp || tmp->start > end) {
+			/* 设置该new的兄弟节点 */
 			new->sibling = tmp;
+			/* p指向下一个资源 */
 			*p = new;
+			/* 设置该资源的parent */
 			new->parent = root;
 			return NULL;
 		}
+		/* 获取其下一个兄弟节点 */
 		p = &tmp->sibling;
 		if (tmp->end < start)
 			continue;
+		/* 也即new与root中的子resource存在交集，则返回存在交集的这个resource */
 		return tmp;
 	}
 }
@@ -276,6 +307,8 @@ void release_child_resources(struct resource *r)
  *
  * Returns 0 for success, conflict resource on error.
  */
+/* 如果new为root的子区间，则将该new子区间加入到root的子节点中
+ret：0，加入成功， 非0：new非root的子区间 */
 struct resource *request_resource_conflict(struct resource *root, struct resource *new)
 {
 	struct resource *conflict;
@@ -293,6 +326,8 @@ struct resource *request_resource_conflict(struct resource *root, struct resourc
  *
  * Returns 0 for success, negative error code on error.
  */
+/* 如果new为root的子区间，则将该new子区间加入到root的子节点中
+ret：0，加入成功， 非0：new非root的子区间 */
 int request_resource(struct resource *root, struct resource *new)
 {
 	struct resource *conflict;
@@ -338,6 +373,13 @@ EXPORT_SYMBOL(release_resource);
  * @first_lvl:	walk only the first level children, if set
  * @res:	return ptr, if resource found
  */
+/* 在iomem中查找覆盖[start，end]的最低的resource
+[start,end]：要查找的地址区间
+flags：该资源需要具备的flags
+desc：该资源描述符类型
+first_lvl：ture：直接返回匹配的一级resouce，false：返回最小的子resource  也即会逐层对child进行遍历
+res:如果存在，返回匹配的resource，该resouce会进行区间缩放到该[strat,end]区间
+*/
 static int find_next_iomem_res(resource_size_t start, resource_size_t end,
 			       unsigned long flags, unsigned long desc,
 			       bool first_lvl, struct resource *res)
@@ -353,6 +395,7 @@ static int find_next_iomem_res(resource_size_t start, resource_size_t end,
 
 	read_lock(&resource_lock);
 
+	/* 遍历iomem的所有child */
 	for (p = iomem_resource.child; p; p = next_resource(p, siblings_only)) {
 		/* If we passed the resource we are looking for, stop */
 		if (p->start > end) {
@@ -369,8 +412,10 @@ static int find_next_iomem_res(resource_size_t start, resource_size_t end,
 		 * check the flags and the descriptor. If we were not asked to
 		 * use only the first level, start looking at children as well.
 		 */
+		/* 到这里就已经查找到了一个符合的resouce */
 		siblings_only = first_lvl;
 
+		/* 检查flag与资源描述符类型是否匹配 */
 		if ((p->flags & flags) != flags)
 			continue;
 		if ((desc != IORES_DESC_NONE) && (desc != p->desc))
@@ -380,8 +425,10 @@ static int find_next_iomem_res(resource_size_t start, resource_size_t end,
 		break;
 	}
 
+	/* 查找到匹配的resource */
 	if (p) {
 		/* copy data */
+		/* 返回该指定子区间的resource 描述符 */
 		*res = (struct resource) {
 			.start = max(start, p->start),
 			.end = min(end, p->end),
@@ -475,6 +522,8 @@ int walk_mem_res(u64 start, u64 end, void *arg,
  * This will find System RAM ranges that are children of top-level resources
  * in addition to top-level System RAM resources.
  */
+/* 检查指定的pfn区间是否属于系统ram，如果属于，则执行func，并返回该func的返回值
+不属于ram则返回-EINVAL */
 int walk_system_ram_range(unsigned long start_pfn, unsigned long nr_pages,
 			  void *arg, int (*func)(unsigned long, unsigned long, void *))
 {
@@ -484,15 +533,18 @@ int walk_system_ram_range(unsigned long start_pfn, unsigned long nr_pages,
 	unsigned long pfn, end_pfn;
 	int ret = -EINVAL;
 
+	/* 计算该pfn对应的实际物理地址区间 */
 	start = (u64) start_pfn << PAGE_SHIFT;
 	end = ((u64)(start_pfn + nr_pages) << PAGE_SHIFT) - 1;
 	flags = IORESOURCE_SYSTEM_RAM | IORESOURCE_BUSY;
 	while (start < end &&
 	       !find_next_iomem_res(start, end, flags, IORES_DESC_NONE,
 				    false, &res)) {
+		/* 向上对齐，也即这里获取的是[start,end]区间中的完整的pfn */
 		pfn = PFN_UP(res.start);
 		end_pfn = PFN_DOWN(res.end + 1);
 		if (end_pfn > pfn)
+			/* 对于匹配的区间执行func */
 			ret = (*func)(pfn, end_pfn - pfn, arg);
 		if (ret)
 			break;
@@ -510,6 +562,8 @@ static int __is_ram(unsigned long pfn, unsigned long nr_pages, void *arg)
  * This generic page_is_ram() returns true if specified address is
  * registered as System RAM in iomem_resource list.
  */
+/* 用于判断该指定的pfn是否数据ram中
+这是一个weak函数，在其他架构中可能实现不同 */
 int __weak page_is_ram(unsigned long pfn)
 {
 	return walk_system_ram_range(pfn, 1, NULL, __is_ram) == 1;
@@ -536,6 +590,29 @@ EXPORT_SYMBOL_GPL(page_is_ram);
  * the user is not remapping RAM and is a vast speed up over walking
  * through the resource table page by page.
  */
+/**
+ * region_intersects() - 判断给定区域与已知资源的相交情况
+ * @start: 区域起始地址
+ * @size: 区域大小
+ * @flags: 资源的标志（在 iomem_resource 中）
+ * @desc: 资源的描述符（在 iomem_resource 中）或 IORES_DESC_NONE
+ *
+ * 检查指定区域是否与由 @flags 和 @desc（可选，使用 IORES_DESC_NONE）标识的资源
+ * 部分重叠或被其完全覆盖。若该区域与 @flags/@desc 不重叠，返回 REGION_DISJOINT；
+ * 若与 @flags/@desc 以及另一个资源都发生重叠，返回 REGION_MIXED；若与 @flags/@desc
+ * 重叠且未与其他已定义资源重叠，返回 REGION_INTERSECTS。注意：当指定区域同时与 RAM
+ * 以及未定义的内存空洞发生重叠时，也会返回 REGION_INTERSECTS。
+ *
+ * region_intersect() 被内存重映射相关函数使用，以确保用户不会重映射 RAM，
+ * 并且与逐页遍历资源表相比，这样做能显著加速。
+ */
+/* 判断 [start,start+size]资源区间是否与iomem_resource中的资源存在交集
+ret:
+- 类型与区间完全匹配：REGION_INTERSECTS
+- 存在交集，但是类型不匹配：REGION_DISJOINT
+- 存在交集，但是部分区间配型不匹配：REGION_MIXED
+- 不存在交集：REGION_DISJOINT
+*/
 int region_intersects(resource_size_t start, size_t size, unsigned long flags,
 		      unsigned long desc)
 {
@@ -547,22 +624,28 @@ int region_intersects(resource_size_t start, size_t size, unsigned long flags,
 	res.end = start + size - 1;
 
 	read_lock(&resource_lock);
+	/* 遍历iomem resource */
 	for (p = iomem_resource.child; p ; p = p->sibling) {
+		/* 判断类型是否匹配 */
 		bool is_type = (((p->flags & flags) == flags) &&
 				((desc == IORES_DESC_NONE) ||
 				 (desc == p->desc)));
 
 		if (resource_overlaps(p, &res))
+			/* 存在交集，且类型匹配，则type++,否则other++ */
 			is_type ? type++ : other++;
 	}
 	read_unlock(&resource_lock);
 
 	if (other == 0)
+		/* 存在交集，则返回REGION_INTERSECTS，否则返回REGION_DISJOINT */
 		return type ? REGION_INTERSECTS : REGION_DISJOINT;
 
 	if (type)
+		/* 也即other！=0，且type！=0，存在交集，部分匹配 */
 		return REGION_MIXED;
 
+	/* other！=0 type=0 ：存在交集，但是类型不匹配 */
 	return REGION_DISJOINT;
 }
 EXPORT_SYMBOL_GPL(region_intersects);
@@ -781,24 +864,31 @@ struct resource *lookup_resource(struct resource *root, resource_size_t start)
  * Insert a resource into the resource tree. If successful, return NULL,
  * otherwise return the conflicting resource (compare to __request_resource())
  */
+/* 将指定new资源插入到parent的资源树中 */
 static struct resource * __insert_resource(struct resource *parent, struct resource *new)
 {
 	struct resource *first, *next;
 
 	for (;; parent = first) {
+		/* 将new加入到parent资源树中 */
 		first = __request_resource(parent, new);
 		if (!first)
+			/* 插入成功，则返回NULL */
 			return first;
 
+		/* new不完全是root的子区间或者与root就没有交集 */
 		if (first == parent)
 			return first;
 		if (WARN_ON(first == new))	/* duplicated insertion */
 			return first;
 
 		if ((first->start > new->start) || (first->end < new->end))
+			/* 存在部分交集 */
 			break;
 		if ((first->start == new->start) && (first->end == new->end))
+			/* 完全相等 */
 			break;
+		/* 也即new是first的一个子集，则继续 */
 	}
 
 	for (next = first; ; next = next->sibling) {
@@ -846,6 +936,18 @@ static struct resource * __insert_resource(struct resource *parent, struct resou
  * This function is intended for producers of resources, such as FW modules
  * and bus drivers.
  */
+/* 
+在资源树中插入resource，如果是parent中子resource的子区间，则会逐层遍历并插入到合适的位置
+
+0：在parent中插入成功
+非0：返回存在冲突的，也即存在交集的资源节点
+
+这个函数在没有冲突发生时，等同于 request_resource_conflict。如果发生冲突，
+并且冲突的资源完全包含在新资源的范围内，那么新资源将被插入，而冲突的资源将成为新资源的子资源。
+
+这个函数是为资源生产者设计的，例如固件模块和总线驱动程序
+
+*/
 struct resource *insert_resource_conflict(struct resource *parent, struct resource *new)
 {
 	struct resource *conflict;
@@ -1000,6 +1102,7 @@ __reserve_region_with_split(struct resource *root, resource_size_t start,
 {
 	struct resource *parent = root;
 	struct resource *conflict;
+	/* 分配结构体 */
 	struct resource *res = alloc_resource(GFP_ATOMIC);
 	struct resource *next_res = NULL;
 	int type = resource_type(root);
@@ -1007,6 +1110,7 @@ __reserve_region_with_split(struct resource *root, resource_size_t start,
 	if (!res)
 		return;
 
+	/*  */
 	res->name = name;
 	res->start = start;
 	res->end = end;
@@ -1015,8 +1119,10 @@ __reserve_region_with_split(struct resource *root, resource_size_t start,
 
 	while (1) {
 
+		/* 将该区域加入到root的子区间中 */
 		conflict = __request_resource(parent, res);
 		if (!conflict) {
+		/* 返回0，标识加入成功 */
 			if (!next_res)
 				break;
 			res = next_res;
@@ -1055,6 +1161,11 @@ __reserve_region_with_split(struct resource *root, resource_size_t start,
 
 }
 
+/* 
+root：父resource
+start，end：地址区间
+name：
+*/
 void __init
 reserve_region_with_split(struct resource *root, resource_size_t start,
 			  resource_size_t end, const char *name)
@@ -1063,12 +1174,15 @@ reserve_region_with_split(struct resource *root, resource_size_t start,
 
 	write_lock(&resource_lock);
 	if (root->start > start || root->end < end) {
+	/* 该地址区间不完全属于root范围内 */
 		pr_err("requested range [0x%llx-0x%llx] not in root %pr\n",
 		       (unsigned long long)start, (unsigned long long)end,
 		       root);
 		if (start > root->end || end < root->start)
+			/* 也即完全没有交集 */
 			abort = 1;
 		else {
+		/* 存在部分交集，计算与root之间的交集部分为新的[start,end] */
 			if (end > root->end)
 				end = root->end;
 			if (start < root->start)
@@ -1080,6 +1194,7 @@ reserve_region_with_split(struct resource *root, resource_size_t start,
 		dump_stack();
 	}
 	if (!abort)
+	/* 存在交集，则对该区域进行分割 */
 		__reserve_region_with_split(root, start, end, name);
 	write_unlock(&resource_lock);
 }
@@ -1123,11 +1238,28 @@ static DECLARE_WAIT_QUEUE_HEAD(muxed_resource_wait);
  * @name: reserving caller's ID string
  * @flags: IO resource flags
  */
+/* 
+resource 注册
+parent：所属的父节点
+start：
+size：
+name：resource名
+flags：资源标识
+*/
 struct resource * __request_region(struct resource *parent,
 				   resource_size_t start, resource_size_t n,
 				   const char *name, int flags)
 {
+	/* 
+	struct wait_queue_entry wait =
+	{
+		.private	= current,
+		.func		= default_wake_function,
+		.entry		= { NULL, NULL }
+	}
+	*/
 	DECLARE_WAITQUEUE(wait, current);
+	/* 分配资源结构体 */
 	struct resource *res = alloc_resource(GFP_KERNEL);
 	struct resource *orig_parent = parent;
 
@@ -1143,10 +1275,14 @@ struct resource * __request_region(struct resource *parent,
 	for (;;) {
 		struct resource *conflict;
 
+		/* (res->flags & IORESOURCE_TYPE_BITS) |  (res->flags & IORESOURCE_EXT_TYPE_BITS) */
+		/* 继承父节点的resource类型 */
 		res->flags = resource_type(parent) | resource_ext_type(parent);
 		res->flags |= IORESOURCE_BUSY | flags;
+		/* 继承父节点的资源描述符 */
 		res->desc = parent->desc;
 
+		/* 在parent resource中注册该节点resource */
 		conflict = __request_resource(parent, res);
 		if (!conflict)
 			break;
@@ -1159,12 +1295,15 @@ struct resource * __request_region(struct resource *parent,
 			pr_warn("Unaddressable device %s %pR conflicts with %pR",
 				conflict->name, conflict, res);
 		}
+		/* 也即传入的res与conflict存在交集 */
 		if (conflict != parent) {
 			if (!(conflict->flags & IORESOURCE_BUSY)) {
+				/* 修改该res的父节点为冲突的节点 */
 				parent = conflict;
 				continue;
 			}
 		}
+		/*  */
 		if (conflict->flags & flags & IORESOURCE_MUXED) {
 			add_wait_queue(&muxed_resource_wait, &wait);
 			write_unlock(&resource_lock);
@@ -1543,6 +1682,8 @@ EXPORT_SYMBOL(__devm_release_region);
  * Reserve I/O ports or memory based on "reserve=" kernel parameter.
  */
 #define MAXRESERVE 4
+/* 这里加入的父节点为ioport_resource或者iomem_resource,
+也即对命令行参数中的指定地址区间进行保留 */
 static int __init reserve_setup(char *str)
 {
 	static int reserved;
@@ -1553,6 +1694,7 @@ static int __init reserve_setup(char *str)
 		int x = reserved;
 		struct resource *parent;
 
+		/* 从字符串中获取一个数值，且要求结尾为， 如  base,size */
 		if (get_option(&str, &io_start) != 2)
 			break;
 		if (get_option(&str, &io_num) == 0)
@@ -1577,6 +1719,7 @@ static int __init reserve_setup(char *str)
 			res->flags |= IORESOURCE_BUSY;
 			res->desc = IORES_DESC_NONE;
 			res->child = NULL;
+			/* 将该指定地址区间注册为reserved resource */
 			if (request_resource(parent, res) == 0)
 				reserved = x+1;
 		}
@@ -1652,6 +1795,7 @@ bool iomem_is_exclusive(u64 addr)
 	addr = addr & PAGE_MASK;
 
 	read_lock(&resource_lock);
+	/* 这里会遍历兄弟节点以及逐层子节点 */
 	for (p = p->child; p ; p = r_next(NULL, p, &l)) {
 		/*
 		 * We can probably skip the resources without
@@ -1665,6 +1809,11 @@ bool iomem_is_exclusive(u64 addr)
 		 * A resource is exclusive if IORESOURCE_EXCLUSIVE is set
 		 * or CONFIG_IO_STRICT_DEVMEM is enabled and the
 		 * resource is busy.
+		 */
+		/* 
+		一个资源被视为“独占”的（exclusive），如果满足以下任一条件：
+			（IORESOURCE_EXCLUSIVE 标志已被设置或CONFIG_IO_STRICT_DEVMEM 配置已启用）
+			并且该资源当前正处于忙碌状态。
 		 */
 		if ((p->flags & IORESOURCE_BUSY) == 0)
 			continue;

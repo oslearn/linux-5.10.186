@@ -996,6 +996,7 @@ struct perf_buffer *rb_alloc(int nr_pages, long watermark, int cpu, int flags)
 	INIT_WORK(&rb->work, rb_free_work);
 
 	/* 直接分配所有的内存 */
+	/* 为用户态分配虚拟地址连续的内存空间 */
 	all_buf = vmalloc_user((nr_pages + 1) * PAGE_SIZE);
 	if (!all_buf)
 		goto fail_all_buf;

@@ -716,11 +716,12 @@ static inline unsigned long p4d_page_vaddr(p4d_t p4d)
 }
 
 /* Find an entry in the frst-level page table. */
-/* 也即获取该pud在pgd中index的位置 */
+/* 也即获取该pud的物理地址 */
 #define pud_offset_phys(dir, addr)	(p4d_page_paddr(READ_ONCE(*(dir))) + pud_index(addr) * sizeof(pud_t))
 
+/* 返回固定映射后的虚拟地址 */
 #define pud_set_fixmap(addr)		((pud_t *)set_fixmap_offset(FIX_PUD, addr))
-/*  */
+/* 这里也即对固定地址映射区间在pgd中的pud条目在fix_map中建立固定映射 */
 #define pud_set_fixmap_offset(p4d, addr)	pud_set_fixmap(pud_offset_phys(p4d, addr))
 #define pud_clear_fixmap()		clear_fixmap(FIX_PUD)
 
@@ -731,12 +732,15 @@ static inline unsigned long p4d_page_vaddr(p4d_t p4d)
 计算该pud表项对应的虚拟地址
 1、计算pdg对应的pud的目录项对应的物理地址
 2、通过该对应的物理地址+kimage_voffset，也即内核虚拟地址与物理地址之间的差值+对应pud项的物理地址
-dir：pgd
+dir：gpd条目的指针
 addr：需要映射的虚拟地址
+
+也即获取该pud在内核镜像中的地址，同样是虚拟地址
  */
 #define pud_offset_kimg(dir,addr)	((pud_t *)__phys_to_kimg(pud_offset_phys((dir), (addr))))
 
 #else
+/* 下面是<=3  上面才是>3 */
 
 #define p4d_page_paddr(p4d)	({ BUILD_BUG(); 0;})
 #define pgd_page_paddr(pgd)	({ BUILD_BUG(); 0;})
@@ -750,10 +754,18 @@ addr：需要映射的虚拟地址
 
 #endif  /* CONFIG_PGTABLE_LEVELS > 3 */
 
+
+
+
+
+
+
+
+
 #define pgd_ERROR(e)	\
 	pr_err("%s:%d: bad pgd %016llx.\n", __FILE__, __LINE__, pgd_val(e))
 
-/* 进行固定地址映射 */
+/* 进行固定地址映射，并返回固定映射后的虚拟地址 */
 #define pgd_set_fixmap(addr)	((pgd_t *)set_fixmap_offset(FIX_PGD, addr))
 #define pgd_clear_fixmap()	clear_fixmap(FIX_PGD)
 

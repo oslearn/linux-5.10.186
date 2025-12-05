@@ -54,10 +54,12 @@ struct vfree_deferred {
 	struct llist_head list;
 	struct work_struct wq;
 };
+/* 每cpu的延迟释放队列，当处于中断上下文时，会进行延迟释放 */
 static DEFINE_PER_CPU(struct vfree_deferred, vfree_deferred);
 
 static void __vunmap(const void *, int);
 
+/* 内核虚拟内存的延迟释放work */
 static void free_work(struct work_struct *w)
 {
 	struct vfree_deferred *p = container_of(w, struct vfree_deferred, wq);
@@ -166,6 +168,7 @@ static void vunmap_p4d_range(pgd_t *pgd, unsigned long addr, unsigned long end,
  * for calling flush_cache_vunmap() on to-be-mapped areas before calling this
  * function and flush_tlb_kernel_range() after.
  */
+/* 解除对该指定地址区间的页表映射，也即从页表中删除该指定范围的映射 */
 void unmap_kernel_range_noflush(unsigned long start, unsigned long size)
 {
 	unsigned long end = start + size;
@@ -292,6 +295,8 @@ static int vmap_p4d_range(pgd_t *pgd, unsigned long addr,
  */
 /* 
 为指定的虚拟内存区间建立起与离散的各page之间的页表映射
+这里noflush，应该是不会主动刷新tlb
+
 addr:虚拟地址区间的起始地址
 size：虚拟地址区间大小
 prot：权限
@@ -523,9 +528,10 @@ unsigned long vmalloc_nr_pages(void)
 	return atomic_long_read(&nr_vmalloc_pages);
 }
 
-/* 通过对 vmap_area_root 红黑树进行查找，获得该虚拟地址对应的vmap_area结构体 */
+/* 通过对 vmap_area_root 红黑树（busy红黑树）进行查找，获得该虚拟地址对应的vmap_area结构体 */
 static struct vmap_area *__find_vmap_area(unsigned long addr)
 {
+	/* 也即从busy的红黑树中查找 */
 	struct rb_node *n = vmap_area_root.rb_node;
 
 	while (n) {
@@ -551,6 +557,7 @@ static struct vmap_area *__find_vmap_area(unsigned long addr)
  * steps regarding inserting of conflicting overlap range
  * have to be declined and actually considered as a bug.
  */
+/* 检查在指定的root红黑树中是否存在与指定va的交集，如果存在则返回NULL，否则返回该节点在root中存入时对应的父节点 */
 static __always_inline struct rb_node **
 find_va_links(struct vmap_area *va,
 	struct rb_root *root, struct rb_node *from,
@@ -560,6 +567,7 @@ find_va_links(struct vmap_area *va,
 	struct rb_node **link;
 
 	if (root) {
+	/* 也即红黑树节点为NULL的情况 */
 		link = &root->rb_node;
 		if (unlikely(!*link)) {
 			*parent = NULL;
@@ -575,6 +583,7 @@ find_va_links(struct vmap_area *va,
 	 * it link, where the new va->rb_node will be attached to.
 	 */
 	do {
+		/* struct vmap_area * tmp_va   遍历节点 */
 		tmp_va = rb_entry(*link, struct vmap_area, rb_node);
 
 		/*
@@ -582,6 +591,7 @@ find_va_links(struct vmap_area *va,
 		 * Trigger the BUG() if there are sides(left/right)
 		 * or full overlaps.
 		 */
+		/* 检查是否存在交集 */
 		if (va->va_start < tmp_va->va_end &&
 				va->va_end <= tmp_va->va_start)
 			link = &(*link)->rb_left;
@@ -589,6 +599,7 @@ find_va_links(struct vmap_area *va,
 				va->va_start >= tmp_va->va_end)
 			link = &(*link)->rb_right;
 		else {
+		/* 存在交集，返回NULL */
 			WARN(1, "vmalloc bug: 0x%lx-0x%lx overlaps with 0x%lx-0x%lx\n",
 				va->va_start, va->va_end, tmp_va->va_start, tmp_va->va_end);
 
@@ -596,6 +607,7 @@ find_va_links(struct vmap_area *va,
 		}
 	} while (*link);
 
+	/* 最后一个节点的父节点 */
 	*parent = &tmp_va->rb_node;
 	return link;
 }
@@ -667,6 +679,7 @@ link_va(struct vmap_area *va, struct rb_root *root,
 	list_add(&va->list, head);
 }
 
+/* 从指定的root红黑树中删除指定的内存区域 */
 static __always_inline void
 unlink_va(struct vmap_area *va, struct rb_root *root)
 {
@@ -674,12 +687,15 @@ unlink_va(struct vmap_area *va, struct rb_root *root)
 		return;
 
 	if (root == &free_vmap_area_root)
+	/* 如果是从free 红黑树中进行删除，这里会带参数 */
 		rb_erase_augmented(&va->rb_node,
 			root, &free_vmap_area_rb_augment_cb);
 	else
 		rb_erase(&va->rb_node, root);
 
+	/* 从链表中删除 */
 	list_del(&va->list);
+	/* 删除红黑树的节点颜色信息 */
 	RB_CLEAR_NODE(&va->rb_node);
 }
 
@@ -790,6 +806,10 @@ insert_vmap_area_augment(struct vmap_area *va,
 注意：若出现区间重叠，可能会返回 NULL，并伴随 WARN() 报告。
 尽管这是有缺陷的行为，系统仍可能继续存活并运行。
 */
+
+/* 这里将指定的va地址区间释放到指定的红黑树以及链表中，如果可以与前后区间进行合并，则会进行合并
+合并失败（与红黑树中的现有内存区间存在交集），则返回NULL
+合并成功，则返回该va对应地址区间在红黑树中对应的vmap_area节点，存在合并的场景的话，则返回的是合并后所在的va */
 static __always_inline struct vmap_area *
 merge_or_add_vmap_area(struct vmap_area *va,
 	struct rb_root *root, struct list_head *head)
@@ -804,10 +824,13 @@ merge_or_add_vmap_area(struct vmap_area *va,
 	 * Find a place in the tree where VA potentially will be
 	 * inserted, unless it is merged with its sibling/siblings.
 	 */
+	/* 在指定的红黑树中进行查找，检查该va */
 	link = find_va_links(va, root, NULL, &parent);
 	if (!link)
+	/* 返回NULL，则说明与红黑树中的区间存在了交集，无法进行合并 */
 		return NULL;
 
+	/* 后面的操作才是进行真正的加入到红黑树中 */
 	/*
 	 * Get next node of VA to check if merging can be done.
 	 */
@@ -871,7 +894,7 @@ merge_or_add_vmap_area(struct vmap_area *va,
 
 insert:
 	if (!merged)
-	/* 没有合并成功 */
+		/* 没有合并成功，也即无法直接合并，则将该va插入到红黑树中 */
 		link_va(va, root, parent, link, head);
 
 	/*
@@ -1180,12 +1203,14 @@ __alloc_vmap_area(unsigned long size, unsigned long align,
 /*
  * Free a region of KVA allocated by alloc_vmap_area
  */
+/* 虚拟内存空间释放，会继续宁 */
 static void free_vmap_area(struct vmap_area *va)
 {
 	/*
 	 * Remove from the busy tree/list.
 	 */
 	spin_lock(&vmap_area_lock);
+	/* 从busy的红黑树中删除指定的地址区间 */
 	unlink_va(va, &vmap_area_root);
 	spin_unlock(&vmap_area_lock);
 
@@ -1496,6 +1521,7 @@ static void purge_vmap_area_lazy(void)
  * and flush_cache_vunmap had been called for the correct range
  * previously.
  */
+/* 从busy红黑树中删除指定va，并将该va加入到purge红黑树中 */
 static void free_vmap_area_noflush(struct vmap_area *va)
 {
 	unsigned long nr_lazy;
@@ -1520,17 +1546,21 @@ static void free_vmap_area_noflush(struct vmap_area *va)
 /*
  * Free and unmap a vmap area
  */
+/* 解除映射，并从buys中删除，放到purge红黑树中 */
 static void free_unmap_vmap_area(struct vmap_area *va)
 {
 	flush_cache_vunmap(va->va_start, va->va_end);
+	/* 在页表中解除指定区间的地址映射关系 */
 	unmap_kernel_range_noflush(va->va_start, va->va_end - va->va_start);
 	if (debug_pagealloc_enabled_static())
 		flush_tlb_kernel_range(va->va_start, va->va_end);
 
+	/* 从busy红黑树中删除指定va，并将该va加入到purge红黑树中 */
 	free_vmap_area_noflush(va);
 }
 
 /* 通过对 vmap_area_root 红黑树进行查找，获得该虚拟地址对应的vmap_area结构体 */
+/* 也即从busy的红黑树中进行查找 */
 static struct vmap_area *find_vmap_area(unsigned long addr)
 {
 	struct vmap_area *va;
@@ -1588,7 +1618,7 @@ struct vmap_block {
 };
 
 /* Queue of free and dirty vmap blocks, for allocation and flushing purposes */
-/* 用于分配和刷新目的的空闲和脏 vmap 块队列 */
+/* 用于分配和刷新目的 的空闲和脏 vmap 块队列 */
 static DEFINE_PER_CPU(struct vmap_block_queue, vmap_block_queue);
 
 /*
@@ -1976,6 +2006,15 @@ static struct vm_struct *vmlist __initdata;
  *
  * DO NOT USE THIS FUNCTION UNLESS YOU KNOW WHAT YOU'RE DOING.
  */
+/**
+ * vm_area_add_early - 在引导早期添加 vmap 区域
+ * @vm: 要添加的 vm_struct
+ *
+ * 此函数用于在调用 vmalloc_init() 之前，将固定的内核 vm 区域添加到 vmlist。
+ * @vm->addr、@vm->size 和 @vm->flags 应包含正确的值，其他字段应为零。
+ *
+ * 除非你非常清楚自己在做什么，否则不要使用此函数。
+ */
 void __init vm_area_add_early(struct vm_struct *vm)
 {
 	struct vm_struct *tmp, **p;
@@ -2019,8 +2058,7 @@ void __init vm_area_register_early(struct vm_struct *vm, size_t align)
 
 /* 启动阶段，为没有使用的虚拟地址区间进行初始化，也即将未使用的地址区间加入到
 free_vmap_area_list中 */
-/* LQ:这里也即整个虚拟地址空间是从 [1,ULONG_MAX]
-前面低地址部分有效么？？？ */
+/* LQ:这里也即整个虚拟地址空间是从 [1,ULONG_MAX]  前面低地址部分有效么？？？无效的话又是在哪处理的？？ */
 static void vmap_init_free_space(void)
 {
 	unsigned long vmap_start = 1;
@@ -2076,8 +2114,10 @@ void __init vmalloc_init(void)
 	/*
 	 * Create the cache for vmap_area objects.
 	 */
+	/* 创建slab对象 */
 	vmap_area_cachep = KMEM_CACHE(vmap_area, SLAB_PANIC);
 
+	/*  */
 	for_each_possible_cpu(i) {
 		struct vmap_block_queue *vbq;
 		struct vfree_deferred *p;
@@ -2091,7 +2131,7 @@ void __init vmalloc_init(void)
 	}
 
 	/* Import existing vmlist entries. */
-	/* 这里将已经使用的虚拟地址区间加入到vmap_area_root中进行管理 */
+	/* 这里将已经使用的虚拟地址区间加入到vmap_area_root中进行管理,也即加入到busy红黑树中 */
 	for (tmp = vmlist; tmp; tmp = tmp->next) {
 		va = kmem_cache_zalloc(vmap_area_cachep, GFP_NOWAIT);
 		if (WARN_ON_ONCE(!va))
@@ -2235,6 +2275,7 @@ struct vm_struct *get_vm_area(unsigned long size, unsigned long flags)
 				  __builtin_return_address(0));
 }
 
+/* 在内核vmalloc区间中分配一段指定大小的虚拟地址空间 */
 struct vm_struct *get_vm_area_caller(unsigned long size, unsigned long flags,
 				const void *caller)
 {
@@ -2257,6 +2298,7 @@ struct vm_struct *find_vm_area(const void *addr)
 	struct vmap_area *va;
 
 	/* 通过对 vmap_area_root 红黑树进行查找，获得该虚拟地址对应的vmap_area结构体 */
+	/* 从busy对应的红黑树中进行查找 */
 	va = find_vmap_area((unsigned long)addr);
 	if (!va)
 		return NULL;
@@ -2292,6 +2334,7 @@ struct vm_struct *remove_vm_area(const void *addr)
 	might_sleep();
 
 	spin_lock(&vmap_area_lock);
+	/* 从busy红黑树中查找该地址对应的va */
 	va = __find_vmap_area((unsigned long)addr);
 	if (va && va->vm) {
 		struct vm_struct *vm = va->vm;
@@ -2300,6 +2343,7 @@ struct vm_struct *remove_vm_area(const void *addr)
 		spin_unlock(&vmap_area_lock);
 
 		kasan_free_shadow(vm);
+		/* 解除映射，并从buys中删除，放到purge红黑树中 */
 		free_unmap_vmap_area(va);
 
 		return vm;
@@ -2370,6 +2414,10 @@ static void vm_remove_mappings(struct vm_struct *area, int deallocate_pages)
 	set_area_direct_map(area, set_direct_map_default_noflush);
 }
 
+/* 
+addr：虚拟地址
+deallocate_pages：是否释放对应的物理内存
+*/
 static void __vunmap(const void *addr, int deallocate_pages)
 {
 	struct vm_struct *area;
@@ -2381,7 +2429,7 @@ static void __vunmap(const void *addr, int deallocate_pages)
 			addr))
 		return;
 
-	/* 通过虚拟地址先查找到对应的vmap_area结构体，然后进一步获取其对应的vm_struct结构体 */
+	/* 通过虚拟地址先到busy红黑树中查找到对应的vmap_area结构体，然后进一步获取其对应的vm_struct结构体 */
 	area = find_vm_area(addr);
 	if (unlikely(!area)) {
 		WARN(1, KERN_ERR "Trying to vfree() nonexistent vm area (%p)\n",
@@ -2454,8 +2502,10 @@ void vfree_atomic(const void *addr)
 static void __vfree(const void *addr)
 {
 	if (unlikely(in_interrupt()))
+	/* 中断中，延迟释放 */
 		__vfree_deferred(addr);
 	else
+	/* 非中断中，直接释放 */
 		__vunmap(addr, 1);
 }
 
@@ -2521,9 +2571,16 @@ EXPORT_SYMBOL(vunmap);
  * (which must be kmalloc or vmalloc memory) and one reference per pages in it
  * are transferred from the caller to vmap(), and will be freed / dropped when
  * vfree() is called on the return value.
+将 @pages 中的 @count 个页映射到一段连续的内核虚拟地址空间。
+如果 @flags 包含 %VM_MAP_PUT_PAGES，则 pages 数组本身（必须是
+通过 kmalloc 或 vmalloc 分配的内存）以及其中每个页的一次引用
+的所有权会从调用者转移给 vmap()；当对返回值调用 vfree() 时，
+该数组将被释放，且这些页的引用各减少一次。
  *
  * Return: the address of the area or %NULL on failure
  */
+/* 将由pages[]数组指定的所有page映射到连续的虚拟地址空间
+也即对应的物理内存由pages[]进行指定，然后在内核分配连续的虚拟地址空间进行映射 */
 void *vmap(struct page **pages, unsigned int count,
 	   unsigned long flags, pgprot_t prot)
 {
@@ -2535,17 +2592,22 @@ void *vmap(struct page **pages, unsigned int count,
 	if (count > totalram_pages())
 		return NULL;
 
+	/* 计算该部分内存的大小 byte */
 	size = (unsigned long)count << PAGE_SHIFT;
+	/* 分配指定大小的连续虚拟地址空间，并返回vm_struct */
 	area = get_vm_area_caller(size, flags, __builtin_return_address(0));
 	if (!area)
 		return NULL;
 
+	/* 在页表中建立虚拟地址与page之间的映射 */
 	if (map_kernel_range((unsigned long)area->addr, size, pgprot_nx(prot),
 			pages) < 0) {
 		vunmap(area->addr);
 		return NULL;
 	}
 
+	/* 也即这里将pages[]数组本身的内存交由vmap进行管理，也即在后续调用
+	vfree对该虚拟地址区间进行释放的时候，会自动将该pages[]数组空间给释放掉 */
 	if (flags & VM_MAP_PUT_PAGES) {
 		area->pages = pages;
 		area->nr_pages = count;
@@ -2773,9 +2835,8 @@ fail:
 size：要分配的内存空间大小
 align：对其参数
 gfp：分配参数
-node：指定内存对应的node
+node：指定其物理内存对应的node
 caller：分配函数
-
 */
 void *__vmalloc_node(unsigned long size, unsigned long align,
 			    gfp_t gfp_mask, int node, const void *caller)
@@ -2792,6 +2853,7 @@ void *__vmalloc_node(unsigned long size, unsigned long align,
 EXPORT_SYMBOL_GPL(__vmalloc_node);
 #endif
 
+/* 带gfp的分配函数 */
 void *__vmalloc(unsigned long size, gfp_t gfp_mask)
 {
 	return __vmalloc_node(size, 1, gfp_mask, NUMA_NO_NODE,
@@ -2811,7 +2873,7 @@ EXPORT_SYMBOL(__vmalloc);
  *
  * Return: pointer to the allocated memory or %NULL on error
  */
-/* 分配指定大小的虚拟地址连续的内存 */
+/* 分配指定大小的虚拟地址连续的内存，默认为GFP_KERNEL */
 void *vmalloc(unsigned long size)
 {
 	return __vmalloc_node(size, 1, GFP_KERNEL, NUMA_NO_NODE,
@@ -2832,6 +2894,7 @@ EXPORT_SYMBOL(vmalloc);
  *
  * Return: pointer to the allocated memory or %NULL on error
  */
+/* 分配指定大小的虚拟内存空间，并填充为0 */
 void *vzalloc(unsigned long size)
 {
 	return __vmalloc_node(size, 1, GFP_KERNEL | __GFP_ZERO, NUMA_NO_NODE,
@@ -2848,6 +2911,7 @@ EXPORT_SYMBOL(vzalloc);
  *
  * Return: pointer to the allocated memory or %NULL on error
  */
+/* 为用户空间分配虚拟地址连续的内存区间 */
 void *vmalloc_user(unsigned long size)
 {
 	return __vmalloc_node_range(size, SHMLBA,  VMALLOC_START, VMALLOC_END,
@@ -2870,6 +2934,7 @@ EXPORT_SYMBOL(vmalloc_user);
  *
  * Return: pointer to the allocated memory or %NULL on error
  */
+/* 在指定的node中分配物理内存，并映射到虚拟地址空间 */
 void *vmalloc_node(unsigned long size, int node)
 {
 	return __vmalloc_node(size, 1, GFP_KERNEL, node,
@@ -2888,6 +2953,7 @@ EXPORT_SYMBOL(vmalloc_node);
  *
  * Return: pointer to the allocated memory or %NULL on error
  */
+/* 在指定node中分配内存，并进行0填充 */
 void *vzalloc_node(unsigned long size, int node)
 {
 	return __vmalloc_node(size, 1, GFP_KERNEL | __GFP_ZERO, node,
@@ -2916,6 +2982,7 @@ EXPORT_SYMBOL(vzalloc_node);
  *
  * Return: pointer to the allocated memory or %NULL on error
  */
+/* 32位分配 */
 void *vmalloc_32(unsigned long size)
 {
 	return __vmalloc_node(size, 1, GFP_VMALLOC32, NUMA_NO_NODE,
@@ -2932,6 +2999,7 @@ EXPORT_SYMBOL(vmalloc_32);
  *
  * Return: pointer to the allocated memory or %NULL on error
  */
+/* 为用户空间分配32位的连续虚拟地址空间 */
 void *vmalloc_32_user(unsigned long size)
 {
 	return __vmalloc_node_range(size, SHMLBA,  VMALLOC_START, VMALLOC_END,
@@ -3715,7 +3783,7 @@ static int s_show(struct seq_file *m, void *p)
 	if (v->nr_pages)
 		seq_printf(m, " pages=%d", v->nr_pages);
 
-	/* 该字段应该每怎么使用了 */
+	/* 在iomap场景下会使用，保存其所映射的物理地址 */
 	if (v->phys_addr)
 		seq_printf(m, " phys=%pa", &v->phys_addr);
 

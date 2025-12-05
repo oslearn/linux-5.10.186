@@ -69,6 +69,11 @@ static void __user *sig_handler(struct task_struct *t, int sig)
 	return t->sighand->action[sig - 1].sa.sa_handler;
 }
 
+/* 
+判断该信号是否被忽略
+handler：信号处理函数指针
+sig：信号
+ */
 static inline bool sig_handler_ignored(void __user *handler, int sig)
 {
 	/* Is it explicitly or implicitly ignored? */
@@ -897,7 +902,14 @@ static void ptrace_trap_notify(struct task_struct *t)
  * Returns true if the signal should be actually delivered, otherwise
  * it should be dropped.
  */
-static bool prepare_signal(int sig, struct task_struct *p, bool force)
+/* 
+处理停止/继续信号的进程范围魔术效应。与信号动作不同，这些效应在信号生成时立即发生，
+无论阻塞、忽略还是处理。这会为 SIGCONT 执行实际的继续操作，但不会为停止信号执行实
+际的停止操作。进程停止是作为 SIG_DFL 的信号动作完成的。
+
+如果信号确实应该被传递，则返回 true，否则应该被丢弃。
+*/
+ static bool prepare_signal(int sig, struct task_struct *p, bool force)
 {
 	struct signal_struct *signal = p->signal;
 	struct task_struct *t;
@@ -910,6 +922,7 @@ static bool prepare_signal(int sig, struct task_struct *p, bool force)
 		 * The process is in the middle of dying, nothing to do.
 		 */
 	} else if (sig_kernel_stop(sig)) {
+	/* 也即为SIG_KERNEL_STOP_MASK信号 */
 		/*
 		 * This is a stop signal.  Remove SIGCONT from all queues.
 		 */
@@ -918,14 +931,17 @@ static bool prepare_signal(int sig, struct task_struct *p, bool force)
 		for_each_thread(p, t)
 			flush_sigqueue_mask(&flush, &t->pending);
 	} else if (sig == SIGCONT) {
+	/* 进程continue信号 */
 		unsigned int why;
 		/*
 		 * Remove all stop signals from all queues, wake all threads.
 		 */
 		siginitset(&flush, SIG_KERNEL_STOP_MASK);
 		flush_sigqueue_mask(&flush, &signal->shared_pending);
+		/* 遍历该进程的所有线程 */
 		for_each_thread(p, t) {
 			flush_sigqueue_mask(&flush, &t->pending);
+			/* 清除阻塞状态 */
 			task_clear_jobctl_pending(t, JOBCTL_STOP_PENDING);
 			if (likely(!(t->ptrace & PT_SEIZED)))
 				wake_up_state(t, __TASK_STOPPED);
@@ -959,6 +975,7 @@ static bool prepare_signal(int sig, struct task_struct *p, bool force)
 		}
 	}
 
+	/* 是否是忽略信号 */
 	return !sig_ignored(p, sig, force);
 }
 
@@ -987,6 +1004,11 @@ static inline bool wants_signal(int sig, struct task_struct *p)
 	return task_curr(p) || !task_sigpending(p);
 }
 
+/* 发送信号？？
+sig:待发送的信号number
+p：task结构体
+type：该信号的作用范围，pid，还是gid
+*/
 static void complete_signal(int sig, struct task_struct *p, enum pid_type type)
 {
 	struct signal_struct *signal = p->signal;
@@ -1063,11 +1085,18 @@ static void complete_signal(int sig, struct task_struct *p, enum pid_type type)
 	return;
 }
 
+/* 如果为传统信号且已经在signal中设置了，则返回ture */
 static inline bool legacy_queue(struct sigpending *signals, int sig)
 {
 	return (sig < SIGRTMIN) && sigismember(&signals->signal, sig);
 }
 
+/* 信号发送函数
+sig：要发送的信号值
+info：信号信息
+t：目标task信息
+type：针对的是指定pid，还是一个组
+*/
 static int __send_signal(int sig, struct kernel_siginfo *info, struct task_struct *t,
 			enum pid_type type, bool force)
 {
@@ -1079,9 +1108,11 @@ static int __send_signal(int sig, struct kernel_siginfo *info, struct task_struc
 	assert_spin_locked(&t->sighand->siglock);
 
 	result = TRACE_SIGNAL_IGNORED;
+	/* 信号需要继续传递，则返回true */
 	if (!prepare_signal(sig, t, force))
 		goto ret;
 
+	/* 获取该信号目标任务所对应的pending */
 	pending = (type != PIDTYPE_PID) ? &t->signal->shared_pending : &t->pending;
 	/*
 	 * Short-circuit ignored signals and support queuing
@@ -1089,6 +1120,7 @@ static int __send_signal(int sig, struct kernel_siginfo *info, struct task_struc
 	 * detailed information about the cause of the signal.
 	 */
 	result = TRACE_SIGNAL_ALREADY_PENDING;
+	/* 如果为传统信号且已经在signal中设置了，则返回ture */
 	if (legacy_queue(pending, sig))
 		goto ret;
 
@@ -1108,6 +1140,11 @@ static int __send_signal(int sig, struct kernel_siginfo *info, struct task_struc
 	 * make sure at least one signal gets delivered and don't
 	 * pass on the info struct.
 	 */
+	/* 
+		实时信号如果通过 sigqueue 或其他实时机制发送，则必须被排队。kill() 是否这
+		样做是实现定义的。我们尝试这样做，遵循“最小意外”原则，但由于在内存不足时 kill 
+		不允许以 EAGAIN 失败，我们只需确保至少一个信号被传递，并且不传递信息结构体。
+	*/
 	if (sig < SIGRTMIN)
 		override_rlimit = (is_si_special(info) || info->si_code >= 0);
 	else
@@ -1162,6 +1199,7 @@ static int __send_signal(int sig, struct kernel_siginfo *info, struct task_struc
 
 out_set:
 	signalfd_notify(t, sig);
+	/* 设置pending标识 */
 	sigaddset(&pending->signal, sig);
 
 	/* Let multiprocess signals appear after on-going forks */
@@ -1178,8 +1216,10 @@ out_set:
 		}
 	}
 
+	/* 完成信号发送 */
 	complete_signal(sig, t, type);
 ret:
+	/* 提供的tp接口 */
 	trace_signal_generate(sig, info, t, type != PIDTYPE_PID, result);
 	return ret;
 }
@@ -1206,6 +1246,14 @@ static inline bool has_si_pid_and_uid(struct kernel_siginfo *info)
 	return ret;
 }
 
+/* 
+信号发送函数
+sig：要发送的信号
+info：
+t：目标pid
+type：pid类型，可能是针对的组
+
+*/
 static int send_signal(int sig, struct kernel_siginfo *info, struct task_struct *t,
 			enum pid_type type)
 {
@@ -1239,6 +1287,7 @@ static int send_signal(int sig, struct kernel_siginfo *info, struct task_struct 
 			force = true;
 		}
 	}
+	/* 进行信号发送 */
 	return __send_signal(sig, info, t, type, force);
 }
 
@@ -1275,6 +1324,7 @@ static int __init setup_print_fatal_signals(char *str)
 
 __setup("print-fatal-signals=", setup_print_fatal_signals);
 
+/* 按组进行信号发送 */
 int
 __group_send_sig_info(int sig, struct kernel_siginfo *info, struct task_struct *p)
 {
@@ -1845,6 +1895,11 @@ void sigqueue_free(struct sigqueue *q)
 		__sigqueue_free(q);
 }
 
+/* 信号发送函数
+sigqueue：要发送的信号的详细信息
+pid：目标pid
+type：不同值决定了上面pid所指定的范围，指定pid，还是组id，等等
+*/
 int send_sigqueue(struct sigqueue *q, struct pid *pid, enum pid_type type)
 {
 	int sig = q->info.si_signo;
@@ -1880,12 +1935,14 @@ int send_sigqueue(struct sigqueue *q, struct pid *pid, enum pid_type type)
 	q->info.si_overrun = 0;
 
 	signalfd_notify(t, sig);
+	/* 下面分别添加到信号链表以及信号位图中 */
 	pending = (type != PIDTYPE_PID) ? &t->signal->shared_pending : &t->pending;
 	list_add_tail(&q->list, &pending->list);
 	sigaddset(&pending->signal, sig);
 	complete_signal(sig, t, type);
 	result = TRACE_SIGNAL_DELIVERED;
 out:
+	/* 也即提供的tp接口 */
 	trace_signal_generate(sig, &q->info, t, type != PIDTYPE_PID, result);
 	unlock_task_sighand(t, &flags);
 ret:
@@ -2519,6 +2576,7 @@ static int ptrace_signal(int signr, kernel_siginfo_t *info)
 	return signr;
 }
 
+/* 获取当前任务待处理的信号 */
 bool get_signal(struct ksignal *ksig)
 {
 	struct sighand_struct *sighand = current->sighand;
@@ -2600,6 +2658,7 @@ relock:
 	}
 
 	for (;;) {
+	/* 信号处理流程 */
 		struct k_sigaction *ka;
 
 		if (unlikely(current->jobctl & JOBCTL_STOP_PENDING) &&
@@ -2633,6 +2692,7 @@ relock:
 		 * so that the instruction pointer in the signal stack
 		 * frame points to the faulting instruction.
 		 */
+		/* 优先获取同步信号 */
 		signr = dequeue_synchronous_signal(&ksig->info);
 		if (!signr)
 			signr = dequeue_signal(current, &current->blocked, &ksig->info);
@@ -2753,6 +2813,7 @@ relock:
 		/*
 		 * Death signals, no core dump.
 		 */
+		/* 任务退出流程 */
 		do_group_exit(ksig->info.si_signo);
 		/* NOTREACHED */
 	}
@@ -2946,6 +3007,7 @@ void __set_current_blocked(const sigset_t *newset)
  * interface happily blocks "unblockable" signals like SIGKILL
  * and friends.
  */
+/* 屏蔽指定信号 */
 int sigprocmask(int how, sigset_t *set, sigset_t *oldset)
 {
 	struct task_struct *tsk = current;
@@ -3968,6 +4030,11 @@ void __weak sigaction_compat_abi(struct k_sigaction *act,
 {
 }
 
+/* 兼具设定和查询功能的二合一形式的函数
+sig：执行要设置/查询的信号
+act:用于设定新的信号控制函数
+oact：返回之前设定的控制信息
+*/
 int do_sigaction(int sig, struct k_sigaction *act, struct k_sigaction *oact)
 {
 	struct task_struct *p = current, *t;
@@ -3981,13 +4048,16 @@ int do_sigaction(int sig, struct k_sigaction *act, struct k_sigaction *oact)
 
 	spin_lock_irq(&p->sighand->siglock);
 	if (oact)
+		/* 获取之前的信号处理函数 */
 		*oact = *k;
 
 	sigaction_compat_abi(act, oact);
 
 	if (act) {
+	/* 新的处理函数不为NULL，则设置 */
 		sigdelsetmask(&act->sa.sa_mask,
 			      sigmask(SIGKILL) | sigmask(SIGSTOP));
+		/* 这里设置新的信号处理函数 */
 		*k = *act;
 		/*
 		 * POSIX 3.3.1.3:
@@ -4000,6 +4070,7 @@ int do_sigaction(int sig, struct k_sigaction *act, struct k_sigaction *oact)
 		 *   (for example, SIGCHLD), shall cause the pending signal to
 		 *   be discarded, whether or not it is blocked"
 		 */
+		/* 判断信号是否被忽略 */
 		if (sig_handler_ignored(sig_handler(p, sig), sig)) {
 			sigemptyset(&mask);
 			sigaddset(&mask, sig);
@@ -4247,6 +4318,7 @@ SYSCALL_DEFINE3(sigprocmask, int, how, old_sigset_t __user *, nset,
  *  @oact: used to save the previous sigaction
  *  @sigsetsize: size of sigset_t type
  */
+/* 设置信号处理函数 */
 SYSCALL_DEFINE4(rt_sigaction, int, sig,
 		const struct sigaction __user *, act,
 		struct sigaction __user *, oact,
@@ -4259,13 +4331,16 @@ SYSCALL_DEFINE4(rt_sigaction, int, sig,
 	if (sigsetsize != sizeof(sigset_t))
 		return -EINVAL;
 
+	/* 从用户态拷贝信号处理函数信息到 new_sa */
 	if (act && copy_from_user(&new_sa.sa, act, sizeof(new_sa.sa)))
 		return -EFAULT;
 
+	/* 设置信号处理函数，如果传入的act和oact不为NULL，则传入 */
 	ret = do_sigaction(sig, act ? &new_sa : NULL, oact ? &old_sa : NULL);
 	if (ret)
 		return ret;
 
+	/* 将原信号处理函数信息传递到用户态 */
 	if (oact && copy_to_user(oact, &old_sa.sa, sizeof(old_sa.sa)))
 		return -EFAULT;
 
@@ -4319,6 +4394,7 @@ COMPAT_SYSCALL_DEFINE4(rt_sigaction, int, sig,
 #endif /* !CONFIG_ODD_RT_SIGACTION */
 
 #ifdef CONFIG_OLD_SIGACTION
+/* 注册信号处理函数 */
 SYSCALL_DEFINE3(sigaction, int, sig,
 		const struct old_sigaction __user *, act,
 	        struct old_sigaction __user *, oact)
@@ -4451,6 +4527,10 @@ SYSCALL_DEFINE0(pause)
 
 #endif
 
+/* 
+set：一个信号屏蔽的bitmap 凡是不在这个"set"里的信号，都是进程敞开大门欢迎的，都可以用来唤醒进程
+
+*/
 static int sigsuspend(sigset_t *set)
 {
 	current->saved_sigmask = current->blocked;

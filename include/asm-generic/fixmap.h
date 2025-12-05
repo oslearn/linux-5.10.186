@@ -72,6 +72,7 @@ static inline unsigned long virt_to_fix(const unsigned long vaddr)
 #endif
 
 /* Return a pointer with offset calculated */
+/* 返回固定映射后的虚拟地址 */
 #define __set_fixmap_offset(idx, phys, flags)				\
 ({									\
 	unsigned long ________addr;					\
@@ -80,6 +81,7 @@ static inline unsigned long virt_to_fix(const unsigned long vaddr)
 	________addr;							\
 })
 
+/* 返回固定映射后的虚拟地址 */
 #define set_fixmap_offset(idx, phys) \
 	__set_fixmap_offset(idx, phys, FIXMAP_PAGE_NORMAL)
 
