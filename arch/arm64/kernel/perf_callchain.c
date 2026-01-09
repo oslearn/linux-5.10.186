@@ -146,6 +146,7 @@ static bool callchain_trace(void *data, unsigned long pc)
 	return true;
 }
 
+/* 获取内核调用链 保存到entry中 */
 void perf_callchain_kernel(struct perf_callchain_entry_ctx *entry,
 			   struct pt_regs *regs)
 {
@@ -157,6 +158,7 @@ void perf_callchain_kernel(struct perf_callchain_entry_ctx *entry,
 		return;
 	}
 
+	/* 进行栈回溯 */
 	start_backtrace(&frame, regs->regs[29], regs->pc);
 	walk_stackframe(current, &frame, callchain_trace, entry);
 }

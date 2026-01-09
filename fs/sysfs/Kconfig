@@ -23,3 +23,16 @@ config SYSFS
 	example, "root=03:01" for /dev/hda1.
 
 	Designers of embedded systems may wish to say N here to conserve space.
+
+	#Sysfs 文件系统是一个虚拟文件系统，内核利用它来导出内部内核对象、它们的属性以及它们之间的关系。
+
+	#用户可以使用 sysfs 获取有关正在运行的内核的有用信息，例如内核在每条总线上发现的设备以及每个
+	#设备绑定的驱动程序。sysfs 还可以用于调整设备和其他内核子系统。
+
+	#一些系统代理依赖 sysfs 中的信息来运行。/sbin/hotplug 利用 sysfs 中的设备和对象属性来辅助
+	#委托策略决策，例如持久地命名设备。
+
+	#sysfs 目前被块子系统用于挂载根分区。如果禁用了 sysfs，你必须通过其主设备号和次设备号在内核
+	#启动命令行中指定启动设备。例如，/dev/hda1 对应 "root=03:01"。
+
+	#嵌入式系统的设计者可能希望在此处选择“N”以节省空间。

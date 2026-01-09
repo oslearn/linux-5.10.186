@@ -34,6 +34,9 @@
 extern "C" {
 #endif
 
+/* 也即用户态提供的bpf函数 这些函数的具体实现都是需要依赖系统调用的
+因此应该是对应到内核中不带bpf_ 字段的函数 */
+
 struct bpf_create_map_attr {
 	const char *name;
 	enum bpf_map_type map_type;

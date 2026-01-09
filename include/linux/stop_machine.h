@@ -37,6 +37,7 @@ void stop_machine_unpark(int cpu);
 void stop_machine_yield(const struct cpumask *cpumask);
 
 #else	/* CONFIG_SMP */
+/* 单核 */
 
 #include <linux/workqueue.h>
 

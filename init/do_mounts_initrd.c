@@ -129,7 +129,9 @@ static void __init handle_initrd(void)
  */
 bool __init initrd_load(void)
 {
+	/* 该值默认为1  在通过 noinitrd 参数配置为0 */
 	if (mount_initrd) {
+		/* 创建设备 */
 		create_dev("/dev/ram", Root_RAM0);
 		/*
 		 * Load the initrd data into /dev/ram0. Execute it as initrd
@@ -137,6 +139,13 @@ bool __init initrd_load(void)
 		 * in that case the ram disk is just set up here, and gets
 		 * mounted in the normal path.
 		 */
+		/*
+		 * 将 initrd 数据加载到 /dev/ram0 中。
+		 * 除非 /dev/ram0 应该是我们实际的根设备，否则将其作为 initrd 执行。
+		 * 如果 /dev/ram0 是实际根设备，那么这里只是设置好 ram 盘，
+		 * 然后在正常的路径中进行挂载。
+		 */
+		/* 在没有配置CONFIG_BLK_DEV_RAM宏的场景下（现在一般都没有配），rd_load_image直接返回0 */
 		if (rd_load_image("/initrd.image") && ROOT_DEV != Root_RAM0) {
 			init_unlink("/initrd.image");
 			handle_initrd();

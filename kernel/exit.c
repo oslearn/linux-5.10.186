@@ -212,11 +212,13 @@ static void __exit_signal(struct task_struct *tsk)
 	}
 }
 
+/* 进行任务结构体释放？ */
 static void delayed_put_task_struct(struct rcu_head *rhp)
 {
 	struct task_struct *tsk = container_of(rhp, struct task_struct, rcu);
 
 	perf_event_delayed_put(tsk);
+	/* 跟踪任务释放 */
 	trace_sched_process_free(tsk);
 	put_task_struct(tsk);
 }
@@ -227,6 +229,10 @@ void put_task_struct_rcu_user(struct task_struct *task)
 		call_rcu(&task->rcu, delayed_put_task_struct);
 }
 
+/* 任务释放，
+
+
+资源释放：proc/pid/结构体等 */
 void release_task(struct task_struct *p)
 {
 	struct task_struct *leader;
@@ -267,9 +273,13 @@ repeat:
 
 	write_unlock_irq(&tasklist_lock);
 	seccomp_filter_release(p);
+	/* 线程proc dentrycache释放 */
 	proc_flush_pid(thread_pid);
+	/* pid释放 */
 	put_pid(thread_pid);
+	/* 架构相关 */
 	release_thread(p);
+	/* 结构体释放 */
 	put_task_struct_rcu_user(p);
 
 	p = leader;
@@ -693,6 +703,10 @@ static void forget_original_parent(struct task_struct *father,
  * Send signals to all our closest relatives so that they know
  * to properly mourn us..
  */
+/* 向我们最亲近的“亲属”发送信号，以便它们知道如何适当地“哀悼”我们
+如果父进程忽略了该进程的退出信号，则直接设置进程状态为EXIT_DEAD并直接回收该进程
+否则，该进程应该会处于EXIT_ZOMBIE状态等待父进程处理
+*/
 static void exit_notify(struct task_struct *tsk, int group_dead)
 {
 	bool autoreap;
@@ -705,6 +719,7 @@ static void exit_notify(struct task_struct *tsk, int group_dead)
 	if (group_dead)
 		kill_orphaned_pgrp(tsk->group_leader, NULL);
 
+	/* 进入僵尸进程状态 等待资源回收 */
 	tsk->exit_state = EXIT_ZOMBIE;
 	if (unlikely(tsk->ptrace)) {
 		int sig = thread_group_leader(tsk) &&
@@ -713,6 +728,8 @@ static void exit_notify(struct task_struct *tsk, int group_dead)
 			tsk->exit_signal : SIGCHLD;
 		autoreap = do_notify_parent(tsk, sig);
 	} else if (thread_group_leader(tsk)) {
+	/* 如果是线程组组长 */
+		/* 线程组为NULL且父进程忽略了该线程的退出信号，则自动回收 autoreap=true */
 		autoreap = thread_group_empty(tsk) &&
 			do_notify_parent(tsk, tsk->exit_signal);
 	} else {
@@ -721,6 +738,7 @@ static void exit_notify(struct task_struct *tsk, int group_dead)
 
 	if (autoreap) {
 		tsk->exit_state = EXIT_DEAD;
+		/* 加入到dead列表 */
 		list_add(&tsk->ptrace_entry, &dead);
 	}
 
@@ -731,6 +749,7 @@ static void exit_notify(struct task_struct *tsk, int group_dead)
 
 	list_for_each_entry_safe(p, n, &dead, ptrace_entry) {
 		list_del_init(&p->ptrace_entry);
+		/* 对dead类型线程进行资源释放 */
 		release_task(p);
 	}
 }
@@ -846,6 +865,7 @@ void __noreturn do_exit(long code)
 		tty_audit_exit();
 	audit_free(tsk);
 
+	/* 保存进程退出码 */
 	tsk->exit_code = code;
 	taskstats_exit(tsk, group_dead);
 
@@ -885,6 +905,7 @@ void __noreturn do_exit(long code)
 	flush_ptrace_hw_breakpoint(tsk);
 
 	exit_tasks_rcu_start();
+	/* 进程退出通知流程（通知父进程当前任务要退出了），并且将当前task结构体加入到延迟方式队列中 */
 	exit_notify(tsk, group_dead);
 	proc_exit_connector(tsk);
 	mpol_put_task_policy(tsk);
@@ -916,6 +937,7 @@ void __noreturn do_exit(long code)
 	exit_tasks_rcu_finish();
 
 	lockdep_free_task(tsk);
+	/* 设置为DEAD状态并调度 */
 	do_task_dead();
 }
 EXPORT_SYMBOL_GPL(do_exit);

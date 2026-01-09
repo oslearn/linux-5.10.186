@@ -1637,6 +1637,9 @@ config SHMEM
 	  to userspace as tmpfs if TMPFS is enabled. Disabling this
 	  option replaces shmem and tmpfs with the much simpler ramfs code,
 	  which may be appropriate on small systems without swap.
+	  # shmem 是一个内部文件系统，用于管理共享内存。它由交换空间（swap）支持并管理
+	  #资源限制。如果启用了 TMPFS，它也会作为 tmpfs 导出到用户空间。禁用此选项会用更
+	  #简单的 ramfs 代码替换 shmem 和 tmpfs，这可能适用于没有交换空间的小型系统
 
 config AIO
 	bool "Enable AIO support" if EXPERT

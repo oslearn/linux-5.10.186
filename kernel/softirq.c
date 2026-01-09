@@ -68,6 +68,7 @@ const char * const softirq_to_name[NR_SOFTIRQS] = {
  * to the pending events, so lets the scheduler to balance
  * the softirq load for us.
  */
+/* 唤醒该cpu对应的软中断线程 */
 static void wakeup_softirqd(void)
 {
 	/* Interrupts are disabled: no need to stop preemption */
@@ -271,6 +272,9 @@ static inline void lockdep_softirq_end(bool in_hardirq) { }
 
 
 /* 软中断处理函数 */
+/* 该函数有两种执行上下文：
+- 软中断处理流程中  也即在invoke_softirq中进行的调用
+- 软中断线程中 也即在run_ksoftirqd中进行的调用 */
 asmlinkage __visible void __softirq_entry __do_softirq(void)
 {
 	/* 软中断处理时间上限 */
@@ -308,6 +312,7 @@ restart:
 	/* 软中断处理时会打开本地中断，也即在中断下半部处理时会将中断打开，因此可以继续响应其他中断 */
 	local_irq_enable();
 
+	/* 也即获取管理软中断处理函数的数组地址 */
 	h = softirq_vec;
 
 	/* 循环读取状态位，处理完每一个软中断请求 */
@@ -315,8 +320,10 @@ restart:
 		unsigned int vec_nr;
 		int prev_count;
 
+		/* 根据数组首地址获取对应软中断处理函数结构体 */
 		h += softirq_bit - 1;
 
+		/* 获取软中断号 */
 		vec_nr = h - softirq_vec;
 		/* 获取当前的抢占标识状态 */
 		prev_count = preempt_count();
@@ -340,7 +347,7 @@ restart:
 		pending >>= softirq_bit;
 	}
 
-	/* 如果是在线程中处理软中断 */
+	/* 如果是在线程中处理软中断  也即当前处于软中断线程中 */
 	if (__this_cpu_read(ksoftirqd) == current)
 		rcu_softirq_qs();
 	local_irq_disable();
@@ -373,14 +380,17 @@ asmlinkage __visible void do_softirq(void)
 	__u32 pending;
 	unsigned long flags;
 
+	/* 如果当前处于中断上下文中，则直接返回 */
 	if (in_interrupt())
 		return;
 
+	/* 关中断 */
 	local_irq_save(flags);
 
 	pending = local_softirq_pending();
 
 	if (pending && !ksoftirqd_running(pending))
+		/* 有些架构下会进行换栈，arm中仅直接调用 __do_softirq(); */
 		do_softirq_own_stack();
 
 	local_irq_restore(flags);
@@ -415,6 +425,7 @@ void irq_enter(void)
 
 static inline void invoke_softirq(void)
 {
+	/* 如果软中断处理线程处于running状态，则直接退出 */
 	if (ksoftirqd_running(local_softirq_pending()))
 		return;
 
@@ -454,6 +465,7 @@ static inline void tick_irq_exit(void)
 #endif
 }
 
+/* 硬中断退出流程 */
 static inline void __irq_exit_rcu(void)
 {
 #ifndef __ARCH_IRQ_EXIT_IRQS_DISABLED
@@ -464,7 +476,7 @@ static inline void __irq_exit_rcu(void)
 	account_irq_exit_time(current);
 	preempt_count_sub(HARDIRQ_OFFSET);
 	if (!in_interrupt() && local_softirq_pending())
-		/* 执行软中断 */
+		/* 执行软中断处理 */
 		invoke_softirq();
 
 	tick_irq_exit();
@@ -503,6 +515,7 @@ void irq_exit(void)
 /* 允许在进程上下文中调用 */
 inline void raise_softirq_irqoff(unsigned int nr)
 {
+	/* 在当前cpu的软中断pending中设置指定nr的pending标识 */
 	__raise_softirq_irqoff(nr);
 
 	/*
@@ -518,6 +531,8 @@ inline void raise_softirq_irqoff(unsigned int nr)
 	实际上，在我们从中断或软中断返回时，将会运行软中断。
 
 		否则，我们会唤醒 ksoftirqd，以确保我们尽快调度软中断。 */
+	/* 如果处于中断上下文，那么中断处理结束就会里面处理软中断，因此不需要特殊处理
+	而如果不处于中断上下文，则唤醒软中断线程，使得该软中断能够得到尽快处理 */
 	if (!in_interrupt())
 		wakeup_softirqd();
 }
@@ -533,9 +548,11 @@ void raise_softirq(unsigned int nr)
 	local_irq_restore(flags);
 }
 
+/* 在当前cpu的软中断 pending中设置指定nr的pending标识 */
 void __raise_softirq_irqoff(unsigned int nr)
 {
 	lockdep_assert_irqs_disabled();
+	/* 跟踪软中断产生 */
 	trace_softirq_raise(nr);
 	/* 设置当前核 nr对应软中断的pending标识 */
 	or_softirq_pending(1UL << nr);
@@ -555,6 +572,7 @@ struct tasklet_head {
 	struct tasklet_struct **tail;
 };
 
+/* 用于记录待处理的tasklet的列表 */
 static DEFINE_PER_CPU(struct tasklet_head, tasklet_vec);
 static DEFINE_PER_CPU(struct tasklet_head, tasklet_hi_vec);
 
@@ -574,6 +592,7 @@ static void __tasklet_schedule_common(struct tasklet_struct *t,
 	local_irq_restore(flags);
 }
 
+/* 注册一个tasklet（加入tasklet队列，并raise一个软中断） */
 void __tasklet_schedule(struct tasklet_struct *t)
 {
 	__tasklet_schedule_common(t, &tasklet_vec,
@@ -581,6 +600,7 @@ void __tasklet_schedule(struct tasklet_struct *t)
 }
 EXPORT_SYMBOL(__tasklet_schedule);
 
+/* 注册一个高优先级tasklet（加入tasklet队列，并raise一个软中断） */
 void __tasklet_hi_schedule(struct tasklet_struct *t)
 {
 	__tasklet_schedule_common(t, &tasklet_hi_vec,
@@ -588,6 +608,11 @@ void __tasklet_hi_schedule(struct tasklet_struct *t)
 }
 EXPORT_SYMBOL(__tasklet_hi_schedule);
 
+/* 
+a:软中断处理action结构体，也即保存了指向tasklet_action 或 tasklet_hi_action 的函数指针
+tl_head：待处理的当前cpu的tasklet链表
+softirq_nr:也即对应到tasklet或hi_tasklet对应的软中断号，该值决定了当前函数处理的对象是hi_tasklet还是tasklet
+*/
 static void tasklet_action_common(struct softirq_action *a,
 				  struct tasklet_head *tl_head,
 				  unsigned int softirq_nr)
@@ -595,6 +620,7 @@ static void tasklet_action_common(struct softirq_action *a,
 	struct tasklet_struct *list;
 
 	local_irq_disable();
+	/* 链表的优点 */
 	list = tl_head->head;
 	tl_head->head = NULL;
 	tl_head->tail = &tl_head->head;
@@ -610,6 +636,7 @@ static void tasklet_action_common(struct softirq_action *a,
 				if (!test_and_clear_bit(TASKLET_STATE_SCHED,
 							&t->state))
 					BUG();
+				/* 进行tasklet处理 */
 				if (t->use_callback)
 					t->callback(t);
 				else
@@ -629,11 +656,13 @@ static void tasklet_action_common(struct softirq_action *a,
 	}
 }
 
+/* tasklet在软中断注册函数中注册的action，在软中断处理流程中会调用 ->action(softirq_nr) */
 static __latent_entropy void tasklet_action(struct softirq_action *a)
 {
 	tasklet_action_common(a, this_cpu_ptr(&tasklet_vec), TASKLET_SOFTIRQ);
 }
 
+/* 高优先级tasklet软中断的action函数  在软中断处理流程中会调用 ->action(softirq_nr)  */
 static __latent_entropy void tasklet_hi_action(struct softirq_action *a)
 {
 	tasklet_action_common(a, this_cpu_ptr(&tasklet_hi_vec), HI_SOFTIRQ);
@@ -651,6 +680,7 @@ void tasklet_setup(struct tasklet_struct *t,
 }
 EXPORT_SYMBOL(tasklet_setup);
 
+/* 用于创建一个tasklet 也可使用DECLARE_TASKLET/DECLARE_TASKLET_DISABLED静态创建 */
 void tasklet_init(struct tasklet_struct *t,
 		  void (*func)(unsigned long), unsigned long data)
 {
@@ -682,6 +712,7 @@ void __init softirq_init(void)
 {
 	int cpu;
 
+	/* 也即两类tasklet */
 	for_each_possible_cpu(cpu) {
 		per_cpu(tasklet_vec, cpu).tail =
 			&per_cpu(tasklet_vec, cpu).head;
@@ -689,6 +720,7 @@ void __init softirq_init(void)
 			&per_cpu(tasklet_hi_vec, cpu).head;
 	}
 
+	/* tasklet软中断处理函数注册 */
 	open_softirq(TASKLET_SOFTIRQ, tasklet_action);
 	open_softirq(HI_SOFTIRQ, tasklet_hi_action);
 }
@@ -706,6 +738,7 @@ static void run_ksoftirqd(unsigned int cpu)
 		 * We can safely run softirq on inline stack, as we are not deep
 		 * in the task stack here.
 		 */
+		/* 调用软中断处理函数，该函数也会在软中断处理流程中调用，也即中断上下文中 */
 		__do_softirq();
 		local_irq_enable();
 		cond_resched();
@@ -777,8 +810,10 @@ static int takeover_tasklets(unsigned int cpu)
 #endif /* CONFIG_HOTPLUG_CPU */
 
 static struct smp_hotplug_thread softirq_threads = {
+	/* 指向每cpu的ksoftirqd线程结构体 */
 	.store			= &ksoftirqd,
 	.thread_should_run	= ksoftirqd_should_run,
+	/* 软中断线程处理函数 */
 	.thread_fn		= run_ksoftirqd,
 	.thread_comm		= "ksoftirqd/%u",
 };

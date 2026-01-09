@@ -959,6 +959,7 @@ static inline void iounmap(void __iomem *addr)
 {
 }
 #endif
+/* end #ifndef CONFIG_MMU */
 #elif defined(CONFIG_GENERIC_IOREMAP)
 #include <linux/pgtable.h>
 

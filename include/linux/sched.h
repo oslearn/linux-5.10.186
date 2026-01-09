@@ -84,6 +84,7 @@ struct io_uring_task;
 #define __TASK_TRACED			0x0008
 /* Used in tsk->exit_state: */
 #define EXIT_DEAD			0x0010
+/* 僵尸进程状态 也即待进行资源回收，系统会定期清理 */
 #define EXIT_ZOMBIE			0x0020
 #define EXIT_TRACE			(EXIT_ZOMBIE | EXIT_DEAD)
 /* Used in tsk->state again: */
@@ -771,6 +772,7 @@ struct task_struct {
 	struct task_rss_stat		rss_stat;
 #endif
 	int				exit_state;
+	/* 似乎低8bit用于保存信号信息，其他bit才是退出码？？？ 该解决来源于bcc中对于任务退出时该字段的解析 */
 	int				exit_code;
 	int				exit_signal;
 	/* The signal sent when the parent dies: */
@@ -980,6 +982,7 @@ struct task_struct {
 	struct signal_struct		*signal;
 	/* 信号处理函数相关信息 */
 	struct sighand_struct __rcu		*sighand;
+	/* 当前系统设置的阻塞信号列表 */
 	sigset_t			blocked;
 	sigset_t			real_blocked;
 	/* Restored if set_restore_sigmask() was used: */

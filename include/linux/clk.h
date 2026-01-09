@@ -287,6 +287,19 @@ static inline void clk_bulk_unprepare(int num_clks,
  *
  * clk_get should not be called from within interrupt context.
  */
+/* 
+clk_get - 查找并获取一个时钟生产者的引用。
+@dev: 时钟“消费者”的设备
+@id: 时钟消费者ID
+
+返回一个对应于时钟生产者的 struct clk，或者一个包含 errno 的有效 IS_ERR() 状态。
+该实现使用 @dev 和 @id 来确定时钟消费者，从而确定时钟生产者。（换句话说，@id 可能
+是相同的字符串，但 clk_get 可能会根据 @dev 返回不同的时钟生产者。）
+
+驱动程序必须假定时钟源未启用。
+
+clk_get 不应在中断上下文中使用。
+*/
 struct clk *clk_get(struct device *dev, const char *id);
 
 /**

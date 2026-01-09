@@ -755,6 +755,7 @@ void __put_task_struct(struct task_struct *tsk)
 	put_signal_struct(tsk->signal);
 
 	if (!profile_handoff_task(tsk))
+		/* 释放任务结构体空间 */
 		free_task(tsk);
 }
 EXPORT_SYMBOL_GPL(__put_task_struct);

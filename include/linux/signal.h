@@ -351,6 +351,20 @@ extern bool unhandled_signal(struct task_struct *tsk, int sig);
  * SIGKILL and SIGSTOP cannot be caught, blocked, or ignored.
  * Other signals when not blocked and set to SIG_DFL behaves as follows.
  * The job control signals also have other special effects.
+ 
+ * 在POSIX标准中，信号可以发送给特定的线程（Linux中的任务/task）或者整个进程（Linux中的线程组）。
+ 信号的发送方式决定了它是针对单个线程还是整个线程组，这也决定了哪些信号掩码（signal mask）会参与阻塞信号，
+ 使其延迟递送。当信号最终被递送时，它要么被用户定义的处理程序捕获或忽略，要么具有适用于整个线程组（POSIX进程）的默认效果。
+
+* 未被阻塞且设置为SIG_DFL（默认处理）的信号可能产生的效果有：
+    * **忽略 (ignore)**：什么都不会发生。
+    * **终止 (terminate)**：杀死整个进程，即线程组中的所有线程，类似于 `exit_group` 系统调用。只有线程组的领导者（group leader）会向其父进程报告 `WIFSIGNALED` 状态。
+    * **核心转储 (coredump)**：写入一个核心转储文件，该文件描述了使用相同内存管理的所有线程，然后杀死所有这些线程。
+    * **停止 (stop)**：停止线程组中的所有线程，即使它们进入 `TASK_STOPPED` 状态。
+
+* `SIGKILL` 和 `SIGSTOP` 信号不能被捕获、阻塞或忽略。
+* 其他信号在未被阻塞且设置为 `SIG_DFL` 时，其行为如下所述。
+* 作业控制信号（job control signals）还具有其他特殊效果。
  *
  *	+--------------------+------------------+
  *	|  POSIX signal      |  default action  |
@@ -402,6 +416,13 @@ extern bool unhandled_signal(struct task_struct *tsk, int sig);
  * any pending/queued SIGCONT signals; this happens regardless of blocking,
  * catching, or ignored the stop signal, though (except for SIGSTOP) the
  * default action of stopping the process may happen later or never.
+ * (+) 对于 SIGKILL 和 SIGSTOP 信号，其行为总是执行，而不仅仅是默认行为。
+*  (*) 特殊的作业控制效果：
+    * 当发送 SIGCONT 信号时，它会使进程（线程组中的所有线程）从 TASK_STOPPED 状态恢复，
+	* 并且还会清除任何待处理/排队的停止信号（所有被标记为“stop(*)”的信号）。
+	这种情况的发生不受 SIGCONT 是否被阻塞、捕获或忽略的影响。
+    * 当发送任何停止信号时，它会清除任何待处理/排队的 SIGCONT 信号；这种情况的发生不受停止信号是
+	否被阻塞、捕获或忽略的影响，尽管（除了 SIGSTOP 之外）停止进程的默认行为可能会稍后发生或者根本不会发生。
  */
 
 #ifdef SIGEMT

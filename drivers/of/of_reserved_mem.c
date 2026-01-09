@@ -274,6 +274,7 @@ void __init fdt_init_reserved_mem(void)
 				pr_info("node %s compatible matching fail\n",
 					rmem->name);
 				memblock_free(rmem->base, rmem->size);
+				/* 如果没有配置nomap，则会将该地址加入到memory中 */
 				if (nomap)
 					memblock_add(rmem->base, rmem->size);
 			}

@@ -95,6 +95,19 @@ static int vfs_parse_sb_flag(struct fs_context *fc, const char *key)
  * Returns 0 on success and a negative error code on failure.  In the event of
  * failure, supplementary error information may have been set.
  */
+/* 
+vfs_parse_fs_param — 向超级块配置中添加单个参数
+@fc: 要修改的文件系统上下文
+@param: 参数
+
+一个字符串形式的挂载选项被应用到正在设置的文件系统上下文中。某些标准选项
+（例如 "ro"）会直接转换为标志位，而无需传递给文件系统。活动的安全性模块可
+以观察并“截取”选项。任何其他选项都会传递给文件系统进行解析。
+
+此函数可以为一个上下文多次调用。
+
+成功时返回 0，失败时返回负错误码。如果失败，可能会设置补充错误信息
+*/
 int vfs_parse_fs_param(struct fs_context *fc, struct fs_parameter *param)
 {
 	int ret;
@@ -113,6 +126,7 @@ int vfs_parse_fs_param(struct fs_context *fc, struct fs_parameter *param)
 		 */
 		return ret;
 
+	/* 调用fc对应的参数解析函数对参数进行解析 */
 	if (fc->ops->parse_param) {
 		ret = fc->ops->parse_param(fc, param);
 		if (ret != -ENOPARAM)

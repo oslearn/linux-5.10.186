@@ -502,6 +502,7 @@ static int __init __reserved_mem_reserve_reg(unsigned long node,
 		size = dt_mem_next_cell(dt_root_size_cells, &prop);
 
 		if (size &&
+			/* 在memblock中进行reserved */
 		    early_init_dt_reserve_memory_arch(base, size, nomap) == 0)
 			pr_debug("Reserved memory: reserved region for node '%s': base %pa, size %lu MiB\n",
 				uname, &base, (unsigned long)(size / SZ_1M));
@@ -544,6 +545,7 @@ static int __init __reserved_mem_check_root(unsigned long node)
 /**
  * fdt_scan_reserved_mem() - scan a single FDT node for reserved memory
  */
+/* 在设备树中扫描保留内存节点 */
 static int __init __fdt_scan_reserved_mem(unsigned long node, const char *uname,
 					  int depth, void *data)
 {
@@ -570,6 +572,7 @@ static int __init __fdt_scan_reserved_mem(unsigned long node, const char *uname,
 	if (!of_fdt_device_is_available(initial_boot_params, node))
 		return 0;
 
+	/* 读取起始地址与size */
 	err = __reserved_mem_reserve_reg(node, uname);
 	if (err == -ENOENT && of_get_flat_dt_prop(node, "size", NULL))
 		fdt_reserved_mem_save_node(node, uname, 0, 0);
@@ -597,9 +600,11 @@ void __init early_init_fdt_scan_reserved_mem(void)
 
 	/* Process header /memreserve/ fields */
 	for (n = 0; ; n++) {
+		/* 计算fdt中第n个保留内存entry中记录的保留内存起始地址与大小 */
 		fdt_get_mem_rsv(initial_boot_params, n, &base, &size);
 		if (!size)
 			break;
+		/* memblock_reserve(base, size); 也即对该内存区间进行保留 */
 		early_init_dt_reserve_memory_arch(base, size, false);
 	}
 
@@ -1216,6 +1221,7 @@ int __init __weak early_init_dt_reserve_memory_arch(phys_addr_t base,
 		 * If the memory is already reserved (by another region), we
 		 * should not allow it to be marked nomap.
 		 */
+		/* 检查该区间是否已经与reserve中的内存区间存在交集，如果存在则退出 */
 		if (memblock_is_region_reserved(base, size))
 			return -EBUSY;
 

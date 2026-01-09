@@ -69,6 +69,7 @@ static struct attribute *virtio_dev_attrs[] = {
 };
 ATTRIBUTE_GROUPS(virtio_dev);
 
+/* 将指定设备的信息与传入的驱动支持的设备信息 进行设备id与vendor匹配 */
 static inline int virtio_id_match(const struct virtio_device *dev,
 				  const struct virtio_device_id *id)
 {
@@ -80,14 +81,20 @@ static inline int virtio_id_match(const struct virtio_device *dev,
 
 /* This looks through all the IDs a driver claims to support.  If any of them
  * match, we return 1 and the kernel will call virtio_dev_probe(). */
+/* 查看设备id是否与driver中保存的id_table中的某个id匹配，如果存在匹配则返回1，
+然后调用virtio_dev_probe */
+/* 也即该函数仅负责判断驱动与设备是否匹配，如果匹配则后续还需要调用virtio_dev_probe函数进一步处理 */
 static int virtio_dev_match(struct device *_dv, struct device_driver *_dr)
 {
 	unsigned int i;
+	/* 设备结构体转换为virtio设备结构体 */
 	struct virtio_device *dev = dev_to_virtio(_dv);
 	const struct virtio_device_id *ids;
 
+	/* 获取该驱动支持的id表，该表中的每一项包括了设备id与venderio信息 */
 	ids = drv_to_virtio(_dr)->id_table;
 	for (i = 0; ids[i].device; i++)
+		/* 对设备id与vendor进行匹配 */
 		if (virtio_id_match(dev, &ids[i]))
 			return 1;
 	return 0;
@@ -203,30 +210,39 @@ static int virtio_features_ok(struct virtio_device *dev)
 	return 0;
 }
 
+/* 在总线中对设备进行驱动发现，在调用该函数前，应该是调用了总线的match函数已经判断过是否存在对应的驱动了
+在该函数中对设备的特性进行设置、然后调用驱动的probe函数对设备进行实际的初始化 */
 static int virtio_dev_probe(struct device *_d)
 {
 	int err, i;
+	/* 获取virtio设备结构体 */
 	struct virtio_device *dev = dev_to_virtio(_d);
+	/* 根据该设备获得对应的virtio驱动结构体 */
 	struct virtio_driver *drv = drv_to_virtio(dev->dev.driver);
 	u64 device_features;
 	u64 driver_features;
 	u64 driver_features_legacy;
 
 	/* We have a driver! */
+	/* 该设备具备驱动函数 */
 	virtio_add_status(dev, VIRTIO_CONFIG_S_DRIVER);
 
 	/* Figure out what features the device supports. */
+	/* 获取该设备的特性 64bit */
 	device_features = dev->config->get_features(dev);
 
 	/* Figure out what features the driver supports. */
 	driver_features = 0;
+	/* 从驱动的特性表中获取特性，并在driver_features中进行设置 */
 	for (i = 0; i < drv->feature_table_size; i++) {
+		/* 获取特性值 */
 		unsigned int f = drv->feature_table[i];
 		BUG_ON(f >= 64);
 		driver_features |= (1ULL << f);
 	}
 
 	/* Some drivers have a separate feature table for virtio v1.0 */
+	/* 如果存在传统模式的特性表，则设置 */
 	if (drv->feature_table_legacy) {
 		driver_features_legacy = 0;
 		for (i = 0; i < drv->feature_table_size_legacy; i++) {
@@ -238,20 +254,25 @@ static int virtio_dev_probe(struct device *_d)
 		driver_features_legacy = driver_features;
 	}
 
+	/* 设置设备特性：设备特性标识为v1.0设备 */
 	if (device_features & (1ULL << VIRTIO_F_VERSION_1))
 		dev->features = driver_features & device_features;
 	else
 		dev->features = driver_features_legacy & device_features;
 
 	/* Transport features always preserved to pass to finalize_features. */
+	/* 传输层特性 */
 	for (i = VIRTIO_TRANSPORT_F_START; i < VIRTIO_TRANSPORT_F_END; i++)
+		/* 检查设备是否存在对应的传输层特性，存在则在该设备features中进行设置 */
 		if (device_features & (1ULL << i))
 			__virtio_set_bit(dev, i);
 
+	/* 完成特性设置 */
 	err = dev->config->finalize_features(dev);
 	if (err)
 		goto err;
 
+	/* 用于校验设备的特性是否配置生效 */
 	if (drv->validate) {
 		u64 features = dev->features;
 
@@ -271,6 +292,7 @@ static int virtio_dev_probe(struct device *_d)
 	if (err)
 		goto err;
 
+	/* 调用驱动的probe函数 通常这个函数进行具体设备的初始化 */
 	err = drv->probe(dev);
 	if (err)
 		goto err;
@@ -310,18 +332,26 @@ static int virtio_dev_remove(struct device *_d)
 
 static struct bus_type virtio_bus = {
 	.name  = "virtio",
+	/* 负责总线与设备匹配的函数 */
 	.match = virtio_dev_match,
 	.dev_groups = virtio_dev_groups,
 	.uevent = virtio_uevent,
+	/* 设备发现 */
 	.probe = virtio_dev_probe,
 	.remove = virtio_dev_remove,
 };
 
+
+/* 驱动注册函数：为virtio注册一个驱动
+
+*/
 int register_virtio_driver(struct virtio_driver *driver)
 {
 	/* Catch this early. */
 	BUG_ON(driver->feature_table_size && !driver->feature_table);
+	/* 总线类型为virtio_bus 与virtio设备对应的总线类型一致 */
 	driver->driver.bus = &virtio_bus;
+	/* 驱动注册 */
 	return driver_register(&driver->driver);
 }
 EXPORT_SYMBOL_GPL(register_virtio_driver);
@@ -341,14 +371,19 @@ EXPORT_SYMBOL_GPL(unregister_virtio_driver);
  *
  * Returns: 0 on suceess, -error on failure
  */
+/* virtIO设备注册函数
+dev:virtio设备结构体
+*/
 int register_virtio_device(struct virtio_device *dev)
 {
 	int err;
 
+	/* 总线类型以及设备结构体初始化 */
 	dev->dev.bus = &virtio_bus;
 	device_initialize(&dev->dev);
 
 	/* Assign a unique device index and hence name. */
+	/* 分配一个唯一的设备index标示 */
 	err = ida_simple_get(&virtio_index_ida, 0, 0, GFP_KERNEL);
 	if (err < 0)
 		goto out;
@@ -374,6 +409,7 @@ int register_virtio_device(struct virtio_device *dev)
 	 * device_add() causes the bus infrastructure to look for a matching
 	 * driver.
 	 */
+	/* 注册设备 */
 	err = device_add(&dev->dev);
 	if (err)
 		ida_simple_remove(&virtio_index_ida, dev->index);
@@ -468,6 +504,7 @@ EXPORT_SYMBOL_GPL(virtio_device_restore);
 
 static int virtio_init(void)
 {
+	/* virtio总线注册 */
 	if (bus_register(&virtio_bus) != 0)
 		panic("virtio bus registration failed");
 	return 0;
@@ -478,6 +515,7 @@ static void __exit virtio_exit(void)
 	bus_unregister(&virtio_bus);
 	ida_destroy(&virtio_index_ida);
 }
+/* virtio总线注册，启动阶段自动完成 */
 core_initcall(virtio_init);
 module_exit(virtio_exit);
 

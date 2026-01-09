@@ -697,6 +697,7 @@ static const struct blk_mq_ops virtio_mq_ops = {
 static unsigned int virtblk_queue_depth;
 module_param_named(queue_depth, virtblk_queue_depth, uint, 0444);
 
+/* 虚拟块设备发现函数，对具体的虚拟设备进行初始化 */
 static int virtblk_probe(struct virtio_device *vdev)
 {
 	struct virtio_blk *vblk;
@@ -745,6 +746,7 @@ static int virtblk_probe(struct virtio_device *vdev)
 
 	INIT_WORK(&vblk->config_work, virtblk_config_changed_work);
 
+	/* 分配vq */
 	err = init_vq(vblk);
 	if (err)
 		goto out_free_vblk;

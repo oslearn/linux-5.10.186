@@ -3918,6 +3918,11 @@ EXPORT_SYMBOL(vfs_unlink);
  * writeout happening, and we don't want to prevent access to the directory
  * while waiting on the I/O.
  */
+/*
+确保文件的实际截断操作在其所在目录的 i_mutex 之外进行。
+如果有大量的写操作正在进行，截断可能会花费很长时间，
+我们不希望在等待 I/O 时阻止对目录的访问。
+*/
 long do_unlinkat(int dfd, struct filename *name)
 {
 	int error;

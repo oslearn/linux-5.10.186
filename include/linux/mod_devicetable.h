@@ -427,6 +427,8 @@ struct bcma_device_id {
 #define BCMA_ANY_REV		0xFF
 #define BCMA_ANY_CLASS		0xFF
 
+/* 先匹配device、后匹配vendor */
+/* LQ：设备的id是规划好了的么？ */
 struct virtio_device_id {
 	__u32 device;
 	__u32 vendor;

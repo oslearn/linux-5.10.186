@@ -19,7 +19,14 @@
 #include <asm/tlbflush.h>
 
 /* 
+phys_addr：要映射的物理地址
+size：地址空间大小
+prot：页表项权限
+caller：调用者地址
+ret：返回映射后的虚拟地址
 
+从vmalloc中获取一块虚拟地址空间，然后通过ioremap_page_range建立该虚拟地址空间与指定物理地址空间之间的映射关系
+note：内核中没有专门的ioremap区间，是直接按顺序到vmalloc中分配一块空间
 */
 static void __iomem *__ioremap_caller(phys_addr_t phys_addr, size_t size,
 				      pgprot_t prot, void *caller)

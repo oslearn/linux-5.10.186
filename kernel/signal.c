@@ -579,6 +579,7 @@ static void collect_signal(int sig, struct sigpending *list, kernel_siginfo_t *i
 	 * Collect the siginfo appropriate to this signal.  Check if
 	 * there is another siginfo for the same signal.
 	*/
+	/* 也即这里会对列表中的信号进行遍历，如果该信号在队列中存在多次，则直接跳转进行信息拷贝 */
 	list_for_each_entry(q, &list->list, list) {
 		if (q->info.si_signo == sig) {
 			if (first)
@@ -587,11 +588,14 @@ static void collect_signal(int sig, struct sigpending *list, kernel_siginfo_t *i
 		}
 	}
 
+	/* 也即在list中仅存在一次，则这里会将该信号从信号pending list集合中删除 */
 	sigdelset(&list->signal, sig);
 
 	if (first) {
 still_pending:
+		/* 对队列中删除 */
 		list_del_init(&first->list);
+		/* 拷贝信号信息 */
 		copy_siginfo(info, &first->info);
 
 		*resched_timer =
@@ -618,9 +622,11 @@ still_pending:
 static int __dequeue_signal(struct sigpending *pending, sigset_t *mask,
 			kernel_siginfo_t *info, bool *resched_timer)
 {
+	/* 读取信号 */
 	int sig = next_signal(pending, mask);
 
 	if (sig)
+		/* 获取信号详细信息 */
 		collect_signal(sig, pending, info, resched_timer);
 	return sig;
 }
@@ -1966,6 +1972,8 @@ static void do_notify_pidfd(struct task_struct *task)
  * Returns true if our parent ignored us and so we've switched to
  * self-reaping.
  */
+/* 往父进程发送信号，通知当前进程即将退出
+true:父进程忽略该进程的退出 */
 bool do_notify_parent(struct task_struct *tsk, int sig)
 {
 	struct kernel_siginfo info;
@@ -2692,9 +2700,11 @@ relock:
 		 * so that the instruction pointer in the signal stack
 		 * frame points to the faulting instruction.
 		 */
-		/* 优先获取同步信号 */
+		/* 优先获取可靠信号 */
 		signr = dequeue_synchronous_signal(&ksig->info);
 		if (!signr)
+			/* 可靠信号为NULL，则获取非可靠信号 */
+			/* LQ：这里传入了当前进程的阻塞列表，是否可靠信号不能被阻塞么？因为可靠信号没有传递该条件 */
 			signr = dequeue_signal(current, &current->blocked, &ksig->info);
 
 		if (!signr)
@@ -2706,17 +2716,21 @@ relock:
 				continue;
 		}
 
+		/* 获取信号处理函数 */
 		ka = &sighand->action[signr-1];
 
 		/* Trace actually delivered signals. */
+		/* 记录信号处理信息 */
 		trace_signal_deliver(signr, &ksig->info, ka);
 
 		if (ka->sa.sa_handler == SIG_IGN) /* Do nothing.  */
 			continue;
 		if (ka->sa.sa_handler != SIG_DFL) {
 			/* Run the handler.  */
+			/* 保存到参数中进行返回 */
 			ksig->ka = *ka;
 
+			/* 如果信号设置了单次模式，则恢复为默认处理函数 */
 			if (ka->sa.sa_flags & SA_ONESHOT)
 				ka->sa.sa_handler = SIG_DFL;
 
@@ -2726,6 +2740,7 @@ relock:
 		/*
 		 * Now we are doing the default action for this signal.
 		 */
+		/* 判断该信号是否为内核忽略的信号 */
 		if (sig_kernel_ignore(signr)) /* Default is nothing. */
 			continue;
 
@@ -2739,10 +2754,18 @@ relock:
 		 * or must have come from an ancestor namespace. In either
 		 * case, the signal cannot be dropped.
 		 */
+		/* 
+		全局init进程不会收到它不想要的信号。
+		容器的init进程不会收到来自同一容器的它不想要的信号。
+
+		请注意，如果全局init进程或容器的init进程在此处看到一个sig_kernel_only()信号，
+		则该信号必定是内部生成的，或者来自一个祖先命名空间。在这两种情况下，该信号都不能被丢弃。
+		*/
 		if (unlikely(signal->flags & SIGNAL_UNKILLABLE) &&
 				!sig_kernel_only(signr))
 			continue;
 
+		/* 如果该信号为停止信号 */
 		if (sig_kernel_stop(signr)) {
 			/*
 			 * The default action is to stop all threads in
@@ -2787,6 +2810,7 @@ relock:
 		 */
 		current->flags |= PF_SIGNALED;
 
+		/* 该信号为内核coredump信号 */
 		if (sig_kernel_coredump(signr)) {
 			if (print_fatal_signals)
 				print_fatal_signal(ksig->info.si_signo);
@@ -2807,6 +2831,7 @@ relock:
 		 * themselves. They have cleanup that must be performed, so
 		 * we cannot call do_exit() on their behalf.
 		 */
+		/* “PF_IO_WORKER 线程会自己捕获致命信号并退出。它们需要执行清理工作，因此我们不能代表它们调用 do_exit()。” */
 		if (current->flags & PF_IO_WORKER)
 			goto out;
 
@@ -2814,11 +2839,28 @@ relock:
 		 * Death signals, no core dump.
 		 */
 		/* 任务退出流程 */
+		/* 这里也即对上述没有包括的信号进行的默认处理方式，也即terminal，终止，
+		信号默认处理方式详见：include/linux/signal.h
+		这些信号包括：
+			SIGHUP (1): 终端断开连接。
+			SIGINT (2): 键盘中断（Ctrl+C）。
+			SIGUSR1 (10): 用户自定义信号 1。
+			SIGUSR2 (12): 用户自定义信号 2。
+			SIGPIPE (13): 写入无读取器的管道。
+			SIGALRM (14): 定时器报警。
+			SIGTERM (15): 软件终止信号（这是进程优雅退出的首选信号）。
+			SIGSTKFLT (16): 栈故障（较不常用）。
+			SIGVTALRM (26): 虚拟定时器报警。
+			SIGPROF (27): 性能分析定时器报警。
+			SIGIO / SIGPOLL (29): I/O可用/轮询信号，表示I/O事件已就绪。
+			SIGPWR (30): 电源故障（较不常用）
+		*/
 		do_group_exit(ksig->info.si_signo);
 		/* NOTREACHED */
 	}
 	spin_unlock_irq(&sighand->siglock);
 out:
+	/* 设置待处理的信号值 */
 	ksig->sig = signr;
 	return ksig->sig > 0;
 }

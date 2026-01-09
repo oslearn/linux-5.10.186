@@ -389,9 +389,13 @@ void __init files_init(void)
  * One file with associated inode and dcache is very roughly 1K. Per default
  * do not use more than 10% of our memory for files.
  */
+/* 一个文件，包括其关联的inode和dcache，大致需要1K的内存。默认情况下，
+文件不应使用我们内存的10%以上。 */
+/* 这里设置所有文件可以使用的总的内存大小？？？ */
 void __init files_maxfiles_init(void)
 {
 	unsigned long n;
+	/* 获取伙伴系统总内存数 */
 	unsigned long nr_pages = totalram_pages();
 	unsigned long memreserve = (nr_pages - nr_free_pages()) * 3/2;
 

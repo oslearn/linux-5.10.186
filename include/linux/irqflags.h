@@ -220,9 +220,13 @@ do {						\
 
 #else /* !CONFIG_TRACE_IRQFLAGS */
 
+/* 使能local中断 */
 #define local_irq_enable()	do { raw_local_irq_enable(); } while (0)
+/* 关local中断 */
 #define local_irq_disable()	do { raw_local_irq_disable(); } while (0)
+/* 保存状态在flags中并关闭中断 */
 #define local_irq_save(flags)	do { raw_local_irq_save(flags); } while (0)
+/* 恢复到之前保存的中断状态 */
 #define local_irq_restore(flags) do { raw_local_irq_restore(flags); } while (0)
 #define safe_halt()		do { raw_safe_halt(); } while (0)
 

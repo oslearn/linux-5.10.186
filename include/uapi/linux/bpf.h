@@ -393,10 +393,15 @@ enum bpf_link_type {
 #define BPF_PSEUDO_CALL		1
 
 /* flags for BPF_MAP_UPDATE_ELEM command */
+/* 用于控制map更新行为 */
 enum {
+	/* 存在则更新、不存在则创建 */
 	BPF_ANY		= 0, /* create new element or update existing */
+	/* 仅在不存在时才创建插入 */
 	BPF_NOEXIST	= 1, /* create new element if it didn't exist */
+	/* 仅更新 */
 	BPF_EXIST	= 2, /* update existing element */
+	/* 需要map的value结构体中包含struct bpf_spin_lock lock; 会自动加锁进行安全更新*/
 	BPF_F_LOCK	= 4, /* spin_lock-ed map_lookup/map_update */
 };
 
@@ -418,6 +423,7 @@ enum {
 	BPF_F_WRONLY		= (1U << 4),
 
 /* Flag for stack_map, store build_id+offset instead of pointer */
+/* 用于 stack_map 的标志：存储 build_id + offset（构建 ID + 偏移量），而不是存储指针。 */
 	BPF_F_STACK_BUILD_ID	= (1U << 5),
 
 /* Zero-initialize hash function seed. This should only be used for testing. */
@@ -719,6 +725,7 @@ union bpf_attr {
  * intentional, removing them would break paragraphs for rst2man.
  *
  * Start of BPF helper function descriptions:
+ BPF帮助函数描述
  *
  * void *bpf_map_lookup_elem(struct bpf_map *map, const void *key)
  * 	Description
@@ -1322,6 +1329,21 @@ union bpf_attr {
  * 	Return
  * 		The positive or null stack id on success, or a negative error
  * 		in case of failure.
+用途：遍历用户态或内核态栈并返回其 stack id。需要：  
+- ctx：跟踪程序的上下文指针；  
+- map：类型为 BPF_MAP_TYPE_STACK_TRACE 的 map。  
+
+flags：  
+- 低 8 位：要跳过的栈帧数（0~255），通过 BPF_F_SKIP_FIELD_MASK 掩码；  
+- 其余位可组合：  
+  - BPF_F_USER_STACK：采集用户栈而非内核栈。  
+  - BPF_F_FAST_STACK_CMP：仅通过哈希比较栈。  
+  - BPF_F_REUSE_STACKID：若不同栈哈希到同一 stackid，则丢弃旧栈。  
+
+stack id 是 32 位句柄，可与其他数据（包括其他 stack id）组合后作为 map 的 key，用于生成火焰图、off-cpu 图等。  
+
+对比：相较 bpf_probe_read() + 展开循环来读栈，bpf_get_stackid() 更高效、指令消耗更少；最多可采集 PERF_MAX_STACK_DEPTH 的内核与用户栈帧。该上限可通过 sysctl 调整；若要分析较长用户栈（如 Java），需手动增大 kernel.perf_event_max_stack。  
+返回：成功返回非负 stack id；失败返回负错误码。
  *
  * s64 bpf_csum_diff(__be32 *from, u32 from_size, __be32 *to, u32 to_size, __wsum seed)
  * 	Description
@@ -2165,6 +2187,18 @@ union bpf_attr {
  * 	Return
  * 		The non-negative copied *buf* length equal to or less than
  * 		*size* on success, or a negative error in case of failure.
+ * 也即该函数将用户态或内核态的堆栈信息复制到 BPF 程序提供的缓冲区中。
+ 用途：将用户栈或内核栈写入 eBPF 程序提供的 buf（大小 size，必须为非负）。ctx 为跟踪程序上下文指针。  
+
+flags：  
+- 低 8 位：要跳过的栈帧数（0~255），通过 BPF_F_SKIP_FIELD_MASK 掩码；  
+- 其余位：  
+  - BPF_F_USER_STACK：采集用户栈而非内核栈。  
+  - BPF_F_USER_BUILD_ID：用户栈采集 buildid+offset 而非 IP（仅在同时指定 BPF_F_USER_STACK 时有效）。  
+
+能力：最多可采集 PERF_MAX_STACK_DEPTH 的内核/用户栈帧，前提是 buf 足够大。该上限可通过 sysctl 调整；
+	要分析较长用户栈（如 Java），需手动增大 kernel.perf_event_max_stack。  
+返回：成功时返回拷贝到 buf 的字节数（0 到 size 之间的非负值）；失败返回负错误码。
  *
  * long bpf_skb_load_bytes_relative(const void *skb, u32 offset, void *to, u32 len, u32 start_header)
  * 	Description

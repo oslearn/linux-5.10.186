@@ -3330,6 +3330,21 @@ static const struct inode_operations proc_tgid_base_inode_operations = {
  *       that no dcache entries will exist after a process is reaped
  *       it just makes it very unlikely that any will persist.
  */
+/**
+ * proc_flush_pid - 清除 /proc dcache 中属于 @pid 的 dcache 条目。
+ * @pid: 需要清除的进程 ID。
+ *
+ * 此函数遍历与进程 ID 关联的（属于任何 proc 文件系统的）inode 列表，
+ * 并将它们从 dentry 缓存中清除。
+ *
+ * 缓存一个任务的 /proc 条目直到该任务退出是安全且合理的。
+ * 在此之后，它们只会用无用的条目阻塞 dcache，
+ * 可能会导致有用的 dcache 条目被清除。
+ * 这个例程旨在当一个进程被回收时，清除这些无用的 dcache 条目。
+ *
+ * 注意：此例程仅为优化目的，因此它不保证在进程回收后不会存在任何 dcache 条目，
+ *       它只是使得任何条目持续存在的可能性非常小。
+ */
 
 void proc_flush_pid(struct pid *pid)
 {

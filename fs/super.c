@@ -509,6 +509,21 @@ bool mount_capable(struct fs_context *fc)
  * will be returned in a partially constructed state with SB_BORN and SB_ACTIVE
  * as yet unset.
  */
+/* 
+sget_fc - 查找或创建一个超级块
+
+@fc: 文件系统上下文。
+@test: 比较回调函数
+@set: 设置回调函数
+
+使用文件系统上下文中存储的参数以及两个回调函数来查找或创建一个超级块。
+
+如果匹配到已存在的超级块，则返回该超级块，并增加其引用计数，调用者必须转移或丢弃该引用计数。
+
+如果没有匹配项，将分配一个新的超级块并执行基本初始化（设置 s_type、s_fs_info 和 s_id，
+并调用 set() 回调函数），然后发布该超级块，它将以部分构造的状态返回，此时 SB_BORN 
+和 SB_ACTIVE 尚未设置。
+*/
 struct super_block *sget_fc(struct fs_context *fc,
 			    int (*test)(struct super_block *, struct fs_context *),
 			    int (*set)(struct super_block *, struct fs_context *))
@@ -1160,6 +1175,27 @@ static int test_single_super(struct super_block *s, struct fs_context *fc)
  * A permissions check is made by sget_fc() unless we're getting a superblock
  * for a kernel-internal mount or a submount.
  */
+/* 
+vfs_get_super - 获取在 s_fs_info 中设置了搜索键的超级块。
+
+@fc: 包含参数的文件系统上下文
+@keying: 如何区分超级块
+@fill_super: 初始化新超级块的辅助函数
+
+搜索超级块，如果未找到则创建一个新的。搜索条件由 @keying 控制。如果搜索失败，将创建一个新的
+超级块，并调用 @fill_super() 来初始化它。
+
+@keying 可以有多个值：
+
+(1) vfs_get_single_super - 系统上只能存在一个此类型的超级块。这通常用于特殊的系统文件系统。
+
+(2) vfs_get_keyed_super - 可能存在多个超级块，但它们必须有不同的键（键在 s_fs_info 中）。
+再次搜索相同的键将找到该键对应的超级块。
+
+(3) vfs_get_independent_super - 可能存在多个超级块且它们没有键。每次调用都会获得一个新的超级块。
+
+除非我们正在获取内核内部挂载或子挂载的超级块，否则 sget_fc() 会进行权限检查。
+*/
 int vfs_get_super(struct fs_context *fc,
 		  enum vfs_get_super_keying keying,
 		  int (*fill_super)(struct super_block *sb,
@@ -1188,7 +1224,9 @@ int vfs_get_super(struct fs_context *fc,
 	if (IS_ERR(sb))
 		return PTR_ERR(sb);
 
+	/* 如果没有搜索到合适的 */
 	if (!sb->s_root) {
+		/* 调用传入的函数创建超级快 */
 		err = fill_super(sb, fc);
 		if (err)
 			goto error;
@@ -1536,6 +1574,14 @@ EXPORT_SYMBOL(mount_single);
  * be used for mounting.  The filesystem places a pointer to the root to be
  * used for mounting in @fc->root.
  */
+/* 
+vfs_get_tree - 获取可挂载的根
+
+@fc: 超级块配置上下文
+
+调用文件系统以获取或创建一个超级块，该超级块随后可用于挂载。
+文件系统将用于挂载的根目录指针放置在 @fc->root 中。
+*/
 int vfs_get_tree(struct fs_context *fc)
 {
 	struct super_block *sb;

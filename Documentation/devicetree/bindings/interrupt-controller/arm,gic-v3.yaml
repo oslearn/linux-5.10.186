@@ -42,20 +42,34 @@ properties:
       Must be a single cell with a value of at least 3.
       If the system requires describing PPI affinity, then the value must
       be at least 4.
+      最少需要3个cell、在支持描述PPI亲和性时，需要4个cell
 
       The 1st cell is the interrupt type; 0 for SPI interrupts, 1 for PPI
       interrupts, 2 for interrupts in the Extended SPI range, 3 for the
       Extended PPI range. Other values are reserved for future use.
+      cell1：中断类型
+        0：SPI
+        1：PPI
+        2：扩展SPI范围
+        3：扩展PPI范围
 
       The 2nd cell contains the interrupt number for the interrupt type.
       SPI interrupts are in the range [0-987]. PPI interrupts are in the
       range [0-15]. Extented SPI interrupts are in the range [0-1023].
       Extended PPI interrupts are in the range [0-127].
+      cell2:指定中断类型下的中断号
+        SPI:[0-987]
+        PPI:[0-15]
+        扩展SPI:[0-1023]
+        扩展PPI:[0-127]
 
       The 3rd cell is the flags, encoded as follows:
       bits[3:0] trigger type and level flags.
         1 = edge triggered
         4 = level triggered
+      cell3：触发类型
+        1：边缘触发
+        4：电平触发
 
       The 4th cell is a phandle to a node describing a set of CPUs this
       interrupt is affine to. The interrupt must be a PPI, and the node

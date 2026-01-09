@@ -17,10 +17,13 @@
 	(BPF_F_NUMA_NODE | BPF_F_RDONLY | BPF_F_WRONLY |	\
 	 BPF_F_STACK_BUILD_ID)
 
+/* 用于保存调用链数据的结构体 */
 struct stack_map_bucket {
 	struct pcpu_freelist_node fnode;
 	u32 hash;
+	/* 栈深度 */
 	u32 nr;
+	/* 栈数据 */
 	u64 data[];
 };
 
@@ -290,6 +293,7 @@ out:
 	return ret;
 }
 
+/* 感觉像是将ips中的trace_nr深度的调用栈数据保存到id_offs中 */
 static void stack_map_get_build_id_offset(struct bpf_stack_build_id *id_offs,
 					  u64 *ips, u32 trace_nr, bool user)
 {
@@ -394,9 +398,16 @@ get_callchain_entry_for_task(struct task_struct *task, u32 max_depth)
 #endif
 }
 
+/* 
+- 支持重复使用，则更新，否则直接返回已经存在
+也即对该调用链计算对应的hash值，然后将该hash值对应的bucket与当前调用链进行比较，如果相同，则返回该id(也即hash值)，不同则根据情况进行更新
+
+trace：解析出的调用链数据
+ */
 static long __bpf_get_stackid(struct bpf_map *map,
 			      struct perf_callchain_entry *trace, u64 flags)
 {
+	/* 通过map成员获得struct bpf_stack_map结构体 */
 	struct bpf_stack_map *smap = container_of(map, struct bpf_stack_map, map);
 	struct stack_map_bucket *bucket, *new_bucket, *old_bucket;
 	u32 skip = flags & BPF_F_SKIP_FIELD_MASK;
@@ -412,17 +423,26 @@ static long __bpf_get_stackid(struct bpf_map *map,
 	trace_nr = trace->nr - skip;
 	trace_len = trace_nr * sizeof(u64);
 	ips = trace->ip + skip;
+	/* 基于ips，也即栈回溯数据进行hash计算，按u32进行计算 */
+	/* LQ：关于这里的hash值计算，本质上计算出的hash值作为了bucket的索引，那如果存在了重合，那之前的id是否就会获取到错误的内容？？？？ */
 	hash = jhash2((u32 *)ips, trace_len / sizeof(u32), 0);
 	id = hash & (smap->n_buckets - 1);
+	/* 获取id对应的bucket用于保存栈回溯信息 */
 	bucket = READ_ONCE(smap->buckets[id]);
 
+	/* 判断该桶中保存的数据hash值是否与当前计算的hash值匹配 */
 	hash_matches = bucket && bucket->hash == hash;
 	/* fast cmp */
+	/* 快速匹配，相同则直接返回了 */
 	if (hash_matches && flags & BPF_F_FAST_STACK_CMP)
 		return id;
 
+	/* 在bucket中保存对应的栈回溯信息 */
+
+	/* 也即在栈中保存构建id+offset，而非指针 */
 	if (stack_map_use_build_id(map)) {
 		/* for build_id+offset, pop a bucket before slow cmp */
+		/* 获取一个bucket */
 		new_bucket = (struct stack_map_bucket *)
 			pcpu_freelist_pop(&smap->freelist);
 		if (unlikely(!new_bucket))
@@ -432,6 +452,7 @@ static long __bpf_get_stackid(struct bpf_map *map,
 			(struct bpf_stack_build_id *)new_bucket->data,
 			ips, trace_nr, user);
 		trace_len = trace_nr * sizeof(struct bpf_stack_build_id);
+		/* 再次进行堆栈比较，如果还是匹配，则直接返回id */
 		if (hash_matches && bucket->nr == trace_nr &&
 		    memcmp(bucket->data, new_bucket->data, trace_len) == 0) {
 			pcpu_freelist_push(&smap->freelist, &new_bucket->fnode);
@@ -442,12 +463,15 @@ static long __bpf_get_stackid(struct bpf_map *map,
 			return -EEXIST;
 		}
 	} else {
+		/* 也即直接保存栈回溯指针的形式，再次进行内容比较 */
 		if (hash_matches && bucket->nr == trace_nr &&
 		    memcmp(bucket->data, ips, trace_len) == 0)
 			return id;
+		/* 内容不符，但是不支持重复使用bucket，则返回已存在 */
 		if (bucket && !(flags & BPF_F_REUSE_STACKID))
 			return -EEXIST;
 
+		/* 获取新的bucket，并拷贝 */
 		new_bucket = (struct stack_map_bucket *)
 			pcpu_freelist_pop(&smap->freelist);
 		if (unlikely(!new_bucket))
@@ -458,15 +482,23 @@ static long __bpf_get_stackid(struct bpf_map *map,
 	new_bucket->hash = hash;
 	new_bucket->nr = trace_nr;
 
+	/* 进行交换，避免再次拷贝 */
 	old_bucket = xchg(&smap->buckets[id], new_bucket);
+	/* 释放原bucket */
 	if (old_bucket)
 		pcpu_freelist_push(&smap->freelist, &old_bucket->fnode);
 	return id;
 }
 
+/* 获取调用栈对应的id
+
+这种方式下，如果存在重复的调用栈，则可以节约空间，返回同一个id
+
+*/
 BPF_CALL_3(bpf_get_stackid, struct pt_regs *, regs, struct bpf_map *, map,
 	   u64, flags)
 {
+	/* 支持的栈深度 */
 	u32 max_depth = map->value_size / stack_map_data_size(map);
 	u32 skip = flags & BPF_F_SKIP_FIELD_MASK;
 	bool user = flags & BPF_F_USER_STACK;
@@ -481,6 +513,7 @@ BPF_CALL_3(bpf_get_stackid, struct pt_regs *, regs, struct bpf_map *, map,
 	if (max_depth > sysctl_perf_event_max_stack)
 		max_depth = sysctl_perf_event_max_stack;
 
+	/* 获取调用链 */
 	trace = get_perf_callchain(regs, 0, kernel, user, max_depth,
 				   false, false);
 
@@ -488,6 +521,8 @@ BPF_CALL_3(bpf_get_stackid, struct pt_regs *, regs, struct bpf_map *, map,
 		/* couldn't fetch the stack trace */
 		return -EFAULT;
 
+	/* trace：调用栈信息 这里会根据该调用栈数据计算hash值，并基于该hash值到map中查询是否存在对应的bucket，及其中的数据是否匹配
+	如果匹配则返回该bucket的id，不存在则创建，或者根据flags选择更新或报错 */
 	return __bpf_get_stackid(map, trace, flags);
 }
 

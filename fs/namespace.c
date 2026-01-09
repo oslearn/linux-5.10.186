@@ -946,6 +946,15 @@ static struct mount *skip_mnt_tree(struct mount *p)
  *
  * Note that this does not attach the mount to anything.
  */
+/* 
+vfs_create_mount - 为已配置的超级块创建挂载点
+
+@fc: 附有超级块的配置上下文
+
+为已经配置好的超级块创建一个挂载点。如有必要，调用者应在此函数之前调用 vfs_get_tree()。
+
+请注意，此函数不会将挂载点附加到任何地方。
+*/
 struct vfsmount *vfs_create_mount(struct fs_context *fc)
 {
 	struct mount *mnt;

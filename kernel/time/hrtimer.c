@@ -2174,6 +2174,7 @@ int hrtimers_dead_cpu(unsigned int scpu)
 void __init hrtimers_init(void)
 {
 	hrtimers_prepare_cpu(smp_processor_id());
+	/* 高精度定时器 软中断注册接口函数 */
 	open_softirq(HRTIMER_SOFTIRQ, hrtimer_run_softirq);
 }
 

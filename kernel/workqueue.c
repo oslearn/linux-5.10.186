@@ -145,6 +145,7 @@ enum {
 
 /* struct worker is defined in workqueue_internal.h */
 
+/* 工作线程池 */
 struct worker_pool {
 	/* 用于保护工作线程池的自旋锁 */
 	raw_spinlock_t		lock;		/* the pool lock */
@@ -211,6 +212,7 @@ struct worker_pool {
  * point to the pwq; thus, pwqs need to be aligned at two's power of the
  * number of flag bits.
  */
+/* 用于连接工作队列和工作线程池的枢纽 */
 struct pool_workqueue {
 	struct worker_pool	*pool;		/* I: the associated pool */
 	struct workqueue_struct *wq;		/* I: the owning workqueue */
@@ -341,6 +343,7 @@ static bool wq_debug_force_rr_cpu = false;
 module_param_named(debug_force_rr_cpu, wq_debug_force_rr_cpu, bool, 0644);
 
 /* the per-cpu worker pools */
+/* 定义了每cpu的工作线程池 */
 static DEFINE_PER_CPU_SHARED_ALIGNED(struct worker_pool [NR_STD_WORKER_POOLS], cpu_worker_pools);
 
 static DEFINE_IDR(worker_pool_idr);	/* PR: idr of all pools */

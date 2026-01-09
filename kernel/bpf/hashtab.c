@@ -708,6 +708,7 @@ static bool htab_lru_map_delete_node(void *arg, struct bpf_lru_node *node)
 /* Called from syscall */
 static int htab_map_get_next_key(struct bpf_map *map, void *key, void *next_key)
 {
+	/* 获取该map的哈希表 其中map仅是 hash表中的一个成员 */
 	struct bpf_htab *htab = container_of(map, struct bpf_htab, map);
 	struct hlist_nulls_head *head;
 	struct htab_elem *l, *next_l;
@@ -716,27 +717,37 @@ static int htab_map_get_next_key(struct bpf_map *map, void *key, void *next_key)
 
 	WARN_ON_ONCE(!rcu_read_lock_held());
 
+	/* 获取key的大小 */
 	key_size = map->key_size;
 
+	/* 传入的key为NULL，则获取第一个元素的key？ */
 	if (!key)
 		goto find_first_elem;
 
+/* 这里也即基于前面获得的hash key，获取下一个key */
+
+	/* 这里基于当前key值计算hash值 */
 	hash = htab_map_hash(key, key_size, htab->hashrnd);
 
+	/* 通过计算获得的hash值查找bucket，获得该bucket中的元素 */
 	head = select_bucket(htab, hash);
 
 	/* lookup the key */
+	/* 基于该hash值查找该hash值对应的元素 */
 	l = lookup_nulls_elem_raw(head, hash, key, key_size, htab->n_buckets);
 
 	if (!l)
 		goto find_first_elem;
 
 	/* key was found, get next key in the same bucket */
+	/* 基于该元素查找下一个元素 */
 	next_l = hlist_nulls_entry_safe(rcu_dereference_raw(hlist_nulls_next_rcu(&l->hash_node)),
 				  struct htab_elem, hash_node);
 
+	/* 元素不为NULL */
 	if (next_l) {
 		/* if next elem in this hash list is non-zero, just return it */
+		/* 获得对应元素的key值 */
 		memcpy(next_key, next_l->key, key_size);
 		return 0;
 	}
@@ -745,16 +756,21 @@ static int htab_map_get_next_key(struct bpf_map *map, void *key, void *next_key)
 	i = hash & (htab->n_buckets - 1);
 	i++;
 
+	/* 从hash表中查找第一个元素 */
 find_first_elem:
 	/* iterate over buckets */
+	/* 遍历buckets */
 	for (; i < htab->n_buckets; i++) {
+		/* 获取hash表中的第一个bucket */
 		head = select_bucket(htab, i);
 
 		/* pick first element in the bucket */
+		/* 从该bucket中取出第一个元素 */
 		next_l = hlist_nulls_entry_safe(rcu_dereference_raw(hlist_nulls_first_rcu(head)),
 					  struct htab_elem, hash_node);
 		if (next_l) {
 			/* if it's not empty, just return it */
+			/* 拷贝该元素的key返回 */
 			memcpy(next_key, next_l->key, key_size);
 			return 0;
 		}

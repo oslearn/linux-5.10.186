@@ -28,11 +28,14 @@ struct smpboot_thread_data;
  * @selfparking:	Thread is not parked by the park function.
  * @thread_comm:	The base name of the thread
  */
+/* 感觉是定义了每cpu对应的线程信息，也即在支持热插拔场景下，cpu启动时会在该cpu启动的线程信息 */
 struct smp_hotplug_thread {
 	/* per cpu线程指针 */
 	struct task_struct		* __percpu *store;
 	struct list_head		list;
+	/* 也即该线程的执行条件，通过该函数判断该线程是否需要启动执行 */
 	int				(*thread_should_run)(unsigned int cpu);
+	/* 该线程的处理函数 */
 	void				(*thread_fn)(unsigned int cpu);
 	void				(*create)(unsigned int cpu);
 	void				(*setup)(unsigned int cpu);

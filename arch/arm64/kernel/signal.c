@@ -762,7 +762,7 @@ static void setup_return(struct pt_regs *regs, struct k_sigaction *ka,
 	if (ka->sa.sa_flags & SA_RESTORER)
 		sigtramp = ka->sa.sa_restorer;
 	else
-		/* 设置lr为VDSO_sigtramp */
+		/* 设置lr为VDSO_sigtramp，对应到 __kernel_rt_sigreturn 函数 */
 		sigtramp = VDSO_SYMBOL(current->mm->context.vdso, sigtramp);
 
 	/* 也即返回值为 */

@@ -322,6 +322,7 @@ EXPORT_SYMBOL_GPL(name_to_dev_t);
  * @param[] line 
  * @return int 
  */
+/* LQ：通过命令行参数获取根文件系统名字？ */
 static int __init root_dev_setup(char *line)
 {
 	strlcpy(saved_root_name, line, sizeof(saved_root_name));
@@ -348,6 +349,7 @@ static int __init root_data_setup(char *str)
 }
 
 static char * __initdata root_fs_names;
+/* 设置根文件系统名字 */
 static int __init fs_names_setup(char *str)
 {
 	root_fs_names = str;
@@ -613,6 +615,7 @@ void __init prepare_namespace(void)
 			mount_block_root(root_device_name, root_mountflags);
 			goto out;
 		}
+		/* 进行设备匹配，如果匹配成功，则返回对应的设备 */
 		ROOT_DEV = name_to_dev_t(root_device_name);
 		if (strncmp(root_device_name, "/dev/", 5) == 0)
 			root_device_name += 5;
@@ -657,7 +660,9 @@ struct file_system_type rootfs_fs_type = {
 
 void __init init_rootfs(void)
 {
+	/* saved_root_name 也即通过root= 指定的 也即这里需要该参数为NULL */
 	if (IS_ENABLED(CONFIG_TMPFS) && !saved_root_name[0] &&
+		/* rootfstype= 为NULL 或者该值为tmpfs */
 		(!root_fs_names || strstr(root_fs_names, "tmpfs")))
 		is_tmpfs = true;
 }

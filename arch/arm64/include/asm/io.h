@@ -188,6 +188,7 @@ readb/readw/readl/writeb/writew/writel 等来进行访问ioremap返回的内核�
  * address.
  
  ioremap不能映射System RAM
+ 因为该接口的作用就是将非系统内存（外设寄存器等）映射到CPU可访问的地址空间中去，
 */
 #define ioremap(addr, size)		__ioremap((addr), (size), __pgprot(PROT_DEVICE_nGnRE))
 #define ioremap_wc(addr, size)		__ioremap((addr), (size), __pgprot(PROT_NORMAL_NC))

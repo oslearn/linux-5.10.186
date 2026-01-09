@@ -60,7 +60,9 @@ struct perf_guest_info_callbacks {
 #include <asm/local.h>
 
 struct perf_callchain_entry {
+	/* 调用链深度 */
 	__u64				nr;
+	/* 调用链数据 */
 	__u64				ip[]; /* /proc/sys/kernel/perf_event_max_stack */
 };
 

@@ -621,20 +621,52 @@ static inline struct task_struct *this_cpu_ksoftirqd(void)
      wrt another tasklets. If client needs some intertask synchronization,
      he makes it with spinlocks.
  */
+/* Tasklets（任务小片） --- BHs（下半部）的多线程模拟（或多线程对应物）。
+
+   此 API 已被废弃。请考虑使用线程化中断（threaded IRQs）代替：
+   https://lore.kernel.org/lkml/20200716081538.2sivhkj4hcyrusem@linutronix.de
+
+   与通用软中断（generic softirqs）的主要区别在于：
+   一个 tasklet 在同一时刻只在一个 CPU 上运行。
+
+   与 BHs 的主要区别在于：
+   不同的 tasklet 可以在不同的 CPU 上同时运行。
+
+   特性：
+   * 如果调用了 tasklet_schedule()，那么该 tasklet 保证在此之后至少会
+     在某个 CPU 上执行一次。
+   * 如果该 tasklet 已经被调度，但其执行尚未开始，它将只执行一次。
+   * 如果这个 tasklet 已经在另一个 CPU 上运行（或者调度是从 tasklet 自身
+     内部调用的），它将被重新调度到稍后执行。
+   * Tasklet 对自身而言是严格串行化的（即一个 tasklet 不会并发地在多个地方执行），
+     但对其他 tasklet 而言则不是。如果客户端（使用者）需要任务间的同步，
+     它必须使用自旋锁（spinlocks）来实现。
+ */
 
 struct tasklet_struct
 {
+	/* 用于将tasklet组织成链表 从这里也可以看出，一个tasklet只能在一个队列中，也即同一时刻只能在一个cpu上运行？？？？ */
 	struct tasklet_struct *next;
+	/* 当前只使用了bit[1]和bit[0]两个状态位。其中，bit[1]=1表示这个tasklet当前正在某个CPU上被执行，
+	它仅对SMP系统才有意义，其作用就是为了防止多个CPU同时执行一个tasklet的情形出现；bit[0]=1表示这个
+	tasklet已经被调度去等待执行了但还没有开始执行，其作用是阻止同一个tasklet在被运行之前被重复调度，
+	考虑如下情况：一个tasklet已经被触发过一次，即调度过一次，但可能还没有来得及被执行。
+	可以理解为每个tasklet有一个简单的状态机，0 -> TASKLET_STATE_SCHED -> TASKLET_STATE_RUN -> 0 */
 	unsigned long state;
+	/* 引用计数，若不为0，则tasklet被禁止，只有当它为0时，tasklet才被激活，也就是说该tasklet的处理函数func才可以
+	被执行，只有设置为激活后，tasklet对应的软中断被raise时该tasklet才会被投入运行 */
 	atomic_t count;
 	bool use_callback;
 	union {
+		/* 函数指针，也是对应这个tasklet的处理函数 */
 		void (*func)(unsigned long data);
 		void (*callback)(struct tasklet_struct *t);
 	};
+	/* 参数 */
 	unsigned long data;
 };
 
+/* 用于声明（创建）一个tasklet结构体变量 */
 #define DECLARE_TASKLET(name, _callback)		\
 struct tasklet_struct name = {				\
 	.count = ATOMIC_INIT(0),			\
@@ -642,6 +674,7 @@ struct tasklet_struct name = {				\
 	.use_callback = true,				\
 }
 
+/* 初始count为1，也即处于禁止状态 */
 #define DECLARE_TASKLET_DISABLED(name, _callback)	\
 struct tasklet_struct name = {				\
 	.count = ATOMIC_INIT(1),			\
@@ -694,6 +727,7 @@ static inline void tasklet_unlock_wait(struct tasklet_struct *t)
 
 extern void __tasklet_schedule(struct tasklet_struct *t);
 
+/* 将指定tasklet加入到队列中，并raise一个软中断 */
 static inline void tasklet_schedule(struct tasklet_struct *t)
 {
 	if (!test_and_set_bit(TASKLET_STATE_SCHED, &t->state))

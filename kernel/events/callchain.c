@@ -177,6 +177,11 @@ put_callchain_entry(int rctx)
 }
 
 /* perf 从上下文regs中获取调用链信息 */
+/* 
+kernel：是否获取内核栈
+user：是否获取用户栈
+max_stack：最大栈深度
+*/
 struct perf_callchain_entry *
 get_perf_callchain(struct pt_regs *regs, u32 init_nr, bool kernel, bool user,
 		   u32 max_stack, bool crosstask, bool add_mark)
@@ -196,12 +201,14 @@ get_perf_callchain(struct pt_regs *regs, u32 init_nr, bool kernel, bool user,
 	ctx.contexts       = 0;
 	ctx.contexts_maxed = false;
 
+	/* 获取内核调用链 并且 非用户模式 */
 	if (kernel && !user_mode(regs)) {
 		if (add_mark)
 			perf_callchain_store_context(&ctx, PERF_CONTEXT_KERNEL);
 		perf_callchain_kernel(&ctx, regs);
 	}
 
+	/* 获取用户调用链 */
 	if (user) {
 		if (!user_mode(regs)) {
 			if  (current->mm)

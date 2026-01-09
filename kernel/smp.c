@@ -567,6 +567,7 @@ void flush_smp_call_function_from_idle(void)
 	/* 对当前cpu上的所有scd进行处理 */
 	flush_smp_call_function_queue(true);
 	if (local_softirq_pending())
+		/* 进行软中断处理 */
 		do_softirq();
 
 	local_irq_restore(flags);

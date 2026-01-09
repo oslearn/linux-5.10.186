@@ -1808,6 +1808,7 @@ void run_local_timers(void)
 		if (time_before(jiffies, base->next_expiry))
 			return;
 	}
+	/* 主动产生一个软中断 */
 	raise_softirq(TIMER_SOFTIRQ);
 }
 
@@ -2062,7 +2063,7 @@ void __init init_timers(void)
 {
 	init_timer_cpus();
 	posix_cputimers_init_work();
-	/* 定时器软中断处理函数注册注册 */
+	/* 定时器软中断处理函数注册注册  基于系统tikc的timer */
 	open_softirq(TIMER_SOFTIRQ, run_timer_softirq);
 }
 

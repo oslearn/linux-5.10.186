@@ -357,6 +357,7 @@ static int handle_remove(const char *nodename, struct device *dev)
  * If configured, or requested by the commandline, devtmpfs will be
  * auto-mounted after the kernel mounted the root filesystem.
  */
+/* 如果已配置，或通过命令行请求，devtmpfs 将在内核挂载根文件系统后自动挂载 */
 int __init devtmpfs_mount(void)
 {
 	int err;

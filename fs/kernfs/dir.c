@@ -962,6 +962,15 @@ struct kernfs_node *kernfs_walk_and_get_ns(struct kernfs_node *parent,
  * Returns the root of the new hierarchy on success, ERR_PTR() value on
  * failure.
  */
+/* 
+kernfs_create_root - 创建一个新的 kernfs 层次结构
+
+@scops: 可选的、用于此层次结构的系统调用操作
+@flags: KERNFS_ROOT_* 标志
+@priv: 与新目录关联的不透明数据
+
+成功时返回新层次结构的根节点，失败时返回 ERR_PTR() 值。
+*/
 struct kernfs_root *kernfs_create_root(struct kernfs_syscall_ops *scops,
 				       unsigned int flags, void *priv)
 {

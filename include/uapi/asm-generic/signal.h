@@ -8,6 +8,7 @@
 #define _NSIG_BPW	__BITS_PER_LONG
 #define _NSIG_WORDS	(_NSIG / _NSIG_BPW)
 
+/* 信号值定义 */
 #define SIGHUP		 1
 #define SIGINT		 2
 #define SIGQUIT		 3
@@ -74,6 +75,7 @@
 #define SA_RESETHAND	0x80000000
 
 #define SA_NOMASK	SA_NODEFER
+/* 单次模式，设置的信号处理函数仅生效一次 */
 #define SA_ONESHOT	SA_RESETHAND
 
 /*

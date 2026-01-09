@@ -157,6 +157,7 @@ int fdt_generate_phandle(const void *fdt, uint32_t *phandle)
 	return 0;
 }
 
+/* 检查并计算fdt中第n个保留内存entry地址 */
 static const struct fdt_reserve_entry *fdt_mem_rsv(const void *fdt, int n)
 {
 	unsigned int offset = n * sizeof(struct fdt_reserve_entry);
@@ -169,9 +170,11 @@ static const struct fdt_reserve_entry *fdt_mem_rsv(const void *fdt, int n)
 		    sizeof(struct fdt_reserve_entry))
 			return NULL;
 	}
+	/* 计算fdt中第n个保留内存entry地址 */
 	return fdt_mem_rsv_(fdt, n);
 }
 
+/* 计算fdt中第n个保留内存entry中记录的保留内存起始地址与大小 */
 int fdt_get_mem_rsv(const void *fdt, int n, uint64_t *address, uint64_t *size)
 {
 	const struct fdt_reserve_entry *re;

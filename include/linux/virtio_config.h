@@ -73,29 +73,125 @@ struct virtio_shm_region {
  * @set_vq_affinity: set the affinity for a virtqueue (optional).
  * @get_vq_affinity: get the affinity for a virtqueue (optional).
  * @get_shm_region: get a shared memory region based on the index.
+ * 
+ *	 * virtio_config_ops - 配置 virtio 设备的操作
+ * 注意：不要假设传输层实现所有操作，例如简单地读/写值！
+ *       通常，@get/@set、@get_status/@set_status 或 @get_features/
+ *       @finalize_features 都不能安全地从原子上下文调用。
+ * @get: 读取配置字段的值
+ *	vdev: virtio 设备
+ *	offset: 配置字段的偏移量
+ *	buf: 写入字段值的缓冲区。
+ *	len: 缓冲区的长度
+ * @set: 写入配置字段的值
+ *	vdev: virtio 设备
+ *	offset: 配置字段的偏移量
+ *	buf: 读取字段值的缓冲区。
+ *	len: 缓冲区的长度
+ * @generation: 配置代计数器 (可选)
+ *	vdev: virtio 设备
+ *	返回配置代计数器
+ * @get_status: 读取状态字节
+ *	vdev: virtio 设备
+ *	返回状态字节
+ * @set_status: 写入状态字节
+ *	vdev: virtio 设备
+ *	status: 新的状态字节
+ * @reset: 重置设备
+ *	vdev: virtio 设备
+ *	此操作后，状态和特性协商必须重新进行
+ *	设备不能从其 vq/config 回调中重置，也不能与添加/移除操作并行。
+ * @find_vqs: 查找并实例化 virtqueue。
+ *	vdev: virtio 设备
+ *	nvqs: 要查找的 virtqueue 数量
+ *	vqs: 成功时，包含新的 virtqueue
+ *	callbacks: 每个 virtqueue 的回调数组
+ *		对于不需要回调的 virtqueue，包含一个 NULL 条目
+ *	names: virtqueue 名称数组 (主要用于调试)
+ *		对于驱动程序未使用的 virtqueue，包含一个 NULL 条目
+ *	成功时返回 0，否则返回错误状态
+ * @del_vqs: 释放由 find_vqs() 找到的 virtqueue。
+ * @get_features: 获取此设备的特性位数组。
+ *	vdev: virtio 设备
+ *	返回前 64 个特性位 (目前我们需要的全部)。
+ * @finalize_features: 确认我们将使用的设备特性。
+ *	vdev: virtio 设备
+ *	这将驱动程序的特性位发送到设备：如果需要，它可以更改
+ *	dev->feature 位。
+ * 注意：尽管有名称，此函数可以被调用任意次数。
+ *	成功时返回 0，否则返回错误状态
+ * @bus_name: 返回与设备关联的总线名称 (可选)
+ *	vdev: virtio 设备
+ *      这返回一个指向总线名称的指针，类似于 pci_name，调用者可以从中复制。
+ * @set_vq_affinity: 设置 virtqueue 的亲和性 (可选)。
+ * @get_vq_affinity: 获取 virtqueue 的亲和性 (可选)。
+ * @get_shm_region: 根据索引获取共享内存区域。
  */
 typedef void vq_callback_t(struct virtqueue *);
+
+/* 与virtio设备相关的属性、特性获取与设置函数，应该是设备特有的函数，设备注册时指定 */
 struct virtio_config_ops {
+	/*  * @get: 读取配置字段的值
+		*	vdev: virtio 设备
+		*	offset: 配置字段的偏移量
+		*	buf: 写入字段值的缓冲区。
+		*	len: 缓冲区的长度 */
 	void (*get)(struct virtio_device *vdev, unsigned offset,
 		    void *buf, unsigned len);
+	/*  * @set: 写入配置字段的值
+		*	vdev: virtio 设备
+		*	offset: 配置字段的偏移量
+		*	buf: 读取字段值的缓冲区。
+		*	len: 缓冲区的长度 */
 	void (*set)(struct virtio_device *vdev, unsigned offset,
 		    const void *buf, unsigned len);
+	/*  * @generation: 配置代计数器 (可选)
+		*	vdev: virtio 设备
+		*	返回配置代计数器 */
 	u32 (*generation)(struct virtio_device *vdev);
+	/*  * @get_status: 读取状态字节
+		*	vdev: virtio 设备
+		*	返回状态字节 */
 	u8 (*get_status)(struct virtio_device *vdev);
 	void (*set_status)(struct virtio_device *vdev, u8 status);
+	/*  * @reset: 重置设备
+		*	vdev: virtio 设备
+		*	此操作后，状态和特性协商必须重新进行
+		*	设备不能从其 vq/config 回调中重置，也不能与添加/移除操作并行 */
 	void (*reset)(struct virtio_device *vdev);
+	/*  * @find_vqs: 查找并实例化 virtqueue。
+		*	vdev: virtio 设备
+		*	nvqs: 要查找的 virtqueue 数量
+		*	vqs: 成功时，包含新的 virtqueue
+		*	callbacks: 每个 virtqueue 的回调数组
+		*		对于不需要回调的 virtqueue，包含一个 NULL 条目
+		*	names: virtqueue 名称数组 (主要用于调试)
+		*		对于驱动程序未使用的 virtqueue，包含一个 NULL 条目
+		*	成功时返回 0，否则返回错误状态 */
 	int (*find_vqs)(struct virtio_device *, unsigned nvqs,
 			struct virtqueue *vqs[], vq_callback_t *callbacks[],
 			const char * const names[], const bool *ctx,
 			struct irq_affinity *desc);
+	/* 释放由 find_vqs() 找到的 virtqueue。 */
 	void (*del_vqs)(struct virtio_device *);
+	/* 获取此设备的特性位数组。
+		*	vdev: virtio 设备
+		*	返回前 64 个特性位 (目前我们需要的全部)。 */
 	u64 (*get_features)(struct virtio_device *vdev);
+	/*  * @finalize_features: 确认我们将使用的设备特性。
+		*	vdev: virtio 设备
+		*	这将驱动程序的特性位发送到设备：如果需要，它可以更改
+		*	dev->feature 位。 */
 	int (*finalize_features)(struct virtio_device *vdev);
+	/* 返回与设备关联的总线名称 (可选) */
 	const char *(*bus_name)(struct virtio_device *vdev);
+	/* 设置 virtqueue 的亲和性 (可选)。 */
 	int (*set_vq_affinity)(struct virtqueue *vq,
 			       const struct cpumask *cpu_mask);
+	/* 获取 virtqueue 的亲和性 (可选)。 */
 	const struct cpumask *(*get_vq_affinity)(struct virtio_device *vdev,
 			int index);
+	/* 根据索引获取共享内存区域。 */
 	bool (*get_shm_region)(struct virtio_device *vdev,
 			       struct virtio_shm_region *region, u8 id);
 };

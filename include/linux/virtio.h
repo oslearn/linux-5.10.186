@@ -23,11 +23,23 @@
  * A note on @num_free: with indirect buffers, each buffer needs one
  * element in the queue, otherwise a buffer will need one element per
  * sg element.
+ * 
+ * virtqueue - 用于注册发送或接收缓冲区的队列。
+@list: 此设备的 virtqueue 链表
+@callback: 当缓冲区被消费时要调用的函数 (可以为 NULL)。
+@name: 此 virtqueue 的名称 (主要用于调试)
+@vdev: 创建此队列所针对的 virtio 设备。
+@priv: 供 virtqueue 实现使用的指针。
+@index: 此队列的从零开始的序号。
+@num_free: 我们期望能够容纳的元素数量。
+关于 @num_free 的说明：对于间接缓冲区，每个缓冲区在队列中需要一个
+元素；否则，每个 sg 元素都需要一个元素。
  */
 struct virtqueue {
 	struct list_head list;
 	void (*callback)(struct virtqueue *vq);
 	const char *name;
+	/* 关联到对应的设备 */
 	struct virtio_device *vdev;
 	unsigned int index;
 	unsigned int num_free;
@@ -103,6 +115,20 @@ dma_addr_t virtqueue_get_used_addr(struct virtqueue *vq);
  * @vqs: the list of virtqueues for this device.
  * @features: the features supported by both driver and device.
  * @priv: private pointer for the driver's use.
+
+ *  * virtio_device - 使用 virtio 的设备的表示
+ * @index: virtio 总线上的唯一位置
+ * @failed: 为 VIRTIO_CONFIG_S_FAILED 位保存的值 (用于恢复)
+ * @config_enabled: 配置更改报告已启用
+ * @config_change_pending: 在禁用期间报告的配置更改
+ * @config_lock: 保护配置更改报告
+ * @dev: 底层设备。
+ * @id: 设备类型标识 (用于与驱动程序匹配)。
+ * @config: 此设备的配置操作。
+ * @vringh_config: 主机 vring 的配置操作。
+ * @vqs: 此设备的 virtqueue 列表。
+ * @features: 驱动程序和设备都支持的特性。
+ * @priv: 供驱动程序使用的私有指针。
  */
 struct virtio_device {
 	int index;
@@ -112,14 +138,18 @@ struct virtio_device {
 	spinlock_t config_lock;
 	spinlock_t vqs_list_lock; /* Protects VQs list access */
 	struct device dev;
+	/* 标识了该设备的用途 */
 	struct virtio_device_id id;
+	/* 该virtio的 配置、获取/设置设备属性 等操作 */
 	const struct virtio_config_ops *config;
+	/* rb的配置函数结构体 */
 	const struct vringh_config_ops *vringh_config;
 	struct list_head vqs;
 	u64 features;
 	void *priv;
 };
 
+/* 根据传入的通用设备驱动结构体，获得对应的virtio设备结构体 */
 static inline struct virtio_device *dev_to_virtio(struct device *_dev)
 {
 	return container_of(_dev, struct virtio_device, dev);
@@ -161,15 +191,39 @@ size_t virtio_max_dma_size(struct virtio_device *vdev);
  *    changes; may be called in interrupt context.
  * @freeze: optional function to call during suspend/hibernation.
  * @restore: optional function to call on resume.
+
+ *  * virtio_driver - virtio I/O 驱动程序的操作
+ * @driver: 底层设备驱动程序 (填充名称和拥有者)。
+ * @id_table: 此驱动程序支持的设备 ID 表。
+ * @feature_table: 此驱动程序支持的特性编号数组。
+ * @feature_table_size: 特性表数组中的条目数。
+ * @feature_table_legacy: 与 feature_table 相同，但在传统模式下工作时使用。
+ * @feature_table_size_legacy: 传统模式特性表数组中的条目数。
+ * @probe: 当发现设备时调用的函数。返回 0 或 -errno。
+ * @scan: 可选函数，在成功探测后调用；旨在
+ *    用于 virtio-scsi 触发扫描。
+ * @remove: 当设备移除时调用的函数。
+ * @config_changed: 可选函数，当设备配置
+ *    改变时调用；可能在中断上下文中调用。
+ * @freeze: 可选函数，在挂起/休眠期间调用。
+ * @restore: 可选函数，在恢复时调用。
  */
 struct virtio_driver {
+	/* 通用设备驱动结构体 */
 	struct device_driver driver;
+	/* 该驱动支持的设备ID表 通过这个列表，驱动可以快速识别和匹配支持的设备 */
 	const struct virtio_device_id *id_table;
+	/* 特性表：该驱动支持的virtio传输属性列表 */
 	const unsigned int *feature_table;
+	/* 特性表大小 */
 	unsigned int feature_table_size;
+	/* 传统模式下的特性表 */
 	const unsigned int *feature_table_legacy;
+	/* 传统模式下的特性表大小 */
 	unsigned int feature_table_size_legacy;
 	int (*validate)(struct virtio_device *dev);
+	/* 驱动层面的重要函数，设备与驱动在总线层匹配成功后，会先调用bus层的probe函数
+	然后调用该driver层的probe函数，完成驱动的初始化 */
 	int (*probe)(struct virtio_device *dev);
 	void (*scan)(struct virtio_device *dev);
 	void (*remove)(struct virtio_device *dev);
@@ -180,6 +234,7 @@ struct virtio_driver {
 #endif
 };
 
+/* 根据传入的通用设备驱动结构体，获得对应的virtio驱动结构体 */
 static inline struct virtio_driver *drv_to_virtio(struct device_driver *drv)
 {
 	return container_of(drv, struct virtio_driver, driver);

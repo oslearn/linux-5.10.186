@@ -1764,7 +1764,9 @@ static struct rq *move_queued_task(struct rq *rq, struct rq_flags *rf,
 }
 
 struct migration_arg {
+	/* 要迁移的任务 */
 	struct task_struct *task;
+	/* 目标cpu */
 	int dest_cpu;
 };
 
@@ -1800,7 +1802,9 @@ static struct rq *__migrate_task(struct rq *rq, struct rq_flags *rf,
 static int migration_cpu_stop(void *data)
 {
 	struct migration_arg *arg = data;
+	/* 待迁移任务 */
 	struct task_struct *p = arg->task;
+	/* 获取当前cpu的运行队列 */
 	struct rq *rq = this_rq();
 	struct rq_flags rf;
 
@@ -1946,6 +1950,7 @@ static int __set_cpus_allowed_ptr(struct task_struct *p,
 		struct migration_arg arg = { p, dest_cpu };
 		/* Need help from migration thread: drop lock and wait. */
 		task_rq_unlock(rq, p, &rf);
+		/* stop指定cpu， */
 		stop_one_cpu(cpu_of(rq), migration_cpu_stop, &arg);
 		return 0;
 	} else if (task_on_rq_queued(p)) {
@@ -3355,6 +3360,7 @@ unsigned long to_ratio(u64 period, u64 runtime)
  * that must be done for every newly created context, then puts the task
  * on the runqueue and wakes it.
  */
+/* 首次唤醒新创建的任务  kernel_clone中会使用 */
 void wake_up_new_task(struct task_struct *p)
 {
 	struct rq_flags rf;
@@ -3909,6 +3915,8 @@ unsigned long nr_iowait(void)
 /*
  * sched_exec - execve() is a valuable balancing opportunity, because at
  * this point the task has the smallest effective memory and cache footprint.
+ * sched_exec - execve() 是一个宝贵的平衡机会，因为在
+ * 此时任务拥有最小的有效内存和缓存占用。
  */
 void sched_exec(void)
 {
@@ -4430,6 +4438,39 @@ restart:
  *
  * WARNING: must be called with preemption disabled!
  */
+/*
+ * __schedule() 是主要的调度器函数。
+ *
+ * 驱动调度器并因此进入此函数的主要方式有：
+ *
+ *   1. 显式阻塞：互斥锁 (mutex)、信号量 (semaphore)、等待队列 (waitqueue) 等。
+ *
+ *   2. 在中断和用户空间返回路径上检查 TIF_NEED_RESCHED 标志。
+ *      例如，请参阅 arch/x86/entry_64.S。
+ *
+ *      为了驱动任务之间的抢占，调度器在定时器中断处理程序 scheduler_tick() 中设置该标志。
+ *
+ *   3. 唤醒 (Wakeup) 实际上并不会导致进入 schedule()。它们只是将一个任务添加到运行队列，仅此而已。
+ *
+ *      现在，如果添加到运行队列的新任务抢占了当前任务，那么唤醒会设置 TIF_NEED_RESCHED，
+ *      并且 schedule() 会在最近的可能时机被调用：
+ *
+ *       - 如果内核是可抢占的 (CONFIG_PREEMPTION=y)：
+ *
+ *         - 在系统调用或异常上下文中，在下一个最外层的 preempt_enable() 调用时。
+ *           (这可能与 wake_up() 的 spin_unlock() 一样快！)
+ *
+ *         - 在 IRQ 上下文中，从中断处理程序返回到可抢占上下文时。
+ *
+ *       - 如果内核是不可抢占的 (CONFIG_PREEMPTION 未设置)，那么在下一个：
+ *
+ *          - cond_resched() 调用时。
+ *          - 显式 schedule() 调用时。
+ *          - 从系统调用或异常返回到用户空间时。
+ *          - 从中断处理程序返回到用户空间时。
+ *
+ * 警告：必须在禁用抢占的情况下调用！
+ */
 static void __sched notrace __schedule(bool preempt)
 {
 	struct task_struct *prev, *next;
@@ -4560,6 +4601,7 @@ static void __sched notrace __schedule(bool preempt)
 void __noreturn do_task_dead(void)
 {
 	/* Causes final put_task_struct in finish_task_switch(): */
+	/* 设置当前任务的状态为DAEA状态 */
 	set_special_state(TASK_DEAD);
 
 	/* Tell freezer to ignore us: */
@@ -6632,9 +6674,11 @@ bool sched_smp_initialized __read_mostly;
 
 #ifdef CONFIG_NUMA_BALANCING
 /* Migrate current task p to target_cpu */
+/* 迁移指定线程到指定的cpu */
 int migrate_task_to(struct task_struct *p, int target_cpu)
 {
 	struct migration_arg arg = { p, target_cpu };
+	/* 任务当前所处cpu */
 	int curr_cpu = task_cpu(p);
 
 	if (curr_cpu == target_cpu)
@@ -6646,6 +6690,7 @@ int migrate_task_to(struct task_struct *p, int target_cpu)
 	/* TODO: This is not properly updating schedstats */
 
 	trace_sched_move_numa(p, curr_cpu, target_cpu);
+	/* 将指定任务迁移到目标cpu 这里stop_one_cpu应该是会先暂定任务所有cpu，然后再执行迁移 */
 	return stop_one_cpu(curr_cpu, migration_cpu_stop, &arg);
 }
 

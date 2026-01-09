@@ -67,6 +67,16 @@
  *
  * Returns the hash value of the key. The result depends on endianness.
  */
+/* jhash - 对任意键进行哈希
+ * @k: 作为键的字节序列
+ * @length: 键的长度
+ * @initval: 之前的哈希值，或任意初始值
+ *
+ * 通用版本：对任意字节序列进行哈希。
+ * 对输入键不做对齐或长度方面的任何假设/要求。
+ *
+ * 返回该键的哈希值。结果依赖于字节序（端序）。
+ */
 static inline u32 jhash(const void *key, u32 length, u32 initval)
 {
 	u32 a, b, c;
