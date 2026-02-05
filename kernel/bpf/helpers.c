@@ -27,12 +27,26 @@
  * if program is allowed to access maps, so check rcu_read_lock_held in
  * all three functions.
  */
+/* 如果内核子系统允许 eBPF 程序调用此函数，
+ * 那么在其自己的 verifier_ops->get_func_proto() 回调中，
+ * 它应该返回 bpf_map_lookup_elem_proto，
+ * 以便验证器可以正确检查参数。
+ *
+ * 不同的 Map 实现将依赖 RCU（Read-Copy-Update）来处理 Map 方法
+ * (lookup/update/delete)，因此如果程序被允许访问 Map，
+ * eBPF 程序必须在 RCU 锁下运行。
+ * 所以，在这三个函数中都应检查 rcu_read_lock_held。
+ */
+
+ /* 也即定义了 bpf_map_lookup_elem函数 */
 BPF_CALL_2(bpf_map_lookup_elem, struct bpf_map *, map, void *, key)
 {
 	WARN_ON_ONCE(!rcu_read_lock_held());
+	/* 这里调用指定map对应的 map_lookup_elem 函数 */
 	return (unsigned long) map->ops->map_lookup_elem(map, key);
 }
 
+/* 函数验证器，应该是在load阶段用于对函数参数进行验证？？？？ */
 const struct bpf_func_proto bpf_map_lookup_elem_proto = {
 	.func		= bpf_map_lookup_elem,
 	.gpl_only	= false,

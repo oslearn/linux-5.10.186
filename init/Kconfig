@@ -1768,6 +1768,8 @@ config BPF_JIT_ALWAYS_ON
 	help
 	  Enables BPF JIT and removes BPF interpreter to avoid
 	  speculative execution of BPF instructions by the interpreter
+	  # 启用 BPF JIT（即时编译）并从内核中完全移除 BPF 解释器。这样做是
+	  # 为了避免解释器在执行 BPF 指令时产生“推测执行”（Speculative Execution），从而提升安全性。
 
 config BPF_JIT_DEFAULT_ON
 	def_bool ARCH_WANT_DEFAULT_BPF_JIT || BPF_JIT_ALWAYS_ON
@@ -2423,6 +2425,8 @@ source "kernel/Kconfig.locks"
 
 config ARCH_HAS_NON_OVERLAPPING_ADDRESS_SPACE
 	bool
+	# 由架构自动选择该参数
+	# 在arm64中配置该参数为Y
 
 config ARCH_HAS_SYNC_CORE_BEFORE_USERMODE
 	bool

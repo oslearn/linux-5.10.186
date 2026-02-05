@@ -1,7 +1,8 @@
-#!bin/bash
-make ARCH=arm64 CROSS_COMPILE=~/00tools/aarch64_eabi_gcc9.2.0_glibc2.31.0_fp/bin/aarch64-linux-gnu- O=./output -j64
+#!/bin/bash
 
-cp ./output/arch/arm64/boot/Image ../02qemu_run/;cd ../02qemu_run/;./qemu.sh;cd ../01linux-5.10.186/
-
-cd / ; mkdir /shared ; mount -t 9p -o trans=virtio,version=9p2000.L hostshare /shared/ ;cd /shared; ls
+CROSS_COMPILE=/home/liaozenghui/lab/crosscompile/gcc-linaro-14.0.0-2023.06-x86_64_aarch64-linux-gnu/bin/aarch64-linux-gnu-
+ARCH=arm64
+make ARCH=$ARCH CROSS_COMPILE=$CROSS_COMPILE O=output/ menuconfig
+make ARCH=$ARCH CROSS_COMPILE=$CROSS_COMPILE O=output/ -j40
+#make CROSS_COMPILE=/home/liaozenghui/lab/crosscompile/gcc-linaro-14.0.0-2023.06-x86_64_aarch64-linux-gnu/bin/aarch64-linux-gnu- ARCH=arm64 O=output/  
 

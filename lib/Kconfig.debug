@@ -827,10 +827,10 @@ config DEBUG_MEMORY_INIT
 	  and other information provided by the architecture. Verbose
 	  information will be printed at KERN_DEBUG loglevel depending
 	  on the mminit_loglevel= command-line option.
-	  #启用此选项以在内存初始化期间进行额外检查。完整性检查验证虚拟内存的各个方面，例如内存模型
-      #和架构提供的其他信息。将根据 mminit_loglevel=命令行选项在 KERN_DEBUG 日志级别打印详细信息。
 
 	  If unsure, say Y
+	  #启用此选项以在内存初始化期间进行额外检查。完整性检查验证虚拟内存的各个方面，例如内存模型
+      #和架构提供的其他信息。将根据 mminit_loglevel=命令行选项在 KERN_DEBUG 日志级别打印详细信息。
 
 config MEMORY_NOTIFIER_ERROR_INJECT
 	tristate "Memory hotplug notifier error injection module"
@@ -1325,6 +1325,12 @@ config DEBUG_LOCK_ALLOC
 	 vfree(), etc.), whether a live lock is incorrectly reinitialized via
 	 spin_lock_init()/mutex_init()/etc., or whether there is any lock
 	 held during task exit.
+	# 锁调试：检测活动锁（live locks）的错误释放
+	# 此功能将检查内核是否通过任何内存释放函数（如 kfree()、kmem_cache_free()、free_pages()、vfree() 等）
+	# 错误地释放了任何已持有的锁（包括自旋锁 spinlock、读写锁 rwlock、互斥锁 mutex 或读写信号量 rwsem）。
+	# 它还会检查：
+		# 活动锁是否被错误地重新初始化：例如对一个正处于持有状态或已初始化的锁再次调用 spin_lock_init() / mutex_init() 等。
+		# 任务退出时的状态：在任务（进程）退出时是否仍持有任何锁。
 
 config LOCKDEP
 	bool

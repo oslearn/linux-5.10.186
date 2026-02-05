@@ -222,13 +222,19 @@ struct vm_area_struct;
  * 对于昂贵分配，强烈反对使用此标志。
  */
 #define __GFP_IO	((__force gfp_t)___GFP_IO)
+/* 是否允许文件系统操作 */
 #define __GFP_FS	((__force gfp_t)___GFP_FS)
+/* 是否允许直接回收 */
 #define __GFP_DIRECT_RECLAIM	((__force gfp_t)___GFP_DIRECT_RECLAIM) /* Caller can reclaim */
+/* 是否允许唤醒kwapd */
 #define __GFP_KSWAPD_RECLAIM	((__force gfp_t)___GFP_KSWAPD_RECLAIM) /* kswapd can wake */
+/* 允许或禁止直接回收和 `kswapd` 回收的简写。 */
 #define __GFP_RECLAIM ((__force gfp_t)(___GFP_DIRECT_RECLAIM|___GFP_KSWAPD_RECLAIM))
+/* 内存分配会进行重试，但也不保证一定能分配到内存 */
 #define __GFP_RETRY_MAYFAIL	((__force gfp_t)___GFP_RETRY_MAYFAIL)
+/* 必须分配内存成功，会进行无限次的尝试 如果分配的order较高，不建议使用该标识 */
 #define __GFP_NOFAIL	((__force gfp_t)___GFP_NOFAIL)
-/* 内存分配失败时，设置了该标识，则不会进行重试 */
+/* 内存分配失败时，设置了该标识，则不会进行重试 此标志适用于失败可以轻松处理且代价较小的情况，例如降低吞吐量 */
 #define __GFP_NORETRY	((__force gfp_t)___GFP_NORETRY)
 
 /**

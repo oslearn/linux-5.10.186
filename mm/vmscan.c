@@ -3153,6 +3153,17 @@ static void snapshot_refaults(struct mem_cgroup *target_memcg, pg_data_t *pgdat)
  * returns:	0, if no pages reclaimed
  * 		else, the number of pages reclaimed
  */
+/* 
+这是直接页面回收的主要入口点。
+
+如果不活动列表的完整扫描未能释放足够的内存，那么我们就“内存不足（OOM）”了，需要杀死某个进程。
+
+如果调用方设置了 !__GFP_FS 标志，那么分配失败的可能性相当高 —— 该区域可能充满了脏页或正在回写中的页面，
+而调用方对此无能为力。我们唤醒回写线程并明确地等待（休眠），希望其中一些页面可以被写出。但是，
+如果执行分配任务的进程持有阻止写出的文件系统锁，这可能无法奏效，分配尝试将失败。
+
+返回值： 如果没有回收任何页面，则返回 0；否则，返回回收的页面数量。
+*/
 static unsigned long do_try_to_free_pages(struct zonelist *zonelist,
 					  struct scan_control *sc)
 {
@@ -3409,6 +3420,7 @@ unsigned long try_to_free_pages(struct zonelist *zonelist, int order,
 	set_task_reclaim_state(current, &sc.reclaim_state);
 	trace_mm_vmscan_direct_reclaim_begin(order, sc.gfp_mask);
 
+	/* 进行内存回收，nr_reclaimed为回收的页数 */
 	nr_reclaimed = do_try_to_free_pages(zonelist, &sc);
 
 	trace_mm_vmscan_direct_reclaim_end(nr_reclaimed);

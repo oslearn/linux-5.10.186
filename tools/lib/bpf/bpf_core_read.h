@@ -116,6 +116,13 @@ enum bpf_enum_value_kind {
  *    1, if matching field is present in target kernel;
  *    0, if no matching field found.
  */
+/* 
+检查指定字段是否存在
+
+使用如下：
+bpf_core_field_exists(((struct task_struct___new *)task)->__state)
+bpf_core_field_exists(root_kernfs->iattr->ia_mtime)
+ */
 #define bpf_core_field_exists(field)					    \
 	__builtin_preserve_field_info(field, BPF_FIELD_EXISTS)
 
@@ -342,6 +349,24 @@ enum bpf_enum_value_kind {
  * N.B. Only up to 9 "field accessors" are supported, which should be more
  * than enough for any practical purpose.
  */
+/* 
+BPF_CORE_READ() 用于简化 BPF CO-RE 可重定位读取操作，尤其是在指针追踪步骤较少的情况下。
+例如，在非 BPF 环境中（或在启用 BCC 的 BPF 环境中），以下代码可能如下所示：
+	int x = s->a.b.c->d.e->f->g;
+使用 BPF_CORE_READ 可以简洁地实现为：
+	int x = BPF_CORE_READ(s, a.b.c, d.e, f, g);
+
+BPF_CORE_READ 会将上述语句分解为 4 个 bpf_core_read（BPF CO-RE 可重定位 bpf_probe_read_kernel() 的包装器）调用，逻辑上等价于：
+	* 1. const void *__t = s->a.b.c;
+	* 2. __t = __t->d.e;
+	* 3. __t = __t->f;
+	* 4. return __t->g;
+
+等效性是合乎逻辑的，因为其中涉及大量的类型转换/保留操作，并且所有读取操作都是通过调用
+bpf_probe_read_kernel() 并使用 __builtin_preserve_access_index() 来生成 CO-RE 重定位。
+
+注意：最多支持 9 个“字段访问器”，这对于任何实际用途来说都绰绰有余。
+*/
 #define BPF_CORE_READ(src, a, ...)					    \
 	({								    \
 		___type((src), a, ##__VA_ARGS__) __r;			    \

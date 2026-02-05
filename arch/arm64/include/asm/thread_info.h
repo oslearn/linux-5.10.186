@@ -32,6 +32,7 @@ struct thread_info {
 	union {
 		u64		preempt_count;	/* 0 => preemptible, <0 => bug */
 		struct {
+		/* 支持大小端 */
 #ifdef CONFIG_CPU_BIG_ENDIAN
 			u32	need_resched;
 			u32	count;

@@ -10,8 +10,11 @@
  */
 #include "bpf_helper_defs.h"
 
+/* 定义指定val长度的int类型数组 */
 #define __uint(name, val) int (*name)[val]
+/* 定义val类型的指针 */
 #define __type(name, val) typeof(val) *name
+/* 定义val类型的数组 */
 #define __array(name, val) typeof(val) *name[]
 
 /* Helper macro to print out debug messages */
@@ -65,6 +68,17 @@
  * statement, then it will throw a build error due to the default case not
  * being compiled out.
  */
+/*
+ * 这是一个辅助宏，用于在 __bpf_unreachable() 被编译进最终代码时抛出编译错误。
+ * 之所以能实现，是因为 BPF 后端没有实现 __builtin_trap()。
+ * 这对于断言程序代码的某些路径永不被使用并因此被编译器消除很有用。
+ *
+ * 例如，考虑一个覆盖程序所使用的已知情况的 switch 语句。
+ * __bpf_unreachable() 可以放在 default 情况中。
+ * 如果程序被扩展，使得某个情况未在 switch 语句中覆盖，
+ * 那么由于 default 情况未能被编译器消除，它将抛出构建错误。
+ */
+/* 显式的标识该分支不可达，如果走到该分支，则说明存在问题，报错 */
 #ifndef __bpf_unreachable
 # define __bpf_unreachable()	__builtin_trap()
 #endif
@@ -105,6 +119,7 @@ bpf_tail_call_static(void *ctx, const void *map, const __u32 slot)
  * Helper structure used by eBPF C program
  * to describe BPF map attributes to libbpf loader
  */
+/* eBPF C 程序使用的辅助结构，用于向 libbpf 加载器描述 BPF map属性 */
 struct bpf_map_def {
 	unsigned int type;
 	unsigned int key_size;
@@ -119,6 +134,7 @@ enum libbpf_pin_type {
 	LIBBPF_PIN_BY_NAME,
 };
 
+/* 三态 */
 enum libbpf_tristate {
 	TRI_NO = 0,
 	TRI_YES = 1,

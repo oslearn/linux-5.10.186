@@ -10,6 +10,8 @@
    module name. */
 /* 您可以手动覆盖此项，但通常应该与模块名称匹配 */
 /* #ifdef MODULE 也即是否作为模块进行加载，如果是直接内联的话，就不是作为的模块，不支持卸载 */
+
+/* 该宏应该不是一个标准的宏，感觉应该是该模块的配置 * / M 来自动生成的 */
 #ifdef MODULE
 #define MODULE_PARAM_PREFIX /* empty */
 #define __MODULE_INFO_PREFIX /* empty */

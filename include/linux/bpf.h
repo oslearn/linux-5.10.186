@@ -317,11 +317,15 @@ enum bpf_return_type {
  * to in-kernel helper functions and for adjusting imm32 field in BPF_CALL
  * instructions after verifying
  */
+/* eBPF 函数原型
+供验证器使用，以允许 eBPF 程序调用内核辅助函数，并在验证后调整 BPF_CALL 指令中的 imm32 字段 */
 struct bpf_func_proto {
 	u64 (*func)(u64 r1, u64 r2, u64 r3, u64 r4, u64 r5);
 	bool gpl_only;
 	bool pkt_access;
+	/* 函数返回值类型 */
 	enum bpf_return_type ret_type;
+	/* 参数类型 */
 	union {
 		struct {
 			enum bpf_arg_type arg1_type;
@@ -332,6 +336,7 @@ struct bpf_func_proto {
 		};
 		enum bpf_arg_type arg_type[5];
 	};
+	/* 参数 BTF ID */
 	union {
 		struct {
 			u32 *arg1_btf_id;
@@ -366,6 +371,16 @@ enum bpf_access_type {
  * if (range > 0) then [ptr, ptr + range - off) is safe to access
  * if (id > 0) means that some 'var' was added
  * if (off > 0) means that 'imm' was added
+ */
+/* 存储在 eBPF 寄存器中的值类型 */
+/* 指针类型表示：
+ * 纯指针 (pointer)
+ * 指针 + 立即数 (pointer + imm)
+ * 指针 + (u16) 变量 (pointer + (u16) var)
+ * 指针 + (u16) 变量 + 立即数 (pointer + (u16) var + imm)
+ * 如果 (range > 0)，则 [ptr, ptr + range - off) 是安全的访问范围。
+ * 如果 (id > 0)，表示有某个 'var' 被添加进来。
+ * 如果 (off > 0)，表示有某个 'imm' 被添加进来。
  */
 enum bpf_reg_type {
 	NOT_INIT = 0,		 /* nothing was written into register */
@@ -430,11 +445,13 @@ bpf_ctx_record_field_size(struct bpf_insn_access_aux *aux, u32 size)
 	aux->ctx_field_size = size;
 }
 
+/* eBPF 程序操作 */
 struct bpf_prog_ops {
 	int (*test_run)(struct bpf_prog *prog, const union bpf_attr *kattr,
 			union bpf_attr __user *uattr);
 };
 
+/* 验证器操作 */
 struct bpf_verifier_ops {
 	/* return eBPF function prototype for verification */
 	const struct bpf_func_proto *
@@ -461,6 +478,7 @@ struct bpf_verifier_ops {
 				 u32 *next_btf_id);
 };
 
+/* eBPF 程序卸载操作 */
 struct bpf_prog_offload_ops {
 	/* verifier basic callbacks */
 	int (*insn_hook)(struct bpf_verifier_env *env,
@@ -476,6 +494,7 @@ struct bpf_prog_offload_ops {
 	void (*destroy)(struct bpf_prog *prog);
 };
 
+/* eBPF 程序卸载操作 */
 struct bpf_prog_offload {
 	struct bpf_prog		*prog;
 	struct net_device	*netdev;
@@ -501,12 +520,14 @@ enum bpf_cgroup_storage_type {
  */
 #define MAX_BPF_FUNC_ARGS 12
 
+/* eBPF 程序统计信息 */
 struct bpf_prog_stats {
 	u64 cnt;
 	u64 nsecs;
 	struct u64_stats_sync syncp;
 } __aligned(2 * sizeof(u64));
 
+/* BTF 函数模型 */
 struct btf_func_model {
 	u8 ret_size;
 	u8 nr_args;
@@ -972,6 +993,7 @@ static inline int bpf_struct_ops_map_sys_lookup_elem(struct bpf_map *map,
 }
 #endif
 
+/* BPF 数组 */
 struct bpf_array {
 	struct bpf_map map;
 	u32 elem_size;
@@ -1016,6 +1038,7 @@ static inline bool bpf_map_flags_access_ok(u32 access_flags)
 	       (BPF_F_RDONLY_PROG | BPF_F_WRONLY_PROG);
 }
 
+/* 事件条目 */
 struct bpf_event_entry {
 	struct perf_event *event;
 	struct file *perf_file;
@@ -1170,6 +1193,7 @@ _out:							\
 	__BPF_PROG_RUN_ARRAY(array, ctx, func, true, false)
 
 #ifdef CONFIG_BPF_SYSCALL
+/* 系统调用下来的函数 */
 DECLARE_PER_CPU(int, bpf_prog_active);
 extern struct mutex bpf_stats_enabled_mutex;
 
@@ -1703,6 +1727,7 @@ static inline bool unprivileged_ebpf_enabled(void)
 
 #endif /* CONFIG_BPF_SYSCALL */
 
+
 static inline struct bpf_prog *bpf_prog_get_type(u32 ufd,
 						 enum bpf_prog_type type)
 {
@@ -1847,6 +1872,7 @@ static inline int bpf_fd_reuseport_array_update_elem(struct bpf_map *map,
 #endif /* defined(CONFIG_INET) && defined(CONFIG_BPF_SYSCALL) */
 
 /* verifier prototypes for helper functions called from eBPF programs */
+/* eBPF 程序调用的辅助函数的验证器原型 */
 extern const struct bpf_func_proto bpf_map_lookup_elem_proto;
 extern const struct bpf_func_proto bpf_map_update_elem_proto;
 extern const struct bpf_func_proto bpf_map_delete_elem_proto;

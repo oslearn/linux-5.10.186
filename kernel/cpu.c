@@ -1305,7 +1305,7 @@ static int _cpu_up(unsigned int cpu, int tasks_frozen, enum cpuhp_state target)
 	 * CPUHP_BRINGUP_CPU. After that the AP hotplug thread is
 	 * responsible for bringing it up to the target state.
 	 */
-	target = min((int)target, CPUHP_BRINGUP_CPU)
+	target = min((int)target, CPUHP_BRINGUP_CPU);
 	/* 根据cpu状态，依次调用回调函数 */
 	ret = cpuhp_up_callbacks(cpu, st, target);
 out:

@@ -338,6 +338,7 @@ struct bpf_map {
 	size_t sec_offset;
 	int map_ifindex;
 	int inner_map_fd;
+	/* bpf map的属性信息 */
 	struct bpf_map_def def;
 	__u32 numa_node;
 	__u32 btf_var_idx;
@@ -8141,6 +8142,8 @@ bool bpf_program__autoload(const struct bpf_program *prog)
 	return prog->load;
 }
 
+/* 设置程序是否自动加载，当bpf.c中定义了多个钩子函数，当需要进行部分加载的时候使用
+对于不需要加载的程序段设置为false */
 int bpf_program__set_autoload(struct bpf_program *prog, bool autoload)
 {
 	if (prog->obj->loaded)
@@ -10082,6 +10085,17 @@ struct perf_buffer *perf_buffer__new(int map_fd, size_t page_cnt,
 	struct perf_buffer_params p = {};
 	struct perf_event_attr attr = { 0, };
 
+	/* 在bpf辅助函数bpf_perf_event_output的定义中有如下描述：
+	bpf_perf_event_output基本功能：
+		将一段原始数据（raw data blob）写入到特定的 BPF perf 事件中。
+		该事件由类型为 BPF_MAP_TYPE_PERF_EVENT_ARRAY 的 map 所持有。
+		此 perf 事件必须具备以下属性：
+			- sample_type 必须为 PERF_SAMPLE_RAW
+			- type 必须为 PERF_TYPE_SOFTWARE
+			- config 必须为 PERF_COUNT_SW_BPF_OUTPUT
+
+	可以看到这里是匹配的
+	*/
 	attr.config = PERF_COUNT_SW_BPF_OUTPUT;
 	attr.type = PERF_TYPE_SOFTWARE;
 	attr.sample_type = PERF_SAMPLE_RAW;

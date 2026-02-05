@@ -605,6 +605,7 @@ static void start_wakeup_tracer(struct trace_array *tr)
 {
 	int ret;
 
+	/* 在sched_wakeup处注册回调  也即唤醒 */
 	ret = register_trace_sched_wakeup(probe_wakeup, NULL);
 	if (ret) {
 		pr_info("wakeup trace: Couldn't activate tracepoint"
@@ -612,6 +613,7 @@ static void start_wakeup_tracer(struct trace_array *tr)
 		return;
 	}
 
+	/* 在sched_wakeup_new函数注册回调   也即唤醒 */
 	ret = register_trace_sched_wakeup_new(probe_wakeup, NULL);
 	if (ret) {
 		pr_info("wakeup trace: Couldn't activate tracepoint"
@@ -619,6 +621,7 @@ static void start_wakeup_tracer(struct trace_array *tr)
 		goto fail_deprobe;
 	}
 
+	/* 似乎是在sched_switch tracepint 注册回调  也即调度 */
 	ret = register_trace_sched_switch(probe_wakeup_sched_switch, NULL);
 	if (ret) {
 		pr_info("sched trace: Couldn't activate tracepoint"

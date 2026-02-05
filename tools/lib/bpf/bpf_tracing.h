@@ -181,6 +181,8 @@ struct pt_regs;
 #elif defined(bpf_target_arm64)
 
 /* arm64 provides struct user_pt_regs instead of struct pt_regs to userspace */
+/* arm64 向用户空间提供 struct user_pt_regs 而不是 struct pt_regs。 */
+/* 该方式似乎主要是用于kprobe使用的，而该结构体用于保存异常时上下文信息 */
 struct pt_regs;
 #define PT_REGS_ARM64 const volatile struct user_pt_regs
 #define PT_REGS_PARM1(x) (((PT_REGS_ARM64 *)(x))->regs[0])
@@ -195,6 +197,9 @@ struct pt_regs;
 #define PT_REGS_SP(x) (((PT_REGS_ARM64 *)(x))->sp)
 #define PT_REGS_IP(x) (((PT_REGS_ARM64 *)(x))->pc)
 
+/* 用于对bpf程序中regs参数成员的访问，如系统调用等，在寄存器中保存了对应的
+系统调用参数，通过该宏进行获取具体的值，但是该值的类型需要结合具体的系统调用来分析 */
+/* 该结构体中保存的是异常时上下文信息 */
 #define PT_REGS_PARM1_CORE(x) BPF_CORE_READ((PT_REGS_ARM64 *)(x), regs[0])
 #define PT_REGS_PARM2_CORE(x) BPF_CORE_READ((PT_REGS_ARM64 *)(x), regs[1])
 #define PT_REGS_PARM3_CORE(x) BPF_CORE_READ((PT_REGS_ARM64 *)(x), regs[2])
@@ -303,6 +308,9 @@ struct pt_regs;
 #define ___bpf_empty(...) \
 	___bpf_nth(_, ##__VA_ARGS__, N, N, N, N, N, N, N, N, N, N, 0)
 
+/* 
+用于BPF_PROG()宏中对ctx[]中的参数进行解析填充  主要用于raw_tp/tp_btf等
+这里也即逐层对参数进行解析 入参分别来源于bpf程序的ctx[]数组 */
 #define ___bpf_ctx_cast0() ctx
 #define ___bpf_ctx_cast1(x) ___bpf_ctx_cast0(), (void *)ctx[0]
 #define ___bpf_ctx_cast2(x, args...) ___bpf_ctx_cast1(args), (void *)ctx[1]
@@ -334,6 +342,21 @@ struct pt_regs;
  * This is useful when using BPF helpers that expect original context
  * as one of the parameters (e.g., for bpf_perf_event_output()).
  */
+/*
+ * BPF_PROG 是一个方便的封装宏，用于通用的 tp_btf/fentry/fexit
+ * 以及类似的 BPF 程序。这些程序接受输入参数为一个指向无类型 u64 数组的单一指针，
+ * 其中每个 u64 实际上可以是不同大小的带类型指针或整数。
+ * BPF_PROG 宏允许用户以与普通 C 函数相同的语法声明一个
+ * 带有名称和类型的输入参数列表，而不是要求用户编写手动类型转换
+ * 并通过索引操作数组元素。
+ * 所有的类型转换都被隐藏并透明地执行，
+ * 而用户代码可以假定直接使用指定类型和名称的函数参数。
+ *
+ * 原始的原始上下文参数也被保留为 'ctx' 参数。
+ * 当使用期望原始上下文作为其中一个参数的 BPF 辅助函数时
+ * (例如，bpf_perf_event_output())，这会很有用。
+ */
+
 #define BPF_PROG(name, args...)						    \
 name(unsigned long long *ctx);						    \
 static __attribute__((always_inline)) typeof(name(0))			    \
@@ -347,6 +370,25 @@ typeof(name(0)) name(unsigned long long *ctx)				    \
 }									    \
 static __attribute__((always_inline)) typeof(name(0))			    \
 ____##name(unsigned long long *ctx, ##args)
+/*
+int name(unsigned long long *ctx);
+//这里typeof(name(0)) 获得函数返回值类型
+//这里也即定义 int ____name(unsigned long long *ctx, args); 函数原型
+static __attribute__((always_inline)) typeof(name(0)) ____name(unsigned long long *ctx, args);
+//定义 int name(unsigned long long *ctx) 函数，在该函数中直接调用 ____name 函数
+typeof(name(0)) name(unsigned long long *ctx)
+{
+	_Pragma("GCC diagnostic push")
+	_Pragma("GCC diagnostic ignored \"-Wint-conversion\"")
+	// ___bpf_ctx_cast(args)对void *ctx[]中的内容进行提取，依次作为入参
+	return ____##name(___bpf_ctx_cast(args));
+	_Pragma("GCC diagnostic pop")
+}
+//定义实际的函数实现
+static __attribute__((always_inline)) typeof(name(0)) ____name(unsigned long long *ctx, args)
+*/
+
+
 
 struct pt_regs;
 

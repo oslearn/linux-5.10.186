@@ -11,7 +11,7 @@
 #include <asm/memory.h>
 #include <asm/mte.h>
 #include <asm/pgtable-hwdef.h>
-#include <asm/pgtable-.h>
+#include <asm/pgtable-prot.h>
 #include <asm/tlbflush.h>
 
 /*
@@ -87,8 +87,8 @@ static inline pteval_t __phys_to_pte_val(phys_addr_t phys)
 
 #define pte_pfn(pte)		(__pte_to_phys(pte) >> PAGE_SHIFT)
 /* 根据pfn的值，计算该pfn对应的pte表项的值 */
-#define pfn_pte(pfn,)	\
-	__pte(__phys_to_pte_val((phys_addr_t)(pfn) << PAGE_SHIFT) | pg_val())
+#define pfn_pte(pfn,prot)	\
+	__pte(__phys_to_pte_val((phys_addr_t)(pfn) << PAGE_SHIFT) | pgprot_val(prot))
 
 #define pte_none(pte)		(!pte_val(pte))
 /* 设置该ptep表项的值为0 注意，这里并没有使用到mm */
@@ -98,12 +98,11 @@ static inline pteval_t __phys_to_pte_val(phys_addr_t phys)
 /*
  * The following only work if pte_present(). Undefined behaviour otherwise.
  */
-/* 页表项操作有关的宏 */
+ /* 页表项操作有关的宏 */
 /* 是否在内存中 */
-#define pte_present(pte)	(!!(pte_val(pte) & (PTE_VALID | PTE__NONE)))
+#define pte_present(pte)	(!!(pte_val(pte) & (PTE_VALID | PTE_PROT_NONE)))
 /* 是否被访问过 */
 #define pte_young(pte)		(!!(pte_val(pte) & PTE_AF))
-/*  */
 #define pte_special(pte)	(!!(pte_val(pte) & PTE_SPECIAL))
 /* 是否具有可写属性 */
 #define pte_write(pte)		(!!(pte_val(pte) & PTE_WRITE))
@@ -139,7 +138,7 @@ static inline pteval_t __phys_to_pte_val(phys_addr_t phys)
 /*
  * Could the pte be present in the TLB? We must check mm_tlb_flush_pending
  * so that we don't erroneously return false for pages that have been
- * remapped as _NONE but are yet to be flushed from the TLB.
+ * remapped as PROT_NONE but are yet to be flushed from the TLB.
  * Note that we can't make any assumptions based on the state of the access
  * flag, since ptep_clear_flush_young() elides a DSB when invalidating the
  * TLB.
@@ -149,7 +148,7 @@ static inline pteval_t __phys_to_pte_val(phys_addr_t phys)
 
 /*
  * p??_access_permitted() is true for valid user mappings (subject to the
- * write permission check). _NONE mappings do not have the PTE_VALID bit
+ * write permission check). PROT_NONE mappings do not have the PTE_VALID bit
  * set.
  */
 #define pte_access_permitted(pte, write) \
@@ -159,56 +158,56 @@ static inline pteval_t __phys_to_pte_val(phys_addr_t phys)
 #define pud_access_permitted(pud, write) \
 	(pte_access_permitted(pud_pte(pud), (write)))
 
-static inline pte_t clear_pte_bit(pte_t pte, pg_t )
+static inline pte_t clear_pte_bit(pte_t pte, pgprot_t prot)
 {
-	pte_val(pte) &= ~pg_val();
+	pte_val(pte) &= ~pgprot_val(prot);
 	return pte;
 }
 
-static inline pte_t set_pte_bit(pte_t pte, pg_t )
+static inline pte_t set_pte_bit(pte_t pte, pgprot_t prot)
 {
-	pte_val(pte) |= pg_val();
+	pte_val(pte) |= pgprot_val(prot);
 	return pte;
 }
 
-static inline pmd_t clear_pmd_bit(pmd_t pmd, pg_t )
+static inline pmd_t clear_pmd_bit(pmd_t pmd, pgprot_t prot)
 {
-	pmd_val(pmd) &= ~pg_val();
+	pmd_val(pmd) &= ~pgprot_val(prot);
 	return pmd;
 }
 
-static inline pmd_t set_pmd_bit(pmd_t pmd, pg_t )
+static inline pmd_t set_pmd_bit(pmd_t pmd, pgprot_t prot)
 {
-	pmd_val(pmd) |= pg_val();
+	pmd_val(pmd) |= pgprot_val(prot);
 	return pmd;
 }
 
 static inline pte_t pte_mkwrite(pte_t pte)
 {
-	pte = set_pte_bit(pte, __pg(PTE_WRITE));
-	pte = clear_pte_bit(pte, __pg(PTE_RDONLY));
+	pte = set_pte_bit(pte, __pgprot(PTE_WRITE));
+	pte = clear_pte_bit(pte, __pgprot(PTE_RDONLY));
 	return pte;
 }
 
 static inline pte_t pte_mkclean(pte_t pte)
 {
-	pte = clear_pte_bit(pte, __pg(PTE_DIRTY));
-	pte = set_pte_bit(pte, __pg(PTE_RDONLY));
+	pte = clear_pte_bit(pte, __pgprot(PTE_DIRTY));
+	pte = set_pte_bit(pte, __pgprot(PTE_RDONLY));
 
 	return pte;
 }
 
 static inline pte_t pte_mkdirty(pte_t pte)
 {
-	pte = set_pte_bit(pte, __pg(PTE_DIRTY));
+	pte = set_pte_bit(pte, __pgprot(PTE_DIRTY));
 
 	if (pte_write(pte))
-		pte = clear_pte_bit(pte, __pg(PTE_RDONLY));
+		pte = clear_pte_bit(pte, __pgprot(PTE_RDONLY));
 
 	return pte;
 }
 
-static inline pte_t pte_wrect(pte_t pte)
+static inline pte_t pte_wrprotect(pte_t pte)
 {
 	/*
 	 * If hardware-dirty (PTE_WRITE/DBM bit set and PTE_RDONLY
@@ -217,40 +216,40 @@ static inline pte_t pte_wrect(pte_t pte)
 	if (pte_hw_dirty(pte))
 		pte = pte_mkdirty(pte);
 
-	pte = clear_pte_bit(pte, __pg(PTE_WRITE));
-	pte = set_pte_bit(pte, __pg(PTE_RDONLY));
+	pte = clear_pte_bit(pte, __pgprot(PTE_WRITE));
+	pte = set_pte_bit(pte, __pgprot(PTE_RDONLY));
 	return pte;
 }
 
 static inline pte_t pte_mkold(pte_t pte)
 {
-	return clear_pte_bit(pte, __pg(PTE_AF));
+	return clear_pte_bit(pte, __pgprot(PTE_AF));
 }
 
 static inline pte_t pte_mkyoung(pte_t pte)
 {
-	return set_pte_bit(pte, __pg(PTE_AF));
+	return set_pte_bit(pte, __pgprot(PTE_AF));
 }
 
 static inline pte_t pte_mkspecial(pte_t pte)
 {
-	return set_pte_bit(pte, __pg(PTE_SPECIAL));
+	return set_pte_bit(pte, __pgprot(PTE_SPECIAL));
 }
 
 static inline pte_t pte_mkcont(pte_t pte)
 {
-	pte = set_pte_bit(pte, __pg(PTE_CONT));
-	return set_pte_bit(pte, __pg(PTE_TYPE_PAGE));
+	pte = set_pte_bit(pte, __pgprot(PTE_CONT));
+	return set_pte_bit(pte, __pgprot(PTE_TYPE_PAGE));
 }
 
 static inline pte_t pte_mknoncont(pte_t pte)
 {
-	return clear_pte_bit(pte, __pg(PTE_CONT));
+	return clear_pte_bit(pte, __pgprot(PTE_CONT));
 }
 
 static inline pte_t pte_mkpresent(pte_t pte)
 {
-	return set_pte_bit(pte, __pg(PTE_VALID));
+	return set_pte_bit(pte, __pgprot(PTE_VALID));
 }
 
 static inline pmd_t pmd_mkcont(pmd_t pmd)
@@ -260,7 +259,7 @@ static inline pmd_t pmd_mkcont(pmd_t pmd)
 
 static inline pte_t pte_mkdevmap(pte_t pte)
 {
-	return set_pte_bit(pte, __pg(PTE_DEVMAP | PTE_SPECIAL));
+	return set_pte_bit(pte, __pgprot(PTE_DEVMAP | PTE_SPECIAL));
 }
 
 static inline void set_pte(pte_t *ptep, pte_t pte)
@@ -387,28 +386,28 @@ static inline pmd_t pte_pmd(pte_t pte)
 	return __pmd(pte_val(pte));
 }
 
-static inline pg_t mk_pud_sect_(pg_t )
+static inline pgprot_t mk_pud_sect_prot(pgprot_t prot)
 {
-	return __pg((pg_val() & ~PUD_TABLE_BIT) | PUD_TYPE_SECT);
+	return __pgprot((pgprot_val(prot) & ~PUD_TABLE_BIT) | PUD_TYPE_SECT);
 }
 
-static inline pg_t mk_pmd_sect_(pg_t )
+static inline pgprot_t mk_pmd_sect_prot(pgprot_t prot)
 {
-	return __pg((pg_val() & ~PMD_TABLE_BIT) | PMD_TYPE_SECT);
+	return __pgprot((pgprot_val(prot) & ~PMD_TABLE_BIT) | PMD_TYPE_SECT);
 }
 
 #ifdef CONFIG_NUMA_BALANCING
 /*
  * See the comment in include/linux/pgtable.h
  */
-static inline int pte_none(pte_t pte)
+static inline int pte_protnone(pte_t pte)
 {
-	return (pte_val(pte) & (PTE_VALID | PTE__NONE)) == PTE__NONE;
+	return (pte_val(pte) & (PTE_VALID | PTE_PROT_NONE)) == PTE_PROT_NONE;
 }
 
-static inline int pmd_none(pmd_t pmd)
+static inline int pmd_protnone(pmd_t pmd)
 {
-	return pte_none(pmd_pte(pmd));
+	return pte_protnone(pmd_pte(pmd));
 }
 #endif
 
@@ -433,7 +432,7 @@ static inline int pmd_trans_huge(pmd_t pmd)
 #define pmd_dirty(pmd)		pte_dirty(pmd_pte(pmd))
 #define pmd_young(pmd)		pte_young(pmd_pte(pmd))
 #define pmd_valid(pmd)		pte_valid(pmd_pte(pmd))
-#define pmd_wrect(pmd)	pte_pmd(pte_wrect(pmd_pte(pmd)))
+#define pmd_wrprotect(pmd)	pte_pmd(pte_wrprotect(pmd_pte(pmd)))
 #define pmd_mkold(pmd)		pte_pmd(pte_mkold(pmd_pte(pmd)))
 #define pmd_mkwrite(pmd)	pte_pmd(pte_mkwrite(pmd_pte(pmd)))
 #define pmd_mkclean(pmd)	pte_pmd(pte_mkclean(pmd_pte(pmd)))
@@ -442,8 +441,8 @@ static inline int pmd_trans_huge(pmd_t pmd)
 
 static inline pmd_t pmd_mkinvalid(pmd_t pmd)
 {
-	pmd = set_pmd_bit(pmd, __pg(PMD_PRESENT_INVALID));
-	pmd = clear_pmd_bit(pmd, __pg(PMD_SECT_VALID));
+	pmd = set_pmd_bit(pmd, __pgprot(PMD_PRESENT_INVALID));
+	pmd = clear_pmd_bit(pmd, __pgprot(PMD_SECT_VALID));
 
 	return pmd;
 }
@@ -459,14 +458,14 @@ static inline pmd_t pmd_mkinvalid(pmd_t pmd)
 #endif
 static inline pmd_t pmd_mkdevmap(pmd_t pmd)
 {
-	return pte_pmd(set_pte_bit(pmd_pte(pmd), __pg(PTE_DEVMAP)));
+	return pte_pmd(set_pte_bit(pmd_pte(pmd), __pgprot(PTE_DEVMAP)));
 }
 
 #define __pmd_to_phys(pmd)	__pte_to_phys(pmd_pte(pmd))
 #define __phys_to_pmd_val(phys)	__phys_to_pte_val(phys)
 #define pmd_pfn(pmd)		((__pmd_to_phys(pmd) & PMD_MASK) >> PAGE_SHIFT)
-#define pfn_pmd(pfn,)	__pmd(__phys_to_pmd_val((phys_addr_t)(pfn) << PAGE_SHIFT) | pg_val())
-#define mk_pmd(page,)	pfn_pmd(page_to_pfn(page),)
+#define pfn_pmd(pfn,prot)	__pmd(__phys_to_pmd_val((phys_addr_t)(pfn) << PAGE_SHIFT) | pgprot_val(prot))
+#define mk_pmd(page,prot)	pfn_pmd(page_to_pfn(page),prot)
 
 #define pud_young(pud)		pte_young(pud_pte(pud))
 #define pud_mkyoung(pud)	pte_pud(pte_mkyoung(pud_pte(pud)))
@@ -477,7 +476,7 @@ static inline pmd_t pmd_mkdevmap(pmd_t pmd)
 #define __pud_to_phys(pud)	__pte_to_phys(pud_pte(pud))
 #define __phys_to_pud_val(phys)	__phys_to_pte_val(phys)
 #define pud_pfn(pud)		((__pud_to_phys(pud) & PUD_MASK) >> PAGE_SHIFT)
-#define pfn_pud(pfn,)	__pud(__phys_to_pud_val((phys_addr_t)(pfn) << PAGE_SHIFT) | pg_val())
+#define pfn_pud(pfn,prot)	__pud(__phys_to_pud_val((phys_addr_t)(pfn) << PAGE_SHIFT) | pgprot_val(prot))
 
 #define set_pmd_at(mm, addr, pmdp, pmd)	set_pte_at(mm, addr, (pte_t *)pmdp, pmd_pte(pmd))
 
@@ -487,24 +486,24 @@ static inline pmd_t pmd_mkdevmap(pmd_t pmd)
 #define __pgd_to_phys(pgd)	__pte_to_phys(pgd_pte(pgd))
 #define __phys_to_pgd_val(phys)	__phys_to_pte_val(phys)
 
-#define __pg_modify(,mask,bits) \
-	__pg((pg_val() & ~(mask)) | (bits))
+#define __pgprot_modify(prot,mask,bits) \
+	__pgprot((pgprot_val(prot) & ~(mask)) | (bits))
 
-#define pg_nx() \
-	__pg_modify(, PTE_MAYBE_GP, PTE_PXN)
+#define pgprot_nx(prot) \
+	__pgprot_modify(prot, PTE_MAYBE_GP, PTE_PXN)
 
 /*
- * Mark the  value as uncacheable and unbufferable.
+ * Mark the prot value as uncacheable and unbufferable.
  */
-#define pg_noncached() \
-	__pg_modify(, PTE_ATTRINDX_MASK, PTE_ATTRINDX(MT_DEVICE_nGnRnE) | PTE_PXN | PTE_UXN)
-#define pg_writecombine() \
-	__pg_modify(, PTE_ATTRINDX_MASK, PTE_ATTRINDX(MT_NORMAL_NC) | PTE_PXN | PTE_UXN)
-#define pg_device() \
-	__pg_modify(, PTE_ATTRINDX_MASK, PTE_ATTRINDX(MT_DEVICE_nGnRE) | PTE_PXN | PTE_UXN)
-#define pg_tagged() \
-	__pg_modify(, PTE_ATTRINDX_MASK, PTE_ATTRINDX(MT_NORMAL_TAGGED))
-#define pg_mhp	pg_tagged
+#define pgprot_noncached(prot) \
+	__pgprot_modify(prot, PTE_ATTRINDX_MASK, PTE_ATTRINDX(MT_DEVICE_nGnRnE) | PTE_PXN | PTE_UXN)
+#define pgprot_writecombine(prot) \
+	__pgprot_modify(prot, PTE_ATTRINDX_MASK, PTE_ATTRINDX(MT_NORMAL_NC) | PTE_PXN | PTE_UXN)
+#define pgprot_device(prot) \
+	__pgprot_modify(prot, PTE_ATTRINDX_MASK, PTE_ATTRINDX(MT_DEVICE_nGnRE) | PTE_PXN | PTE_UXN)
+#define pgprot_tagged(prot) \
+	__pgprot_modify(prot, PTE_ATTRINDX_MASK, PTE_ATTRINDX(MT_NORMAL_TAGGED))
+#define pgprot_mhp	pgprot_tagged
 /*
  * DMA allocations for non-coherent devices use what the Arm architecture calls
  * "Normal non-cacheable" memory, which permits speculation, unaligned accesses
@@ -513,14 +512,14 @@ static inline pmd_t pmd_mkdevmap(pmd_t pmd)
  * requires strict alignment and can also force write responses to come from the
  * endpoint.
  */
-#define pg_dmacoherent() \
-	__pg_modify(, PTE_ATTRINDX_MASK, \
+#define pgprot_dmacoherent(prot) \
+	__pgprot_modify(prot, PTE_ATTRINDX_MASK, \
 			PTE_ATTRINDX(MT_NORMAL_NC) | PTE_PXN | PTE_UXN)
 
-#define __HAVE_PHYS_MEM_ACCESS_
+#define __HAVE_PHYS_MEM_ACCESS_PROT
 struct file;
-extern pg_t phys_mem_access_(struct file *file, unsigned long pfn,
-				     unsigned long size, pg_t vma_);
+extern pgprot_t phys_mem_access_prot(struct file *file, unsigned long pfn,
+				     unsigned long size, pgprot_t vma_prot);
 
 #define pmd_none(pmd)		(!pmd_val(pmd))
 
@@ -603,11 +602,11 @@ static inline unsigned long pmd_page_vaddr(pmd_t pmd)
 #define pte_offset_kimg(dir,addr)	((pte_t *)__phys_to_kimg(pte_offset_phys((dir), (addr))))
 
 /*
- * Conversion functions: convert a page and ection to a page entry,
+ * Conversion functions: convert a page and protection to a page entry,
  * and a page entry and page directory to the page they refer to.
  */
 /* 根据该page的地址获得该page对应的物理地址的pfn */
-#define mk_pte(page,)	pfn_pte(page_to_pfn(page),)
+#define mk_pte(page,prot)	pfn_pte(page_to_pfn(page),prot)
 
 #if CONFIG_PGTABLE_LEVELS > 2
 
@@ -754,14 +753,6 @@ addr：需要映射的虚拟地址
 
 #endif  /* CONFIG_PGTABLE_LEVELS > 3 */
 
-
-
-
-
-
-
-
-
 #define pgd_ERROR(e)	\
 	pr_err("%s:%d: bad pgd %016llx.\n", __FILE__, __LINE__, pgd_val(e))
 
@@ -769,25 +760,25 @@ addr：需要映射的虚拟地址
 #define pgd_set_fixmap(addr)	((pgd_t *)set_fixmap_offset(FIX_PGD, addr))
 #define pgd_clear_fixmap()	clear_fixmap(FIX_PGD)
 
-static inline pte_t pte_modify(pte_t pte, pg_t new)
+static inline pte_t pte_modify(pte_t pte, pgprot_t newprot)
 {
 	/*
 	 * Normal and Normal-Tagged are two different memory types and indices
 	 * in MAIR_EL1. The mask below has to include PTE_ATTRINDX_MASK.
 	 */
 	const pteval_t mask = PTE_USER | PTE_PXN | PTE_UXN | PTE_RDONLY |
-			      PTE__NONE | PTE_VALID | PTE_WRITE | PTE_GP |
+			      PTE_PROT_NONE | PTE_VALID | PTE_WRITE | PTE_GP |
 			      PTE_ATTRINDX_MASK;
 	/* preserve the hardware dirty information */
 	if (pte_hw_dirty(pte))
 		pte = pte_mkdirty(pte);
-	pte_val(pte) = (pte_val(pte) & ~mask) | (pg_val(new) & mask);
+	pte_val(pte) = (pte_val(pte) & ~mask) | (pgprot_val(newprot) & mask);
 	return pte;
 }
 
-static inline pmd_t pmd_modify(pmd_t pmd, pg_t new)
+static inline pmd_t pmd_modify(pmd_t pmd, pgprot_t newprot)
 {
-	return pte_pmd(pte_modify(pmd_pte(pmd), new));
+	return pte_pmd(pte_modify(pmd_pte(pmd), newprot));
 }
 
 #define __HAVE_ARCH_PTEP_SET_ACCESS_FLAGS
@@ -889,29 +880,29 @@ static inline pmd_t pmdp_huge_get_and_clear(struct mm_struct *mm,
 #endif /* CONFIG_TRANSPARENT_HUGEPAGE */
 
 /*
- * ptep_set_wrect - mark read-only while trasferring potential hardware
+ * ptep_set_wrprotect - mark read-only while trasferring potential hardware
  * dirty status (PTE_DBM && !PTE_RDONLY) to the software PTE_DIRTY bit.
  */
-#define __HAVE_ARCH_PTEP_SET_WRECT
-static inline void ptep_set_wrect(struct mm_struct *mm, unsigned long address, pte_t *ptep)
+#define __HAVE_ARCH_PTEP_SET_WRPROTECT
+static inline void ptep_set_wrprotect(struct mm_struct *mm, unsigned long address, pte_t *ptep)
 {
 	pte_t old_pte, pte;
 
 	pte = READ_ONCE(*ptep);
 	do {
 		old_pte = pte;
-		pte = pte_wrect(pte);
+		pte = pte_wrprotect(pte);
 		pte_val(pte) = cmpxchg_relaxed(&pte_val(*ptep),
 					       pte_val(old_pte), pte_val(pte));
 	} while (pte_val(pte) != pte_val(old_pte));
 }
 
 #ifdef CONFIG_TRANSPARENT_HUGEPAGE
-#define __HAVE_ARCH_PMDP_SET_WRECT
-static inline void pmdp_set_wrect(struct mm_struct *mm,
+#define __HAVE_ARCH_PMDP_SET_WRPROTECT
+static inline void pmdp_set_wrprotect(struct mm_struct *mm,
 				      unsigned long address, pmd_t *pmdp)
 {
-	ptep_set_wrect(mm, address, (pte_t *)pmdp);
+	ptep_set_wrprotect(mm, address, (pte_t *)pmdp);
 }
 
 #define pmdp_establish pmdp_establish
@@ -927,7 +918,7 @@ static inline pmd_t pmdp_establish(struct vm_area_struct *vma,
  *	bits 0-1:	present (must be zero)
  *	bits 2-7:	swap type
  *	bits 8-57:	swap offset
- *	bit  58:	PTE__NONE (must be zero)
+ *	bit  58:	PTE_PROT_NONE (must be zero)
  */
 #define __SWP_TYPE_SHIFT	2
 #define __SWP_TYPE_BITS		6

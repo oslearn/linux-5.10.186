@@ -174,6 +174,7 @@ do {						\
 		typecheck(unsigned long, flags);	\
 		arch_irqs_disabled_flags(flags);	\
 	})
+/* 判断当前中断是否关闭 */
 #define raw_irqs_disabled()		(arch_irqs_disabled())
 #define raw_safe_halt()			arch_safe_halt()
 

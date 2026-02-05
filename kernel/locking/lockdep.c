@@ -5534,6 +5534,7 @@ void lock_acquire(struct lockdep_map *lock, unsigned int subclass,
 {
 	unsigned long flags;
 
+	/* trace 获取锁 */
 	trace_lock_acquire(lock, subclass, trylock, read, check, nest_lock, ip);
 
 	if (!debug_locks)
@@ -5559,6 +5560,7 @@ void lock_acquire(struct lockdep_map *lock, unsigned int subclass,
 		return;
 	}
 
+	/* 关中断 */
 	raw_local_irq_save(flags);
 	check_flags(flags);
 
@@ -5574,6 +5576,7 @@ void lock_release(struct lockdep_map *lock, unsigned long ip)
 {
 	unsigned long flags;
 
+	/* trace 锁释放  依赖CONFIG_LOCKDEP */
 	trace_lock_release(lock, ip);
 
 	if (unlikely(!lockdep_enabled()))

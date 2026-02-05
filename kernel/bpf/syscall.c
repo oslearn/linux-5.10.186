@@ -2228,6 +2228,7 @@ static int bpf_prog_load(union bpf_attr *attr, union bpf_attr __user *uattr)
 		goto free_prog;
 
 	/* run eBPF verifier */
+	/* 加载时对程序进行验证检查 */
 	err = bpf_check(&prog, attr, uattr);
 	if (err < 0)
 		goto free_used_maps;
@@ -4380,6 +4381,8 @@ out_prog_put:
 	return ret;
 }
 
+
+/* bpf系统调用入口 */
 SYSCALL_DEFINE3(bpf, int, cmd, union bpf_attr __user *, uattr, unsigned int, size)
 {
 	union bpf_attr attr;
@@ -4403,6 +4406,7 @@ SYSCALL_DEFINE3(bpf, int, cmd, union bpf_attr __user *, uattr, unsigned int, siz
 		return err;
 
 	switch (cmd) {
+	/* map相关操作 */
 	case BPF_MAP_CREATE:
 		err = map_create(&attr);
 		break;
@@ -4421,6 +4425,7 @@ SYSCALL_DEFINE3(bpf, int, cmd, union bpf_attr __user *, uattr, unsigned int, siz
 	case BPF_MAP_FREEZE:
 		err = map_freeze(&attr);
 		break;
+	/* 程序操作 */
 	case BPF_PROG_LOAD:
 		err = bpf_prog_load(&attr, uattr);
 		break;
@@ -4466,6 +4471,7 @@ SYSCALL_DEFINE3(bpf, int, cmd, union bpf_attr __user *, uattr, unsigned int, siz
 	case BPF_RAW_TRACEPOINT_OPEN:
 		err = bpf_raw_tracepoint_open(&attr);
 		break;
+	/* btf相关 */
 	case BPF_BTF_LOAD:
 		err = bpf_btf_load(&attr);
 		break;

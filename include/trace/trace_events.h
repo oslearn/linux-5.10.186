@@ -853,6 +853,10 @@ static inline notrace int trace_event_get_offsets_##call(		\
 一个对应的空间来存储事件结构体信息（前面定义的 struct trace_event_raw_##call），并将事件结构体信
 息的数据提交到 ring_buffer 中，后续由用户通过 trace 文件调用 trace_events->funcs->trace 格式化
 读取 */
+/* 
+trace_event_buffer_reserve:这里从ringbuffer中分配空间，并且在结构体中已经保存了common信息
+tstruct:对动态数据进行保存
+*/
 #define DECLARE_EVENT_CLASS(call, proto, args, tstruct, assign, print)	\
 									\
 static notrace void							\
@@ -869,14 +873,12 @@ trace_event_raw_event_##call(void *__data, proto)			\
 									\
 	__data_size = trace_event_get_offsets_##call(&__data_offsets, args); \
 									\
-	//这里从ringbuffer中分配空间，并且在结构体中已经保存了common信息
 	entry = trace_event_buffer_reserve(&fbuffer, trace_file,	\
 				 sizeof(*entry) + __data_size);		\
 									\
 	if (!entry)							\
 		return;							\
 									\
-	//对动态数据进行保存
 	tstruct								\
 									\
 	{ assign; }							\
@@ -919,6 +921,11 @@ static inline void ftrace_test_probe_##call(void)			\
 #define TP_printk(fmt, args...) "\"" fmt "\", "  __stringify(args)
 
 #undef DECLARE_EVENT_CLASS
+/* 
+probe：注册到 tracepoint->funcs 中，用于触发事件时调用，当激活事件时调用 reg 来将 probe 进行注册。
+reg:事件在用户态或者其他跟踪器激活禁用事件时调用该 reg，trace_event_reg 用于注册卸载事件到 tracepoint，
+	也用于 perf 的注册卸载。
+*/
 #define DECLARE_EVENT_CLASS(call, proto, args, tstruct, assign, print)	\
 _TRACE_PERF_PROTO(call, PARAMS(proto));					\
 static char print_fmt_##call[] = print;					\
@@ -927,29 +934,28 @@ static struct trace_event_class __used __refdata event_class_##call = { \
 	.fields_array		= trace_event_fields_##call,		\
 	.fields			= LIST_HEAD_INIT(event_class_##call.fields),\
 	.raw_init		= trace_event_raw_init,			\
-	// probe 注册到 tracepoint->funcs 中，用于触发事件时调用，当激活事件时调用 reg 来将 probe 进行注册。
 	.probe			= trace_event_raw_event_##call,		\
-	// 事件在用户态或者其他跟踪器激活禁用事件时调用该 reg，trace_event_reg 用于注册卸载事件到 tracepoint，
-	//也用于 perf 的注册卸载。
 	.reg			= trace_event_reg,			\
 	_TRACE_PERF_INIT(call)						\
 };
 
 #undef DEFINE_EVENT
+/* 
+cleas:绑定自己所属的事件组
+tp:该事件对应的 tracepoint 信息
+event.funcs:当事件需要向用户空间输出时，调用trace_event_type_funcs_##call 来格式化ring_buffer 中的数据。
+print_fmt:trace_event_type_funcs_##call 格式化时会调用该 print_fmt 来格式化字符串，来源于 TP_printk
+flags:该事件的类型，这里时 TRACEPOINT 类型，也可能是其他的 perf，kprobe 类型。
+*/
 #define DEFINE_EVENT(template, call, proto, args)			\
 									\
 static struct trace_event_call __used event_##call = {			\
-	//绑定自己所属的事件组
 	.class			= &event_class_##template,		\
 	{								\
-		//该事件对应的 tracepoint 信息
 		.tp			= &__tracepoint_##call,		\
 	},								\
-	//当事件需要向用户空间输出时，调用trace_event_type_funcs_##call 来格式化ring_buffer 中的数据。
 	.event.funcs		= &trace_event_type_funcs_##template,	\
-	//trace_event_type_funcs_##call 格式化时会调用该 print_fmt 来格式化字符串，来源于 TP_printk
 	.print_fmt		= print_fmt_##template,			\
-	//该事件的类型，这里时 TRACEPOINT 类型，也可能是其他的 perf，kprobe 类型。
 	.flags			= TRACE_EVENT_FL_TRACEPOINT,		\
 };									\
 static struct trace_event_call __used					\

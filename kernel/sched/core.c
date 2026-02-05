@@ -4725,6 +4725,7 @@ asmlinkage __visible void __sched schedule_user(void)
  *
  * Returns with preemption disabled. Note: preempt_count must be 1
  */
+/* 在关抢占场景下进行主动调度 */
 void __sched schedule_preempt_disabled(void)
 {
 	sched_preempt_enable_no_resched();

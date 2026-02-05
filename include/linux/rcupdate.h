@@ -653,6 +653,34 @@ do {									      \
  * read-side critical sections may be preempted and they may also block, but
  * only when acquiring spinlocks that are subject to priority inheritance.
  */
+/* 
+rcu_read_lock() —— 标记 RCU 读端临界区的开始
+
+当某个 CPU 调用了 synchronize_rcu()，而其他 CPU 正处于 RCU 读端临界区内时，synchronize_rcu() 
+保证会阻塞，直到所有这些处于临界区的 CPU 都退出临界区为止。同样地，如果某个 CPU 调用了 call_rcu()，
+相应 RCU 回调函数的触发执行将被推迟，直到所有当前处于读端临界区的 CPU 全部退出。
+
+然而需要注意的是，RCU 回调函数被允许与新的 RCU 读端临界区并发运行。这种情况可能通过以下事件序列发生：
+	CPU 0 进入一个 RCU 读端临界区；
+	CPU 1 调用 call_rcu() 注册一个 RCU 回调；
+	CPU 0 退出该 RCU 读端临界区；
+	CPU 2 进入一个新的 RCU 读端临界区；
+	之前注册的 RCU 回调函数被触发执行。
+
+这种行为是合法的，因为在调用 call_rcu() 时正在运行的那个读端临界区（它可能正引用着回调函数即将释放的数据）
+已经在回调函数执行之前完成了。
+
+RCU 读端临界区可以嵌套。任何延迟操作都会被推迟到最外层的 RCU 读端临界区完成之后才执行。
+
+如果你遵循以下这条规则，就可以不必阅读和理解下一段内容：
+	在非抢占式（!PREEMPTION）内核中，不要在 rcu_read_lock() 临界区内放入任何可能导致阻塞的操作。 
+但如果你想了解更完整的情况，请继续阅读！
+	- 在不可抢占的 RCU 实现（纯 TREE_RCU 和 TINY_RCU）中，在 RCU 读端临界区内进行阻塞是非法的。
+	- 在配置了抢占内核（CONFIG_PREEMPTION）的抢占式 RCU 实现（PREEMPT_RCU）中，RCU 读端临界区可以被抢占，
+	  但显式的阻塞（Explicit Blocking）仍然是非法的。
+	- 最后，在实时内核（带有 -rt 补丁集）的抢占式 RCU 实现中，RCU 读端临界区既可以被抢占，也可以阻塞，
+	  但这种阻塞仅限于获取受“优先级继承”（Priority Inheritance）机制约束的自旋锁（Spinlocks）时。
+*/
 static __always_inline void rcu_read_lock(void)
 {
 	__rcu_read_lock();

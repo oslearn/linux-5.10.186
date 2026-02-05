@@ -41,9 +41,12 @@ struct vmacache {
  * kernel/fork.c
  */
 enum {
+	/* 常驻内存的文件映射页数量 */
 	MM_FILEPAGES,	/* Resident file mapping pages */
+	/* 常驻匿名页数量 */
 	MM_ANONPAGES,	/* Resident anonymous pages */
 	MM_SWAPENTS,	/* Anonymous swap entries */
+	/* 共享内存页数 */
 	MM_SHMEMPAGES,	/* Resident shared memory pages */
 	NR_MM_COUNTERS
 };
@@ -57,6 +60,7 @@ struct task_rss_stat {
 };
 #endif /* USE_SPLIT_PTE_PTLOCKS */
 
+/* 进程常驻内存统计数据 */
 struct mm_rss_stat {
 	atomic_long_t count[NR_MM_COUNTERS];
 };

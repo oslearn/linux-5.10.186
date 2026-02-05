@@ -41,29 +41,40 @@
 #define HARDIRQ_BITS	4
 #define NMI_BITS	4
 
+/* bit[0,7] 256 */
 #define PREEMPT_SHIFT	0
-/* 0+8 */
+/* 0+8 bit[8,15] 256 */
 #define SOFTIRQ_SHIFT	(PREEMPT_SHIFT + PREEMPT_BITS)
-/* 0+8+8 */
+/* 0+8+8 bit[16,19] 16 */
 #define HARDIRQ_SHIFT	(SOFTIRQ_SHIFT + SOFTIRQ_BITS)
-/* 0+8+8+4 */
+/* 0+8+8+4 bit[20,23] 16 */
 #define NMI_SHIFT	(HARDIRQ_SHIFT + HARDIRQ_BITS)
 
 #define __IRQ_MASK(x)	((1UL << (x))-1)
 
 #define PREEMPT_MASK	(__IRQ_MASK(PREEMPT_BITS) << PREEMPT_SHIFT)
 #define SOFTIRQ_MASK	(__IRQ_MASK(SOFTIRQ_BITS) << SOFTIRQ_SHIFT)
+/* 也即HARDIRQ_BITS指定了掩码位数 HARDIRQ_SHIFT指定了偏移 */
 #define HARDIRQ_MASK	(__IRQ_MASK(HARDIRQ_BITS) << HARDIRQ_SHIFT)
 #define NMI_MASK	(__IRQ_MASK(NMI_BITS)     << NMI_SHIFT)
 
 /* 这里也即如果需要修改对应的状态，只需要直接+该值，或者-该值即可 */
 /* 1 */
 #define PREEMPT_OFFSET	(1UL << PREEMPT_SHIFT)
+/* 起始偏移 1<<8 256 */
+/* 其中最低位标识是否处于软中断上下文中
+其余的7位用于记录进程关闭软中断的次数，每使用一次local_bh_disable()，计数++ */
 #define SOFTIRQ_OFFSET	(1UL << SOFTIRQ_SHIFT)
+/* 起始偏移 1<<16 65536 */
 #define HARDIRQ_OFFSET	(1UL << HARDIRQ_SHIFT)
+/* 起始偏移 1<<20 1048576 */
 #define NMI_OFFSET	(1UL << NMI_SHIFT)
 
 /* 对应的是softirq锁的次数  SOFTIRQ_OFFSET仅是标识是否处于softirq上下文 */
+/* 也即用于offset的bit共8bit，其中bit[0]标识是否关中断，而高7bit，用于关软中断的次数计数
+这里*2,也即从bit[1]开始计数 
+bit[0]标识处于软中断上下文中，在do_softirq流程中进行的修改
+也即bit[0]标识处于软中断上下文，而bit[7,1]标识关软中断次数 */
 #define SOFTIRQ_DISABLE_OFFSET	(2 * SOFTIRQ_OFFSET)
 
 #define PREEMPT_DISABLED	(PREEMPT_DISABLE_OFFSET + PREEMPT_ENABLED)
@@ -102,6 +113,8 @@ preempt_count() == 2 * PREEMPT_DISABLE_OFFSET
 
 #define hardirq_count()	(preempt_count() & HARDIRQ_MASK)
 #define softirq_count()	(preempt_count() & SOFTIRQ_MASK)
+/* 通过preempt_count值于中断相关的掩码进行位运算 如果不为0，则说明处于中断上下文中
+另外，从这里也可以看出，软中断也是中断上下文 */
 #define irq_count()	(preempt_count() & (HARDIRQ_MASK | SOFTIRQ_MASK \
 				 | NMI_MASK))
 
@@ -119,10 +132,14 @@ preempt_count() == 2 * PREEMPT_DISABLE_OFFSET
  *       should not be used in new code.
  */
 #define in_irq()		(hardirq_count())
+/* 也即包括了软中断处理流程中与进程关软中断 */
 #define in_softirq()		(softirq_count())
+/* 判断是否处于中断上下文，包括NMI、硬中断和软中断 */
 #define in_interrupt()		(irq_count())
+/* 判断当前是否正在处理软中断  还是说是在进程中关闭了软中断 */
 #define in_serving_softirq()	(softirq_count() & SOFTIRQ_OFFSET)
 #define in_nmi()		(preempt_count() & NMI_MASK)
+/* note:进程关软中断也属于进程上下文 */
 #define in_task()		(!(preempt_count() & \
 				   (NMI_MASK | HARDIRQ_MASK | SOFTIRQ_OFFSET)))
 
@@ -164,6 +181,15 @@ preempt_count() == 2 * PREEMPT_DISABLE_OFFSET
  * used in the general case to determine whether sleeping is possible.
  * Do not use in_atomic() in driver code.
  */
+/* 
+我们是否正运行在原子上下文（atomic context）中？
+
+警告： 此宏无法始终检测出原子上下文；特别是在非抢占式内核（non-preemptible kernels）
+中，它无法得知当前是否持有自旋锁（spinlocks）。因此，不应在一般情况下使用它来判断当前
+是否可以进入睡眠（sleeping）。
+
+请勿在驱动程序代码中使用 in_atomic()。 */
+/* 也即处于中断上下文或者关调度 */
 #define in_atomic()	(preempt_count() != 0)
 
 /*

@@ -5407,6 +5407,7 @@ static int check_reference_leak(struct bpf_verifier_env *env)
 	return state->acquired_refs ? -EINVAL : 0;
 }
 
+/* 对指定func_id通过其对应的验证其进行检查 */
 static int check_helper_call(struct bpf_verifier_env *env, int func_id, int insn_idx)
 {
 	const struct bpf_func_proto *fn = NULL;
@@ -5422,6 +5423,7 @@ static int check_helper_call(struct bpf_verifier_env *env, int func_id, int insn
 		return -EINVAL;
 	}
 
+	/* 获取该func_id对应的验证器，也即函数原型  kernel/bpf/helpers.c中在进行函数定义的时候会定义验证器原型 */
 	if (env->ops->get_func_proto)
 		fn = env->ops->get_func_proto(func_id, env->prog);
 	if (!fn) {
@@ -5429,6 +5431,8 @@ static int check_helper_call(struct bpf_verifier_env *env, int func_id, int insn
 			func_id);
 		return -EINVAL;
 	}
+
+	/* 进行验证 */
 
 	/* eBPF programs must be GPL compatible to use GPL-ed functions */
 	if (!env->prog->gpl_compatible && fn->gpl_only) {

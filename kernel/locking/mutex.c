@@ -59,6 +59,15 @@ EXPORT_SYMBOL(__mutex_init);
  * Bit1 indicates unlock needs to hand the lock to the top-waiter
  * Bit2 indicates handoff has been done and we're waiting for pickup.
  */
+/* 
+@owner：包含指向当前锁持有者的 struct task_struct * 指针；NULL 表示锁未被占用。
+由于 task_struct 指针至少按照 L1_CACHE_BYTES（L1 缓存行字节数）对齐，因此我们可
+以利用其低几个位（这些位在对齐后的地址中始终为 0）来存储额外的状态。
+
+Bit0（第 0 位）：表示等待者列表（waiter list）非空；解锁时必须执行唤醒（wakeup）操作。
+Bit1（第 1 位）：表示解锁时需要将锁直接“移交”（hand）给优先级最高的等待者（top-waiter）。
+Bit2（第 2 位）：表示“移交”操作已经完成，目前正在等待接管（pickup）。
+*/
 #define MUTEX_FLAG_WAITERS	0x01
 #define MUTEX_FLAG_HANDOFF	0x02
 #define MUTEX_FLAG_PICKUP	0x04
@@ -80,12 +89,14 @@ static inline struct task_struct *__owner_task(unsigned long owner)
 	return (struct task_struct *)(owner & ~MUTEX_FLAGS);
 }
 
+/* 判断该lock是否已经被持有 */
 bool mutex_is_locked(struct mutex *lock)
 {
 	return __mutex_owner(lock) != NULL;
 }
 EXPORT_SYMBOL(mutex_is_locked);
 
+/* 首先检查是否嵌套持锁，如果嵌套了，则直接返回了，否则走拿锁流程 */
 __must_check enum mutex_trylock_recursive_enum
 mutex_trylock_recursive(struct mutex *lock)
 {
@@ -104,22 +115,28 @@ static inline unsigned long __owner_flags(unsigned long owner)
 /*
  * Trylock variant that retuns the owning task on failure.
  */
+/* 尝试获取mutex锁，如果获取失败，则返回当前锁的持有者 */
 static inline struct task_struct *__mutex_trylock_or_owner(struct mutex *lock)
 {
 	unsigned long owner, curr = (unsigned long)current;
 
+	/* 获取持锁的owner */
 	owner = atomic_long_read(&lock->owner);
 	for (;;) { /* must loop, can race against a flag */
 		unsigned long old, flags = __owner_flags(owner);
 		unsigned long task = owner & ~MUTEX_FLAGS;
 
+		/* 锁owner不为NULL */
 		if (task) {
+			/* 锁的owner不是当前task，则直接跳出 */
 			if (likely(task != curr))
 				break;
 
+			/* 当前锁flag没有设置pickup，则跳出 */
 			if (likely(!(flags & MUTEX_FLAG_PICKUP)))
 				break;
 
+			/* 清理该MUTEX_FLAG_PICKUP标识 */
 			flags &= ~MUTEX_FLAG_PICKUP;
 		} else {
 #ifdef CONFIG_DEBUG_MUTEXES
@@ -127,20 +144,28 @@ static inline struct task_struct *__mutex_trylock_or_owner(struct mutex *lock)
 #endif
 		}
 
+		/* 也即锁的owner为当前task，且设置了MUTEX_FLAG_PICKUP标识
+		或锁的owner为NULL */
+
 		/*
 		 * We set the HANDOFF bit, we must make sure it doesn't live
 		 * past the point where we acquire it. This would be possible
 		 * if we (accidentally) set the bit on an unlocked mutex.
 		 */
+		/* 清空该bit */
 		flags &= ~MUTEX_FLAG_HANDOFF;
 
+		/* 获取锁 */
 		old = atomic_long_cmpxchg_acquire(&lock->owner, owner, curr | flags);
 		if (old == owner)
+		/* 设置成功，也即持锁成功 */
 			return NULL;
 
+		/* 持锁失败，也即该所已经被其他task持有了 */
 		owner = old;
 	}
 
+	/* 返回该mutex的owner */
 	return __owner_task(owner);
 }
 
@@ -163,11 +188,13 @@ static inline bool __mutex_trylock(struct mutex *lock)
  * Optimistic trylock that only works in the uncontended case. Make sure to
  * follow with a __mutex_trylock() before failing.
  */
+/* 获取mutex的快速路径 */
 static __always_inline bool __mutex_trylock_fast(struct mutex *lock)
 {
 	unsigned long curr = (unsigned long)current;
 	unsigned long zero = 0UL;
 
+	/* 也即如果该所的owner为NULL，则设置其owner为curr */
 	if (atomic_long_try_cmpxchg_acquire(&lock->owner, &zero, curr))
 		return true;
 
@@ -286,11 +313,23 @@ static void __sched __mutex_lock_slowpath(struct mutex *lock);
  *
  * This function is similar to (but not equivalent to) down().
  */
+/* 
+为当前任务独占地锁定该互斥锁。如果该互斥锁当前不可用，任务将进入休眠状态，直到获取到该锁为止。
+
+互斥锁随后必须由获取它的同一个任务负责释放。 不允许递归锁定（即不能在已持有该锁的情况下再次加锁）。
+任务在未解锁互斥锁之前严禁退出。此外，在互斥锁仍处于锁定状态时，其所在的内核内存绝对不能被释放。互斥
+锁在加锁前必须先进行初始化（或通过宏进行静态定义）。严禁使用 memset() 将互斥锁结构体清零。
+
+（内核配置选项 CONFIG_DEBUG_MUTEXES 会开启调试检查，以强制执行上述限制并进行死锁调试。）
+此函数类似于（但并不完全等同于）down() 函数（信号量的 P 操作）。
+ */
 void __sched mutex_lock(struct mutex *lock)
 {
 	might_sleep();
 
+	/* 快速路径获取锁 */
 	if (!__mutex_trylock_fast(lock))
+		/* 慢速路径持锁 */
 		__mutex_lock_slowpath(lock);
 }
 EXPORT_SYMBOL(mutex_lock);
@@ -306,6 +345,23 @@ EXPORT_SYMBOL(mutex_lock);
  *   The newer transactions are wounded when:
  *     An older transaction makes a request for a lock being held by
  *     the newer transaction.
+ */
+/* 
+Wait-Die（等待-死亡）策略：
+	在以下情况下，较新的事务会被“杀死”（终止）：
+		当它（较新的事务）请求获取一个由较旧事务持有的锁时。
+
+Wound-Wait（伤害-等待）策略：
+	在以下情况下，较新的事务会被“伤害”（剥夺/强制回滚）：
+		当一个较旧的事务请求获取一个由较新事务持有的锁时。
+
+
+等待-死亡（Wait-Die）算法：一个事务申请另一个事务已经获取的锁的时候，如果持有锁的事务年轻，
+那么申请锁的事务等待（wait）；如果持有锁的事务年老，那么申请锁的事务退避并且死亡（die）。
+
+ 4.19版本开始支持伤害-等待（Wound-Wait）算法：一个事务申请另一个事务已经获取的锁的时候，
+ 如果持有锁的事务年轻，那么申请锁的事务伤害（wound）持有锁的事务，请求它去死亡；如果持有
+ 锁的事务年老，那么申请锁的事务等待（wait）。
  */
 
 /*
@@ -596,6 +652,10 @@ bool mutex_spin_on_owner(struct mutex *lock, struct task_struct *owner,
 /*
  * Initial check for entering the mutex spinning loop
  */
+/* 判断是否满足自旋等待条件：
+下列条件返回true：
+- 锁的owner正在cpu上执行且该cpu是不可抢占的
+- 该锁已经释放 */
 static inline int mutex_can_spin_on_owner(struct mutex *lock)
 {
 	struct task_struct *owner;
@@ -611,6 +671,7 @@ static inline int mutex_can_spin_on_owner(struct mutex *lock)
 	 * As lock holder preemption issue, we both skip spinning if task is not
 	 * on cpu or its cpu is preempted
 	 */
+	/* 如果当前锁的持有者正在cpu上运行或者其cpu是可抢占的，那么不进行自旋等待 */
 	if (owner)
 		retval = owner->on_cpu && !vcpu_is_preempted(task_cpu(owner));
 	rcu_read_unlock();
@@ -620,6 +681,8 @@ static inline int mutex_can_spin_on_owner(struct mutex *lock)
 	 * such that we'll trylock in the spin path, which is a faster option
 	 * than the blocking slow path.
 	 */
+	/* 如果 lock->owner 未被设置（即为空），说明互斥锁已经被释放。此时返回 true，
+	以便我们在自旋路径中尝试执行 trylock 操作，这比进入会导致阻塞的慢速路径（slow path）是一个更高效的选择。 */
 	return retval;
 }
 
@@ -644,6 +707,23 @@ static inline int mutex_can_spin_on_owner(struct mutex *lock)
  * with the spinner at the head of the OSQ, if present, until the owner is
  * changed to itself.
  */
+/* 
+乐观自旋
+
+当我们发现锁的持有者当前正在（另一个）CPU 上运行，并且当前任务不需要重新调度（reschedule）时，
+我们会尝试通过自旋来获取锁。其基本原理是：如果锁的持有者正在运行，那么它很可能很快就会释放锁。
+
+互斥锁的自旋等待者使用 MCS 锁（在内核中具体实现为 OSQ，即乐观自旋队列）进行排队，从而确保同一时
+间只有一个自旋者在竞争该互斥锁。然而，如果预判到不会发生自旋行为，那么去执行 MCS 锁的加锁/解锁操
+作就没有意义了（即避免不必要的开销）。
+
+返回值： 如果成功获取到锁，返回 true；否则返回 false，表示我们需要跳转到慢速路径（slowpath）并进入睡眠状态。
+
+关于 waiter 标志： 如果该自旋者已经是等待队列中的成员，则 waiter 标志设为 true。这种“等待队列自旋者
+”将直接在锁上自旋，并与 OSQ 队列头部的自旋者（如果存在的话）并发竞争，直到锁的所有者变为它自己。
+ */
+/* waiter == NULL ：需要判断该锁是否支持自旋，也即锁的owern是否正在运行
+waiter != NULL :也即锁等待队列中的第一个，因此直接自旋等待，不需要判断 */
 static __always_inline bool
 mutex_optimistic_spin(struct mutex *lock, struct ww_acquire_ctx *ww_ctx,
 		      struct mutex_waiter *waiter)
@@ -656,6 +736,10 @@ mutex_optimistic_spin(struct mutex *lock, struct ww_acquire_ctx *ww_ctx,
 		 * is not going to take OSQ lock anyway, there is no need
 		 * to call mutex_can_spin_on_owner().
 		 */
+		/* mutex_can_spin_on_owner() 函数的作用是：在预判无法进行自旋的情况下，省去（调用）osq_lock() 和
+		 osq_unlock() 所带来的开销。由于“等待队列自旋者”（waiter-spinner）无论如何都不会去获取 OSQ 锁，
+		 因此也就没有必要（在此时）调用 mutex_can_spin_on_owner() 了。 */
+		 /* 也即判断是否满足自旋等待条件 */
 		if (!mutex_can_spin_on_owner(lock))
 			goto fail;
 
@@ -664,22 +748,29 @@ mutex_optimistic_spin(struct mutex *lock, struct ww_acquire_ctx *ww_ctx,
 		 * acquire the mutex all at once, the spinners need to take a
 		 * MCS (queued) lock first before spinning on the owner field.
 		 */
+		/* 为了避免大量互斥锁自旋者（spinners）同时尝试获取锁而引发“惊群”效应（stampede），
+		这些自旋者在对 owner 字段进行自旋之前，必须首先获取一个 MCS（队列式）锁。 */
+		/* 也即仅支持一个等待着进行乐观等待，因此需要先尝试获取锁 */
 		if (!osq_lock(&lock->osq))
 			goto fail;
 	}
 
+	/* 也即waiter不为NULL 或 waiter==NULL，且满足自旋条件且持osq锁 */
 	for (;;) {
 		struct task_struct *owner;
 
 		/* Try to acquire the mutex... */
+		/* 尝试获取锁 */
 		owner = __mutex_trylock_or_owner(lock);
 		if (!owner)
+			/* 持锁成功，跳出 */
 			break;
 
 		/*
 		 * There's an owner, wait for it to either
 		 * release the lock or go to sleep.
 		 */
+		/* 自旋等待 */
 		if (!mutex_spin_on_owner(lock, owner, ww_ctx, waiter))
 			goto fail_unlock;
 
@@ -689,6 +780,10 @@ mutex_optimistic_spin(struct mutex *lock, struct ww_acquire_ctx *ww_ctx,
 		 * memory barriers as we'll eventually observe the right
 		 * values at the cost of a few extra spins.
 		 */
+		/* cpu_relax() 的调用起到了编译器屏障（compiler barrier）的作用，
+		它强制要求该循环中的所有变量都要（从内存中）重新加载。我们在这里不需要使用
+		（硬件级别的）内存屏障，因为即便没有内存屏障，我们最终也能观察到正确的值，
+		代价仅仅是可能会多出几次额外的自旋。 */
 		cpu_relax();
 	}
 
@@ -708,12 +803,14 @@ fail:
 	 * reschedule now, before we try-lock the mutex. This avoids getting
 	 * scheduled out right after we obtained the mutex.
 	 */
+	/* 检查当前任务是否需要调度，也即是否存在更高优先级的任务待执行 */
 	if (need_resched()) {
 		/*
 		 * We _should_ have TASK_RUNNING here, but just in case
 		 * we do not, make it so, otherwise we might get stuck.
 		 */
 		__set_current_state(TASK_RUNNING);
+		/* 关抢占进行主动调度 */
 		schedule_preempt_disabled();
 	}
 
@@ -741,6 +838,7 @@ static noinline void __sched __mutex_unlock_slowpath(struct mutex *lock, unsigne
  *
  * This function is similar to (but not equivalent to) up().
  */
+/* 释放锁 */
 void __sched mutex_unlock(struct mutex *lock)
 {
 #ifndef CONFIG_DEBUG_LOCK_ALLOC
@@ -932,11 +1030,15 @@ __ww_mutex_add_waiter(struct mutex_waiter *waiter,
 /*
  * Lock a mutex (possibly interruptible), slowpath:
  */
+/* 
+use_ww_ctx：是否等锁释放
+ */
 static __always_inline int __sched
 __mutex_lock_common(struct mutex *lock, long state, unsigned int subclass,
 		    struct lockdep_map *nest_lock, unsigned long ip,
 		    struct ww_acquire_ctx *ww_ctx, const bool use_ww_ctx)
 {
+	/* 用于将当前任务加入到等待队列用的一个节点，用于关联等待队列与当前task */
 	struct mutex_waiter waiter;
 	struct ww_mutex *ww;
 	int ret;
@@ -950,6 +1052,7 @@ __mutex_lock_common(struct mutex *lock, long state, unsigned int subclass,
 	DEBUG_LOCKS_WARN_ON(lock->magic != lock);
 #endif
 
+	/* 基于mutex成员获得struct ww_mutex结构体 */
 	ww = container_of(lock, struct ww_mutex, base);
 	if (ww_ctx) {
 		if (unlikely(ww_ctx == READ_ONCE(ww->ctx)))
@@ -964,11 +1067,14 @@ __mutex_lock_common(struct mutex *lock, long state, unsigned int subclass,
 			ww_ctx->wounded = 0;
 	}
 
+	/* 关抢占 */
 	preempt_disable();
 	mutex_acquire_nest(&lock->dep_map, subclass, 0, nest_lock, ip);
 
+	/* 再次尝试获取锁，或者进行乐观自旋 */
 	if (__mutex_trylock(lock) ||
 	    mutex_optimistic_spin(lock, ww_ctx, NULL)) {
+	/* 持锁成功，则返回 */
 		/* got the lock, yay! */
 		lock_acquired(&lock->dep_map, ip);
 		if (ww_ctx)
@@ -977,10 +1083,12 @@ __mutex_lock_common(struct mutex *lock, long state, unsigned int subclass,
 		return 0;
 	}
 
+	/* 持自旋锁对锁等待队列进行保护 */
 	spin_lock(&lock->wait_lock);
 	/*
 	 * After waiting to acquire the wait_lock, try again.
 	 */
+	/* 再次尝试获取锁 */
 	if (__mutex_trylock(lock)) {
 		if (ww_ctx)
 			__ww_mutex_check_waiters(lock, ww_ctx);
@@ -994,6 +1102,7 @@ __mutex_lock_common(struct mutex *lock, long state, unsigned int subclass,
 
 	if (!use_ww_ctx) {
 		/* add waiting tasks to the end of the waitqueue (FIFO): */
+		/* 将该任务加入到锁的等待队列上 */
 		__mutex_add_waiter(lock, &waiter, &lock->wait_list);
 
 
@@ -1012,8 +1121,10 @@ __mutex_lock_common(struct mutex *lock, long state, unsigned int subclass,
 		waiter.ww_ctx = ww_ctx;
 	}
 
+	/* 等待队列与当前task的桥梁 */
 	waiter.task = current;
 
+	/* 为当前进程添加state 也即TASK_UNINTERRUPTIBLE状态 */
 	set_current_state(state);
 	for (;;) {
 		bool first;
@@ -1024,6 +1135,7 @@ __mutex_lock_common(struct mutex *lock, long state, unsigned int subclass,
 		 * before testing the error conditions to make sure we pick up
 		 * the handoff.
 		 */
+		/* 再次尝试获取锁 */
 		if (__mutex_trylock(lock))
 			goto acquired;
 
@@ -1032,6 +1144,7 @@ __mutex_lock_common(struct mutex *lock, long state, unsigned int subclass,
 		 * wait_lock. This ensures the lock cancellation is ordered
 		 * against mutex_unlock() and wake-ups do not go missing.
 		 */
+		/* 在保持 wait_lock 状态的同时，检查信号和终止条件。这确保锁的取消顺序与 mutex_unlock() 的顺序相反，并且不会丢失唤醒信号。 */
 		if (signal_pending_state(state, current)) {
 			ret = -EINTR;
 			goto err;
@@ -1044,10 +1157,13 @@ __mutex_lock_common(struct mutex *lock, long state, unsigned int subclass,
 		}
 
 		spin_unlock(&lock->wait_lock);
+		/* 关抢占场景下进行主动调度 */
 		schedule_preempt_disabled();
 
+		/* 检查当前是否等待队列中的第一个 */
 		first = __mutex_waiter_is_first(lock, &waiter);
 		if (first)
+			/* 如果是第一个等待者则设置 设置该锁的标识，也即释放时需要直接移交该锁 */
 			__mutex_set_flag(lock, MUTEX_FLAG_HANDOFF);
 
 		set_current_state(state);
@@ -1056,6 +1172,7 @@ __mutex_lock_common(struct mutex *lock, long state, unsigned int subclass,
 		 * state back to RUNNING and fall through the next schedule(),
 		 * or we must see its unlock and acquire.
 		 */
+		/* 再次尝试获取锁，如果是第一个等待者，则进行乐观的自旋等待 */
 		if (__mutex_trylock(lock) ||
 		    (first && mutex_optimistic_spin(lock, ww_ctx, &waiter)))
 			break;
@@ -1309,6 +1426,14 @@ __mutex_lock_interruptible_slowpath(struct mutex *lock);
  * Return: 0 if the lock was successfully acquired or %-EINTR if a
  * signal arrived.
  */
+/* 
+mutex_lock_interruptible() - 获取互斥锁，且可被信号中断。
+@lock: 要获取的互斥锁。
+像 mutex_lock() 一样对互斥锁进行加锁操作。如果在进程处于睡眠（等待锁）状态时收到了信号，此函数将直接返回，而不会获取该互斥锁。
+上下文：进程上下文。
+返回值：如果成功获取锁，返回 0；如果收到了信号，则返回 %-EINTR。
+*/
+/* 获取mutex锁，睡眠等锁期间可被信号中断，并在没有获得锁的场景下返回 */
 int __sched mutex_lock_interruptible(struct mutex *lock)
 {
 	might_sleep();
@@ -1333,6 +1458,13 @@ EXPORT_SYMBOL(mutex_lock_interruptible);
  * Return: 0 if the lock was successfully acquired or %-EINTR if a
  * fatal signal arrived.
  */
+/* 
+mutex_lock_killable() - 获取互斥锁，且可被致命信号中断。
+@lock: 要获取的互斥锁。
+像 mutex_lock() 一样对互斥锁进行加锁操作。如果在进程处于睡眠（等待锁）状态时，接收到了一个对当前进程致命的信号，此函数将直接返回，而不会获取该互斥锁。
+上下文：进程上下文。
+返回值：如果成功获取锁，返回 0；如果收到了致命信号，则返回 %-EINTR。
+ */
 int __sched mutex_lock_killable(struct mutex *lock)
 {
 	might_sleep();
@@ -1353,6 +1485,12 @@ EXPORT_SYMBOL(mutex_lock_killable);
  * scheduler.
  *
  * Context: Process context.
+ */
+/* 
+mutex_lock_io() - 获取互斥锁，并将进程标记为正在等待 I/O。
+@lock: 要获取的互斥锁。
+像使用 mutex_lock() 一样对互斥锁进行加锁。当任务在等待该互斥锁时，调度器会将其统计为处于 I/O 等待（IO wait）状态。
+上下文：进程上下文。
  */
 void __sched mutex_lock_io(struct mutex *lock)
 {
@@ -1413,6 +1551,14 @@ __ww_mutex_lock_interruptible_slowpath(struct ww_mutex *lock,
  * This function must not be used in interrupt context. The
  * mutex must be released by the same task that acquired it.
  */
+/* 
+mutex_trylock - 尝试获取互斥锁，而不进行等待
+@lock: 要获取的互斥锁
+尝试以原子方式获取互斥锁。如果成功获取锁，则返回 1；如果存在争用（获取失败），则返回 0。
+注意：此函数遵循 spin_trylock() 的惯例，因此其返回值与 down_trylock() 的返回值相反！在将信号量（semaphore）的使用者转换为互斥锁时，请务必注意这一点。
+
+此函数绝不能在中断上下文中使用。互斥锁必须由获取它的同一个任务（task）负责释放。
+ */
 int __sched mutex_trylock(struct mutex *lock)
 {
 	bool locked;
@@ -1468,6 +1614,12 @@ EXPORT_SYMBOL(ww_mutex_lock_interruptible);
  * @lock: the mutex to return holding if we dec to 0
  *
  * return true and hold lock if we dec to 0, return false otherwise
+ */
+/* 
+atomic_dec_and_mutex_lock - 如果变量减至 0，则在持有互斥锁的情况下返回
+@cnt: 要执行递减操作的原子变量
+@lock: 如果变量减至 0，则需要获取并持有的互斥锁
+如果递减后的结果为 0，则返回 true 并持有该锁；否则返回 false。
  */
 int atomic_dec_and_mutex_lock(atomic_t *cnt, struct mutex *lock)
 {

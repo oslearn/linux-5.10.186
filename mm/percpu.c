@@ -3137,7 +3137,6 @@ out_free_ar:
  * on the physical linear memory mapping which uses large page
  * mappings on applicable archs.
  */
-/* 
 /*
  * 通用的 SMP 每个 CPU 区域设置。
  *

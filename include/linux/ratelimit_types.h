@@ -12,10 +12,13 @@
 /* issue num suppressed message on exit */
 #define RATELIMIT_MSG_ON_RELEASE	BIT(0)
 
+/* 用于频率限制 */
 struct ratelimit_state {
 	raw_spinlock_t	lock;		/* protect the state */
 
+	/* 间隔周期 */
 	int		interval;
+	/* 最大次数 */
 	int		burst;
 	int		printed;
 	int		missed;

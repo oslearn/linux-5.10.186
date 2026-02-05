@@ -1141,6 +1141,8 @@ AArch64 的寄存器切换。需要保存和恢复被调用者保存的寄存器
 	x0 = 前一个 task_struct（必须在切换过程中保留）
 	x1 = 下一个 task_struct
 前一个和下一个保证不会是相同的
+这里只负责切换通用寄存器（x19-x28）、栈指针（sp）、帧指针（fp）和返回地址（lr）
+不涉及中断状态的保存，因此不能在关中断场景下调度
  */
 SYM_FUNC_START(cpu_switch_to)
 	mov	x10, #THREAD_CPU_CONTEXT

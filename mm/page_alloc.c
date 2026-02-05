@@ -3946,6 +3946,7 @@ static inline unsigned int current_alloc_flags(gfp_t gfp_mask,
 
 	if (!(pflags & PF_MEMALLOC_NOCMA) &&
 			gfp_migratetype(gfp_mask) == MIGRATE_MOVABLE)
+		/* 存在cma且分配的内存为可迁移类型，则设置CMA标识，也即允许使用cma的内存 */
 		alloc_flags |= ALLOC_CMA;
 
 #endif
@@ -4244,6 +4245,7 @@ __alloc_pages_may_oom(gfp_t gfp_mask, unsigned int order,
 	 */
 
 	/* Exhausted what can be done so it's blame time */
+	/* 走oom流程 */
 	if (out_of_memory(&oc) || WARN_ON_ONCE(gfp_mask & __GFP_NOFAIL)) {
 		*did_some_progress = 1;
 
@@ -4283,6 +4285,7 @@ __alloc_pages_direct_compact(gfp_t gfp_mask, unsigned int order,
 	psi_memstall_enter(&pflags);
 	noreclaim_flag = memalloc_noreclaim_save();
 
+	/* 内存规整 */
 	*compact_result = try_to_compact_pages(gfp_mask, order, alloc_flags, ac,
 								prio, &page);
 
@@ -4297,10 +4300,12 @@ __alloc_pages_direct_compact(gfp_t gfp_mask, unsigned int order,
 
 	/* Prep a captured page if available */
 	if (page)
+		/* 尝试进行分配 */
 		prep_new_page(page, order, gfp_mask, alloc_flags);
 
 	/* Try get a page from the freelist if available */
 	if (!page)
+		/* 尝试从freelist中获取内存 */
 		page = get_page_from_freelist(gfp_mask, order, alloc_flags, ac);
 
 	if (page) {
@@ -4514,6 +4519,7 @@ static unsigned int check_retry_zonelist(unsigned int seq)
 }
 
 /* Perform direct synchronous page reclaim */
+/* 执行直接同步页面回收 */
 static unsigned long
 __perform_reclaim(gfp_t gfp_mask, unsigned int order,
 					const struct alloc_context *ac)
@@ -4529,6 +4535,7 @@ __perform_reclaim(gfp_t gfp_mask, unsigned int order,
 	fs_reclaim_acquire(gfp_mask);
 	noreclaim_flag = memalloc_noreclaim_save();
 
+	/* 尝试进行直接内存回收，返回值为释放的内存page数 */
 	progress = try_to_free_pages(ac->zonelist, order, gfp_mask,
 								ac->nodemask);
 
@@ -4542,6 +4549,11 @@ __perform_reclaim(gfp_t gfp_mask, unsigned int order,
 }
 
 /* The really slow allocator path where we enter direct reclaim */
+/* 真正缓慢的分配器路径，我们在此进入直接回收（模式）。
+
+did_some_progress：本次回收的page数
+
+*/
 static inline struct page *
 __alloc_pages_direct_reclaim(gfp_t gfp_mask, unsigned int order,
 		unsigned int alloc_flags, const struct alloc_context *ac,
@@ -4561,6 +4573,10 @@ retry:
 	 * If an allocation failed after direct reclaim, it could be because
 	 * pages are pinned on the per-cpu lists or in high alloc reserves.
 	 * Shrink them and try again
+	 */
+	/* 如果即使执行了直接内存回收，内存分配仍然失败，这可能是因为有些内存页被固定在
+	各个CPU的核心私有列表中，或者被保留在某些高优先级内存分配区域中。此时，我们应该
+	尝试收缩这些列表或储备，然后再次进行内存分配。
 	 */
 	if (!page && !drained) {
 		unreserve_highatomic_pageblock(ac, false);
@@ -4634,8 +4650,10 @@ gfp_to_alloc_flags(gfp_t gfp_mask)
 	return alloc_flags;
 }
 
+/*  */
 static bool oom_reserves_allowed(struct task_struct *tsk)
 {
+	/* 如果该task是oom的受害者 */
 	if (!tsk_is_oom_victim(tsk))
 		return false;
 
@@ -4653,6 +4671,12 @@ static bool oom_reserves_allowed(struct task_struct *tsk)
  * Distinguish requests which really need access to full memory
  * reserves from oom victims which can live with a portion of it
  */
+/* 
+区分那些确实需要访问全部内存储备的请求，和那些只需要一部分内存就可以存活的 OOM（Out Of Memory，内存不足）受害者。
+*/
+/* 也即判断是否允许访问系统预留内存
+!=0:允许
+0：不允许 */
 static inline int __gfp_pfmemalloc_flags(gfp_t gfp_mask)
 {
 	if (unlikely(gfp_mask & __GFP_NOMEMALLOC))
@@ -4662,6 +4686,7 @@ static inline int __gfp_pfmemalloc_flags(gfp_t gfp_mask)
 	if (in_serving_softirq() && (current->flags & PF_MEMALLOC))
 		return ALLOC_NO_WATERMARKS;
 	if (!in_interrupt()) {
+	/* 判断是否处于中断上下文 */
 		if (current->flags & PF_MEMALLOC)
 			return ALLOC_NO_WATERMARKS;
 		else if (oom_reserves_allowed(current))
@@ -4909,6 +4934,7 @@ restart:
 		/* 尝试先进行直接内存规整  这里INIT_COMPACT_PRIORITY为异步模式*/
 		page = __alloc_pages_direct_compact(gfp_mask, order,
 						alloc_flags, ac,
+						/* INIT_COMPACT_PRIORITY：最低优先级 */
 						INIT_COMPACT_PRIORITY,
 						&compact_result);
 		if (page)
@@ -4955,7 +4981,7 @@ retry:
 	if (alloc_flags & ALLOC_KSWAPD)
 		wake_all_kswapds(order, gfp_mask, ac);
 
-	/* 判断是否允许访问系统预留内存 */
+	/* 判断是否允许访问系统预留内存 0：不允许 */
 	reserve_flags = __gfp_pfmemalloc_flags(gfp_mask);
 	if (reserve_flags)
 		alloc_flags = current_alloc_flags(gfp_mask, reserve_flags);
@@ -4965,7 +4991,7 @@ retry:
 	 * ignored. These allocations are high priority and system rather than
 	 * user oriented.
 	 */
-	/* 两种场景下需要重新计算首选zone */
+	/* 两种场景下需要重新计算首选zone 无cpuset标识或允许分配保留内存 */
 	if (!(alloc_flags & ALLOC_CPUSET) || reserve_flags) {
 		ac->nodemask = NULL;
 		ac->preferred_zoneref = first_zones_zonelist(ac->zonelist,
@@ -5191,6 +5217,12 @@ static inline bool prepare_alloc_pages(gfp_t gfp_mask, unsigned int order,
  */
 /* * 这是zoned伙伴分配器的“核心”。 */
 /* 这里返回的是一个指向实际物理地址区间的page结构体 */
+/* 
+
+order:待分配的内存大小
+preferred_nid：首选node
+nodemask：node掩码
+*/
 struct page *
 __alloc_pages_nodemask(gfp_t gfp_mask, unsigned int order, int preferred_nid,
 							nodemask_t *nodemask)
@@ -5210,6 +5242,7 @@ __alloc_pages_nodemask(gfp_t gfp_mask, unsigned int order, int preferred_nid,
 		return NULL;
 	}
 
+	/* gfp_allowed_mask = GFP_BOOT_MASK = (__GFP_BITS_MASK & ~(__GFP_RECLAIM|__GFP_IO|__GFP_FS)) */
 	gfp_mask &= gfp_allowed_mask;
 	alloc_mask = gfp_mask;
 	/* 对传输的flags进行解析，在ac中保存分配参数 */

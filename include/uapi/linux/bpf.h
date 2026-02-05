@@ -13,6 +13,7 @@
 
 /* Extended instruction set based on top of classic BPF */
 
+/* BPF相关指令 */
 /* instruction classes */
 #define BPF_JMP32	0x06	/* jmp mode in word width */
 #define BPF_ALU64	0x07	/* alu mode in double word width */
@@ -62,6 +63,7 @@ enum {
 /* BPF has 10 general purpose 64-bit registers and stack frame. */
 #define MAX_BPF_REG	__MAX_BPF_REG
 
+/* 指令结构体 */
 struct bpf_insn {
 	__u8	code;		/* opcode */
 	__u8	dst_reg:4;	/* dest register */
@@ -88,6 +90,7 @@ union bpf_iter_link_info {
 };
 
 /* BPF syscall commands, see bpf(2) man-page for details. */
+/* bpf 系统调用命令 */
 enum bpf_cmd {
 	BPF_MAP_CREATE,
 	BPF_MAP_LOOKUP_ELEM,
@@ -127,6 +130,7 @@ enum bpf_cmd {
 	BPF_PROG_BIND_MAP,
 };
 
+/* BPF map 类型 */
 enum bpf_map_type {
 	BPF_MAP_TYPE_UNSPEC,
 	BPF_MAP_TYPE_HASH,
@@ -167,12 +171,19 @@ enum bpf_map_type {
  * programs correspond to /a/ specific kernel which is to be
  * analyzed, and not /a/ specific kernel /and/ all future ones.
  */
+/* 请注意，诸如 BPF_PROG_TYPE_{KPROBE,TRACEPOINT,PERF_EVENT,RAW_TRACEPOINT} 
+之类的跟踪相关程序不受稳定 API 的约束，因为内核内部数据结构可能会随版本更新而变化，
+从而导致现有的跟踪 BPF 程序无法正常工作。跟踪 BPF 程序仅对应于待分析的特定内核，
+而非特定内核及所有未来的内核。
+ */
+/* BPF程序类型 */
 enum bpf_prog_type {
 	BPF_PROG_TYPE_UNSPEC,
 	BPF_PROG_TYPE_SOCKET_FILTER,
 	BPF_PROG_TYPE_KPROBE,
 	BPF_PROG_TYPE_SCHED_CLS,
 	BPF_PROG_TYPE_SCHED_ACT,
+	/*  */
 	BPF_PROG_TYPE_TRACEPOINT,
 	BPF_PROG_TYPE_XDP,
 	BPF_PROG_TYPE_PERF_EVENT,
@@ -185,6 +196,7 @@ enum bpf_prog_type {
 	BPF_PROG_TYPE_SK_SKB,
 	BPF_PROG_TYPE_CGROUP_DEVICE,
 	BPF_PROG_TYPE_SK_MSG,
+	/*  */
 	BPF_PROG_TYPE_RAW_TRACEPOINT,
 	BPF_PROG_TYPE_CGROUP_SOCK_ADDR,
 	BPF_PROG_TYPE_LWT_SEG6LOCAL,
@@ -192,6 +204,7 @@ enum bpf_prog_type {
 	BPF_PROG_TYPE_SK_REUSEPORT,
 	BPF_PROG_TYPE_FLOW_DISSECTOR,
 	BPF_PROG_TYPE_CGROUP_SYSCTL,
+	/*  */
 	BPF_PROG_TYPE_RAW_TRACEPOINT_WRITABLE,
 	BPF_PROG_TYPE_CGROUP_SOCKOPT,
 	BPF_PROG_TYPE_TRACING,
@@ -201,6 +214,7 @@ enum bpf_prog_type {
 	BPF_PROG_TYPE_SK_LOOKUP,
 };
 
+/* 附加类型 */
 enum bpf_attach_type {
 	BPF_CGROUP_INET_INGRESS,
 	BPF_CGROUP_INET_EGRESS,
@@ -225,6 +239,7 @@ enum bpf_attach_type {
 	BPF_CGROUP_UDP6_RECVMSG,
 	BPF_CGROUP_GETSOCKOPT,
 	BPF_CGROUP_SETSOCKOPT,
+	/*  */
 	BPF_TRACE_RAW_TP,
 	BPF_TRACE_FENTRY,
 	BPF_TRACE_FEXIT,
@@ -245,6 +260,7 @@ enum bpf_attach_type {
 
 #define MAX_BPF_ATTACH_TYPE __MAX_BPF_ATTACH_TYPE
 
+/* 链接类型 */
 enum bpf_link_type {
 	BPF_LINK_TYPE_UNSPEC = 0,
 	BPF_LINK_TYPE_RAW_TRACEPOINT = 1,
@@ -406,6 +422,7 @@ enum {
 };
 
 /* flags for BPF_MAP_CREATE command */
+/* 用于map创建 */
 enum {
 	BPF_F_NO_PREALLOC	= (1U << 0),
 /* Instead of having one common LRU list in the
@@ -486,6 +503,7 @@ struct bpf_stack_build_id {
 
 #define BPF_OBJ_NAME_LEN 16U
 
+/* bpf属性信息 */
 union bpf_attr {
 	struct { /* anonymous struct used by BPF_MAP_CREATE command */
 		__u32	map_type;	/* one of enum bpf_map_type */
@@ -725,7 +743,9 @@ union bpf_attr {
  * intentional, removing them would break paragraphs for rst2man.
  *
  * Start of BPF helper function descriptions:
- BPF帮助函数描述
+ * 
+ BPF对用户态提供的帮助函数描述
+
  *
  * void *bpf_map_lookup_elem(struct bpf_map *map, const void *key)
  * 	Description
@@ -991,6 +1011,8 @@ union bpf_attr {
  * 		created as such:
  * 		*current_task*\ **->tgid << 32 \|**
  * 		*current_task*\ **->pid**.
+也即获取tgid于pid 也即线程组ID与进程ID
+ 
  *
  * u64 bpf_get_current_uid_gid(void)
  * 	Return
@@ -2415,6 +2437,9 @@ flags：
  *		"**y**".
  *	Return
  *		0
+此辅助函数用于实现红外解码的程序中，以报告成功解码的重复按键消息。这会延迟为之前生成的按键按下事件生成按键抬起事件。
+
+
  *
  * long bpf_rc_keydown(void *ctx, u32 protocol, u64 scancode, u32 toggle)
  *	Description
@@ -3777,6 +3802,7 @@ flags：
  * 		The helper returns **TC_ACT_REDIRECT** on success or
  * 		**TC_ACT_SHOT** on error.
  */
+/* 用于生成对应的func_id，见下 */
 #define __BPF_FUNC_MAPPER(FN)		\
 	FN(unspec),			\
 	FN(map_lookup_elem),		\
@@ -3939,8 +3965,11 @@ flags：
 /* integer value in 'imm' field of BPF_CALL instruction selects which helper
  * function eBPF program intends to call
  */
+/* BPF_CALL 指令的 'imm' 字段中的整数值用于选择 eBPF 程序要调用的辅助函数 */
 #define __BPF_ENUM_FN(x) BPF_FUNC_ ## x
+/* 定义了支持的bpf函数 */
 enum bpf_func_id {
+	/* 生成形如 BPF_FUNC_func的枚举类型，也即对应到其func id */
 	__BPF_FUNC_MAPPER(__BPF_ENUM_FN)
 	__BPF_FUNC_MAX_ID,
 };
@@ -4114,6 +4143,7 @@ union {					\
 /* user accessible mirror of in-kernel sk_buff.
  * new fields can only be added to the end of this structure
  */
+/* 用户可访问的内核级 sk_buff 镜像。新字段只能添加到此结构的末尾。 */
 struct __sk_buff {
 	__u32 len;
 	__u32 pkt_type;
@@ -4351,6 +4381,7 @@ enum sk_action {
 /* user accessible metadata for SK_MSG packet hook, new fields must
  * be added to the end of this structure
  */
+/* 用户可访问的 SK_MSG 数据包钩子元数据，必须在此结构的末尾添加新字段。 */
 struct sk_msg_md {
 	__bpf_md_ptr(void *, data);
 	__bpf_md_ptr(void *, data_end);
@@ -4394,6 +4425,7 @@ struct sk_reuseport_md {
 
 #define BPF_TAG_SIZE	8
 
+/* bpf程序信息 */
 struct bpf_prog_info {
 	__u32 type;
 	__u32 id;
@@ -4432,6 +4464,7 @@ struct bpf_prog_info {
 	__u64 run_cnt;
 } __attribute__((aligned(8)));
 
+/* bpf map信息 */
 struct bpf_map_info {
 	__u32 type;
 	__u32 id;

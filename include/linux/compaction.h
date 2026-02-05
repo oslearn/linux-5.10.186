@@ -6,6 +6,10 @@
  * Determines how hard direct compaction should try to succeed.
  * Lower value means higher priority, analogically to reclaim priority.
  */
+/* 
+这（一个参数或配置）决定了直接内存规整操作应该以多大的努力去尝试成功。
+值越低，表示其优先级越高，这与内存回收（reclaim）的优先级概念类似。
+*/
 enum compact_priority {
 	COMPACT_PRIO_SYNC_FULL,
 	MIN_COMPACT_PRIORITY = COMPACT_PRIO_SYNC_FULL,

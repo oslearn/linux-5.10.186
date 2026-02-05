@@ -173,6 +173,10 @@ static inline unsigned long pstate_to_compat_psr(const unsigned long pstate)
  * exception. Note that sizeof(struct pt_regs) has to be a multiple of 16 (for
  * stack alignment). struct user_pt_regs must form a prefix of struct pt_regs.
  */
+/* 
+此结构体定义了异常发生时寄存器在栈上的存储方式。请注意，`sizeof(struct pt_regs)` 
+必须是 16 的倍数（为了栈对齐）。`struct user_pt_regs` 必须作为 `struct pt_regs` 的前缀。
+*/
 struct pt_regs {
 	union {
 		struct user_pt_regs user_regs;

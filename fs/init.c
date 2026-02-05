@@ -13,6 +13,13 @@
 #include <linux/security.h>
 #include "internal.h"
 
+/* 
+dev_name：设备名
+dir_name：要挂载的文件
+type_page：文件系统类型
+flags：
+data_page：
+*/
 int __init init_mount(const char *dev_name, const char *dir_name,
 		const char *type_page, unsigned long flags, void *data_page)
 {

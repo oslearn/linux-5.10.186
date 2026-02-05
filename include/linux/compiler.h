@@ -221,6 +221,7 @@ void ftrace_likely_update(struct ftrace_likely_data *f, int val,
  * otherwise, or eliminated entirely due to lack of references that are
  * visible to the compiler.
  */
+/* 强制编译器将“sym”作为符号发出，以便我们可以从内联汇编器中引用它。这在“sym”可能被内联，或者由于缺少对编译器可见的引用而被完全消除的情况下是必要的。 */
 #define __ADDRESSABLE(sym) \
 	static void * __section(".discard.addressable") __used \
 		__UNIQUE_ID(__PASTE(__addressable_,sym)) = (void *)&sym;

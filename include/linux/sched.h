@@ -1067,6 +1067,7 @@ struct task_struct {
 #endif
 
 	/* VM state: */
+	/* 标识当前进程是否正处于内存回收过程中 */
 	struct reclaim_state		*reclaim_state;
 
 	struct backing_dev_info		*backing_dev_info;
@@ -1532,6 +1533,7 @@ static inline char task_state_to_char(struct task_struct *tsk)
  *
  * Return: 1 if the task structure is init. 0 otherwise.
  */
+/* 检查是否init进程 */
 static inline int is_global_init(struct task_struct *tsk)
 {
 	return task_tgid_nr(tsk) == 1;

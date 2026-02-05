@@ -401,6 +401,7 @@ asmlinkage __visible void do_softirq(void)
  */
 void irq_enter_rcu(void)
 {
+	/* 如果当前任务为idle 且没有处于中断上下文，则还需要对软中断进行处理 */
 	if (is_idle_task(current) && !in_interrupt()) {
 		/*
 		 * Prevent raise_softirq from needlessly waking up ksoftirqd
@@ -408,6 +409,7 @@ void irq_enter_rcu(void)
 		 */
 		/* 在这里，防止 raise_softirq 不必要地唤醒 ksoftirqd，因为软中断将在中断返回时被处理。 */
 		local_bh_disable();
+		/* 非oneeshot模式，也即未配置CONFIG_TICK_ONESHOT时，该函数为NULL */
 		tick_irq_enter();
 		_local_bh_enable();
 	}

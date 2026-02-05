@@ -30,6 +30,7 @@ static __always_inline void rcu_irq_enter_check_tick(void)
  * always balanced, so the interrupted value of ->hardirq_context
  * will always be restored.
  */
+ /* 对硬中断进入计数进行+1 */
 #define __irq_enter()					\
 	do {						\
 		account_irq_enter_time(current);	\
@@ -42,6 +43,7 @@ static __always_inline void rcu_irq_enter_check_tick(void)
  * interrupts, e.g. reschedule IPI where time accounting
  * is more expensive than the actual interrupt.
  */
+/* 不会中断处理耗时统计 */
 #define __irq_enter_raw()				\
 	do {						\
 		preempt_count_add(HARDIRQ_OFFSET);	\
@@ -60,6 +62,7 @@ void irq_enter_rcu(void);
 /*
  * Exit irq context without processing softirqs:
  */
+/* 退出中断，对preempt_count中的硬中断计数进行-- */
 #define __irq_exit()					\
 	do {						\
 		lockdep_hardirq_exit();			\
@@ -70,6 +73,7 @@ void irq_enter_rcu(void);
 /*
  * Like __irq_exit() without time accounting
  */
+/* 不涉及中断耗时统计 */
 #define __irq_exit_raw()				\
 	do {						\
 		lockdep_hardirq_exit();			\

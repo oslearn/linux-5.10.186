@@ -409,7 +409,7 @@ int anon_vma_fork(struct vm_area_struct *vma, struct vm_area_struct *pvma)
 	 * this anon_vma is freed, because the lock lives in the root.
 	 */
 	/* 增加该root av的引用计数  atomic_inc(&anon_vma->refcount);
-	/* 也即这里本质上是增加父进程av的引用计数，因为父进程的root通常指向其自身 */ */
+	也即这里本质上是增加父进程av的引用计数，因为父进程的root通常指向其自身 */
 	get_anon_vma(anon_vma->root);
 	/* Mark this anon_vma as the one where our new (COWed) pages go. */
 	vma->anon_vma = anon_vma;

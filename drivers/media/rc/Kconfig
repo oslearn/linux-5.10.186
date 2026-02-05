@@ -38,6 +38,8 @@ config BPF_LIRC_MODE2
 
 	   These eBPF programs can be used to decode IR into scancodes, for
 	   IR protocols not supported by the kernel decoders.
+	   # 允许通过 bpf(2) 系统调用命令 BPF_PROG_ATTACH 将 eBPF 程序附加到 LIRC 设备。这支持原始红外 (IR) 接收器。
+	   # 这些 eBPF 程序可用于将红外数据解码为扫描码，适用于内核解码器不支持的红外协议。
 
 menuconfig RC_DECODERS
 	bool "Remote controller decoders"

@@ -161,10 +161,13 @@ static inline bool is_sysrq_oom(struct oom_control *oc)
 }
 
 /* return true if the task is not adequate as candidate victim task. */
+/* 如果该task不适合作为受害者候选者，则返回true */
 static bool oom_unkillable_task(struct task_struct *p)
 {
+	/* 也即检查是否init进程 */
 	if (is_global_init(p))
 		return true;
+	/* 不能kill内核线程 */
 	if (p->flags & PF_KTHREAD)
 		return true;
 	return false;
@@ -310,6 +313,7 @@ static int oom_evaluate_task(struct task_struct *task, void *arg)
 	struct oom_control *oc = arg;
 	long points;
 
+	/* 内核进程和init进程不能候选 */
 	if (oom_unkillable_task(task))
 		goto next;
 
@@ -371,6 +375,7 @@ static void select_bad_process(struct oom_control *oc)
 		struct task_struct *p;
 
 		rcu_read_lock();
+		/* 遍历所有的task，选择一个task进行kill */
 		for_each_process(p)
 			if (oom_evaluate_task(p, oc))
 				break;
@@ -686,6 +691,11 @@ static void wake_oom_reaper(struct timer_list *timer)
  * e.g. The futex robust list can sit in Anon|Private memory that gets reaped
  * before the exit path is able to wake the futex waiters.
  */
+/* 
+在调用 OOM 回收（oom_reaping）之前，给予 OOM 牺牲品（受害者）进程时间，让其自然退出。
+这个计时器的超时时间是任意设置的……它越长，OOM 最坏情况下的耗时就越长。如果它设置得太小，OOM 清理器（oom_reaper）可能会介入并释放进程退出路径所需的资源。
+例如，futex 的健壮列表（robust list）可能位于匿名/私有内存中，如果这部分内存在进程退出路径能够唤醒 futex 等待者之前就被回收了，就会出问题。
+*/
 #define OOM_REAPER_DELAY (2*HZ)
 static void queue_oom_reaper(struct task_struct *tsk)
 {
@@ -914,6 +924,7 @@ static void __oom_kill_process(struct task_struct *victim, const char *message)
 	 */
 	do_send_sig_info(SIGKILL, SEND_SIG_PRIV, victim, PIDTYPE_TGID);
 	mark_oom_victim(victim);
+	/* [  571.371618] Out of memory: Killed process 210 (networkd-dispat) total-vm:29984kB, anon-rss:8980kB, file-rss:8920kB, shmem-rss:0kB, UID:0 pgtables:96kB oom_score_adj:0 */
 	pr_err("%s: Killed process %d (%s) total-vm:%lukB, anon-rss:%lukB, file-rss:%lukB, shmem-rss:%lukB, UID:%u pgtables:%lukB oom_score_adj:%hd\n",
 		message, task_pid_nr(victim), victim->comm, K(mm->total_vm),
 		K(get_mm_counter(mm, MM_ANONPAGES)),
@@ -978,10 +989,12 @@ static int oom_kill_memcg_member(struct task_struct *task, void *message)
 	return 0;
 }
 
+/* oom时对选中的task进行kill */
 static void oom_kill_process(struct oom_control *oc, const char *message)
 {
 	struct task_struct *victim = oc->chosen;
 	struct mem_cgroup *oom_group;
+	/* 用于频率限制 */
 	static DEFINE_RATELIMIT_STATE(oom_rs, DEFAULT_RATELIMIT_INTERVAL,
 					      DEFAULT_RATELIMIT_BURST);
 
@@ -1010,6 +1023,7 @@ static void oom_kill_process(struct oom_control *oc, const char *message)
 	 */
 	oom_group = mem_cgroup_get_oom_group(victim, oc->memcg);
 
+	/* victim:选出来的要kill的task */
 	__oom_kill_process(victim, message);
 
 	/*
@@ -1070,6 +1084,7 @@ EXPORT_SYMBOL_GPL(unregister_oom_notifier);
  * OR try to be smart about which process to kill. Note that we
  * don't have to be perfect here, we just have to be good.
  */
+/* 该函数负责处理内存不足的情况，选择并终止最合适的进程以释放内存 */
 bool out_of_memory(struct oom_control *oc)
 {
 	unsigned long freed = 0;
@@ -1078,6 +1093,7 @@ bool out_of_memory(struct oom_control *oc)
 		return false;
 
 	if (!is_memcg_oom(oc)) {
+		/* 非memcg oom，则会调用通知机制 */
 		blocking_notifier_call_chain(&oom_notify_list, 0, &freed);
 		if (freed > 0)
 			/* Got some memory back in the last second. */
@@ -1088,6 +1104,10 @@ bool out_of_memory(struct oom_control *oc)
 	 * If current has a pending SIGKILL or is exiting, then automatically
 	 * select it.  The goal is to allow it to allocate so that it may
 	 * quickly exit and free its memory.
+	 */
+	/* 
+	如果当前进程（current）有一个待处理的 SIGKILL 信号或正在退出，那么自动选择它
+	（作为OOM的牺牲品，或者允许其继续分配）。这样做的目标是允许它进行内存分配，以便它可以快速退出并释放其内存。
 	 */
 	if (task_will_free_mem(current)) {
 		mark_oom_victim(current);
@@ -1112,6 +1132,7 @@ bool out_of_memory(struct oom_control *oc)
 	oc->constraint = constrained_alloc(oc);
 	if (oc->constraint != CONSTRAINT_MEMORY_POLICY)
 		oc->nodemask = NULL;
+	/* 也即是否直接触发panic */
 	check_panic_on_oom(oc);
 
 	if (!is_memcg_oom(oc) && sysctl_oom_kill_allocating_task &&
@@ -1127,6 +1148,7 @@ bool out_of_memory(struct oom_control *oc)
 	select_bad_process(oc);
 	/* Found nothing?!?! */
 	if (!oc->chosen) {
+	/* 没有选到合适的进程 */
 		dump_header(oc, NULL);
 		pr_warn("Out of memory and no killable processes...\n");
 		/*
@@ -1138,6 +1160,7 @@ bool out_of_memory(struct oom_control *oc)
 			panic("System is deadlocked on memory\n");
 	}
 	if (oc->chosen && oc->chosen != (void *)-1UL)
+		/* kill该进程 */
 		oom_kill_process(oc, !is_memcg_oom(oc) ? "Out of memory" :
 				 "Memory cgroup out of memory");
 	return !!oc->chosen;
@@ -1154,6 +1177,7 @@ void pagefault_out_of_memory(void)
 	static DEFINE_RATELIMIT_STATE(pfoom_rs, DEFAULT_RATELIMIT_INTERVAL,
 				      DEFAULT_RATELIMIT_BURST);
 
+	/* 开启CONFIG_MEMCG宏时，会走到 out_of_memory() */
 	if (mem_cgroup_oom_synchronize(true))
 		return;
 

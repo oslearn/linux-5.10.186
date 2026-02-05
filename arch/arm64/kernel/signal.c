@@ -777,7 +777,7 @@ set：
 set：上下文信息
 */
 static int setup_rt_frame(int usig, struct ksignal *ksig, sigset_t *set,
-			  struct pt_regs *set)
+			  struct pt_regs *regs)
 {
 	struct rt_sigframe_user_layout user;
 	struct rt_sigframe __user *frame;

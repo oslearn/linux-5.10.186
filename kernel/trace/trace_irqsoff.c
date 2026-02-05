@@ -607,6 +607,7 @@ static void irqsoff_tracer_stop(struct trace_array *tr)
 	tracer_enabled = 0;
 }
 
+/* 关中断延迟 trace */
 #ifdef CONFIG_IRQSOFF_TRACER
 /*
  * We are only interested in hardirq on/off events:

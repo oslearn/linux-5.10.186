@@ -695,6 +695,7 @@ EXPORT_SYMBOL(disable_irq);
  *
  *	This function may be called - with care - from IRQ context.
  */
+/* 用于关闭指定的中断，非全局中断 */
 bool disable_hardirq(unsigned int irq)
 {
 	if (!__disable_irq_nosync(irq))

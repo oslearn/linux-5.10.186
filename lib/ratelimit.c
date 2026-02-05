@@ -24,6 +24,20 @@
  * 0 means callbacks will be suppressed.
  * 1 means go ahead and do it.
  */
+/* 
+__ratelimit - 速率限制
+
+@rs: ratelimit_state 数据
+
+@func: 调用函数的名称
+
+这个函数强制实施一个速率限制：在每个 @rs->interval（时间间隔）内，回调次数不能超过 @rs->burst（突发数量）。
+
+返回值：
+
+0 表示回调将被抑制（不执行）。
+1 表示可以继续执行回调。
+ */
 int ___ratelimit(struct ratelimit_state *rs, const char *func)
 {
 	/* Paired with WRITE_ONCE() in .proc_handler().

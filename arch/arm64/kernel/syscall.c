@@ -147,11 +147,13 @@ static void el0_svc_common(struct pt_regs *regs, int scno, int sc_nr,
 		 */
 		if (scno == NO_SYSCALL)
 			syscall_set_return_value(current, regs, -ENOSYS, 0);
+		/* 系统调用入口trace */
 		scno = syscall_trace_enter(regs);
 		if (scno == NO_SYSCALL)
 			goto trace_exit;
 	}
 
+	/* 执行系统调用 */
 	invoke_syscall(regs, scno, sc_nr, syscall_table);
 
 	/*
@@ -168,6 +170,7 @@ static void el0_svc_common(struct pt_regs *regs, int scno, int sc_nr,
 	}
 
 trace_exit:
+	/* 系统调用出口trace */
 	syscall_trace_exit(regs);
 }
 

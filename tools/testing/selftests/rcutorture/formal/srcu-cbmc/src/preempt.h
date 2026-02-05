@@ -51,6 +51,7 @@ static inline void put_cpu(void)
 	preempt_enable();
 }
 
+/* 是一个调试宏，用于告知内核调度器此代码路径可能会睡眠，以便进行死锁检测 */
 static inline void might_sleep(void)
 {
 	BUG_ON(preempt_disable_count);

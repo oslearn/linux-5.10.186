@@ -39,6 +39,22 @@ struct bpf_local_storage_map_bucket {
  * e.g. sk->sk_bpf_storage is the mini-map with the "bpf_map" pointer
  * as the searching key.
  */
+/* 此 Map 并非 bpf_local_storage_elem 的主要所有者。
+ * 相反，所有者是其容器对象 (例如，sk->sk_bpf_storage)。
+ *
+ * 该 Map (bpf_local_storage_map) 有两个目的：
+ * 1. 定义“本地存储”的大小。它就是 Map 的 value_size。
+ *
+ * 2. 维护一个列表以跟踪所有 elem，
+ *    以便在 Map 销毁期间可以对其进行清理。
+ *
+ * 当为特定对象查找 bpf 本地存储时，
+ * “bpf_map”指针实际上被用作“键”，
+ * 在相应对象拥有的 bpf_local_storage 中的 elem 列表中进行搜索。
+ *
+ * 例如，sk->sk_bpf_storage 是一个微型 Map，
+ * 其中“bpf_map”指针作为搜索键。
+ */
 struct bpf_local_storage_map {
 	struct bpf_map map;
 	/* Lookup elem does not require accessing the map.

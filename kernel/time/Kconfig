@@ -71,11 +71,21 @@ menu "Timers subsystem"
 #这仅与时钟功能有关。独立于此，支持单次触发的时钟事件设备。
 config TICK_ONESHOT
 	bool
+	# 该功能也即将周期性的tick变为一次性定时器，也即仅在需要触发的时候才会触发时钟中断
+	# 能够降低功耗、提升实时性
 
 config NO_HZ_COMMON
 	bool
 	depends on !ARCH_USES_GETTIMEOFFSET && GENERIC_CLOCKEVENTS
 	select TICK_ONESHOT
+	# 是 Linux 内核里 “无周期 tick（NO_HZ）”功能的公共基础设施开关
+	# 它本身通常不直接改变行为，而是提供实现 NO_HZ 所需的通用代码/框架，让下面这些具体模式可以被编译进内核并工作：
+		# CONFIG_NO_HZ_IDLE：CPU 进入 idle 时停止周期 tick（也叫 dynticks-idle）
+		# CONFIG_NO_HZ_FULL：选定的 CPU 在运行用户态任务时也尽量停止周期 tick（full dynticks）
+	#启用它之后，内核会具备：
+		#在合适时机 停止/重启 periodic tick 的逻辑
+		#维护 NO_HZ 相关的状态、记账、CPU 进入/退出无 tick 的控制流程
+		#配合 TICK_ONESHOT / clockevents，将定时器编程为“下一次事件到期”而不是固定周期
 
 choice
 	prompt "Timer tick handling"
@@ -97,6 +107,7 @@ config NO_HZ_IDLE
 	  This is usually interesting for energy saving.
 
 	  Most of the time you want to say Y here.
+	  # CPU 进入 idle 时停止周期 tick（也叫 dynticks-idle）
 
 config NO_HZ_FULL
 	bool "Full dynticks system (tickless)"
@@ -124,9 +135,11 @@ config NO_HZ_FULL
 	 This is implemented at the expense of some overhead in user <-> kernel
 	 transitions: syscalls, exceptions and interrupts. Even when it's
 	 dynamically off.
+	 # 选定的 CPU 在运行用户态任务时也尽量停止周期 tick（full dynticks）
 	 #全动态滴答系统（无滴答）
 	 #尽可能在允许的情况下自适应地尝试关闭周期性定时器（tick），即使 CPU 正在运行任务。
-	 #通常这需要在 CPU 上仅运行单个任务。当任务主要在用户空间中运行且内核活动较少时，无时钟运行的可能性最大。
+	 #通常这需要在 CPU 上仅运行单个任务。当任务主要在用户空间中运行且内核活动较少时，
+	 #无时钟运行的可能性最大。
 
 	 #您需要在nohz_full启动参数中填写所需的动态时钟CPU范围。
 	 #这是以用户与内核转换（如系统调用、异常和中断）中的一些开销为代价实现的。即使在动态关闭时也是如此。

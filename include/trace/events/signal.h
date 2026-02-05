@@ -47,6 +47,8 @@ enum {
  * SEND_SIG_NOINFO means that si_code is SI_USER, and SEND_SIG_PRIV
  * means that si_code is SI_KERNEL.
  */
+/* 在bpf中如果将该trace点作为附加点，则传入的参数ctx为内部的entry参数，
+非trace_signal_generate 函数本身的参数 */
 TRACE_EVENT(signal_generate,
 
 	TP_PROTO(int sig, struct kernel_siginfo *info, struct task_struct *task,

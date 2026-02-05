@@ -142,8 +142,10 @@ void (*__initdata late_time_init)(void);
 /* 有个疑问就是这里命令行参数字符串是哪来的 */
 char __initdata boot_command_line[COMMAND_LINE_SIZE];
 /* Untouched saved command line (eg. for /proc) */
+/* 也即未经修改的命令行参数 包括boot_command_line 以及 extra_command_line和extra_init_args */
 char *saved_command_line;
 /* Command line for parameter parsing */
+/* 在arm64下，由于setup_command_line函数的入参指向boot_command_line,因此该指针内容相较于saved_command_line只是少了extra_init_args */
 static char *static_command_line;
 /* Untouched extra command line */
 /* 额外的命令行参数，仅在定义了 CONFIG_BOOT_CONFIG 的时候会有特殊用途 */
@@ -205,9 +207,12 @@ static bool __init obsolete_checksetup(char *line)
 	bool had_early_param = false;
 
 	p = __setup_start;
+	/* 遍历 [__setup_start, __setup_end] */
 	do {
 		int n = strlen(p->str);
-		/* 对参数名进行对比 */
+		/* 对参数名进行对比   需要注意的是这里仅会使用__setup_start中的str与当前命令行参数进行匹配
+		如果命令行参数字符串长于解析参数名，则也是会匹配上的，如p的str=abc，而cmd=abcd，则也是会匹配成功 */
+		/* 也即这里针对setup进行的不是精确匹配 */
 		if (parameqn(line, p->str, n)) {
 			if (p->early) {
 			/* 如果为early参数，则 */
@@ -221,12 +226,12 @@ static bool __init obsolete_checksetup(char *line)
 				if (line[n] == '\0' || line[n] == '=')
 					had_early_param = true;
 			} else if (!p->setup_func) {
-				/* early=0，且setup_func=NULL */
+				/* early=0，且setup_func=NULL   也即处理函数为NULL，直接返回 */
 				pr_warn("Parameter %s is obsolete, ignored\n",
 					p->str);
 				return true;
 			} else if (p->setup_func(line + n))
-			/* early=0 执行setup_func，且返回为1，直接返回true */
+			/* early=0 执行setup_func，且返回为1，直接返回true   正常场景下该函数返回1 */
 				return true;
 		}
 		p++;
@@ -527,6 +532,12 @@ static void __init repair_env_string(char *param, char *val)
 }
 
 /* Anything after -- gets handed straight to init. */
+/*
+-- 之后的所有内容都将直接传递给 init
+
+在下面函数中，将破折号之后的参数解析为 init args 后续直接传递给init
+parse_args("Setting init args", after_dashes, NULL, 0, -1, -1,
+			   NULL, set_init_arg); */
 static int __init set_init_arg(char *param, char *val,
 			       const char *unused, void *arg)
 {
@@ -558,11 +569,13 @@ static int __init unknown_bootoption(char *param, char *val,
 	/* 计算参数名长度 */
 	size_t len = strlen(param);
 
-	/* 将命令行参数修改为 param=val的形式 */
+	/* 将命令行参数param="val"修改为 param=val的形式
+	也即会将val包括到param中 */
 	repair_env_string(param, val);
 
 	/* Handle obsolete-style parameters */
 	/* 处理废弃风格的参数， 如果返回为true，则说明是early param，直接返回 */
+	/* 由于前面进行了repair_env_string(param, val)操作，因此val也包括在了param中 */
 	if (obsolete_checksetup(param))
 		return 0;
 
@@ -601,6 +614,7 @@ static int __init unknown_bootoption(char *param, char *val,
 			}
 		}
 		/* 设置命令行选项为当前参数 */
+		/* 将该无法解析的命令行参数设置为init的命令行选项 */
 		argv_init[i] = param;
 	}
 	return 0;
@@ -652,6 +666,7 @@ static inline void smp_prepare_cpus(unsigned int maxcpus) { }
 我们还需要存储已修改的命令行，因为参数解析是在原地进行的，并且我们应该允许组件存储名称/值的引用以供将来参考。
 */
 /* 对命令行参数进行备份 */
+/* 在arm64下，command_line将指向boot_command_line */
 static void __init setup_command_line(char *command_line)
 {
 	size_t len, xlen = 0, ilen = 0;
@@ -923,7 +938,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 	page_address_init();
 	pr_notice("%s", linux_banner);
 	early_security_init();
-	/* 对不同体系架构进行初始化操作 这里command_line将指向boot_command_line */
+	/* 对不同体系架构进行初始化操作 这里在arm64下command_line将指向boot_command_line */
 	setup_arch(&command_line);
 	setup_boot_config(command_line);
 	setup_command_line(command_line);
@@ -946,6 +961,7 @@ asmlinkage __visible void __init __no_sanitize_address start_kernel(void)
 				  static_command_line, __start___param,
 				  __stop___param - __start___param,
 				  -1, -1, NULL, &unknown_bootoption);
+	/* 将破折号之后的参数解析为 init args */
 	if (!IS_ERR_OR_NULL(after_dashes))
 		parse_args("Setting init args", after_dashes, NULL, 0, -1, -1,
 			   NULL, set_init_arg);
@@ -1377,7 +1393,7 @@ static void __init do_initcall_level(int level, char *command_line)
 	initcall_entry_t *fn;
 
 	/* 对命令行参数进行解析 */
-	/* 从这里也可以看出，这里命令行参数也是分了level的，只有在响应的levle下，才会解析执行 */
+	/* 从这里也可以看出，这里命令行参数也是分了level的，只有在相应的level下，才会解析执行 */
 	parse_args(initcall_level_names[level],
 		   command_line, __start___param,
 		   __stop___param - __start___param,
@@ -1386,6 +1402,7 @@ static void __init do_initcall_level(int level, char *command_line)
 
 	trace_initcall_level(initcall_level_names[level]);
 	/* 遍历该level下的所有成员 */
+	/* 这里调用对应的initcall level下的函数执行 */
 	for (fn = initcall_levels[level]; fn < initcall_levels[level+1]; fn++)
 		do_one_initcall(initcall_from_entry(fn));
 }
@@ -1450,6 +1467,21 @@ static int run_init_process(const char *init_filename)
 	argv_init[0] = init_filename;
 	pr_info("Run %s as init process\n", init_filename);
 	pr_debug("  with arguments:\n");
+	/* 这里的值来源于命令行参数中无法识别的参数以及 命令行中--破折号之后的参数 */
+	/* 
+	在qemu中append 如下内容--append "console=ttyAMA0 root=/dev/vda rootfstype=ext4 rw init=/usr/bin/systemd page_owner=on debug xxx eee ccc==23"
+	则在启动是输出：
+[    1.008805] Run /init as init process
+[    1.008869]   with arguments:
+[    1.008923]     /init
+[    1.008955]     xxx
+[    1.008982]     eee
+[    1.009018]   with environment:
+[    1.009071]     HOME=/
+[    1.009127]     TERM=linux
+[    1.009172]     page_owner=on
+[    1.009216]     ccc==23
+	*/
 	for (p = argv_init; *p; p++)
 		pr_debug("    %s\n", *p);
 	pr_debug("  with environment:\n");
@@ -1636,6 +1668,7 @@ static noinline void __init kernel_init_freeable(void)
 	init_mm_internals();
 
 	rcu_init_tasks_generic();
+	/* 执行 initcall early */
 	do_pre_smp_initcalls();
 	lockup_detector_init();
 

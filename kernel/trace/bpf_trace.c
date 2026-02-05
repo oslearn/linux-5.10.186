@@ -146,6 +146,7 @@ static const struct bpf_func_proto bpf_override_return_proto = {
 };
 #endif
 
+/* 从用户态读取指定长度数据 */
 static __always_inline int
 bpf_probe_read_user_common(void *dst, u32 size, const void __user *unsafe_ptr)
 {
@@ -209,6 +210,7 @@ const struct bpf_func_proto bpf_probe_read_user_str_proto = {
 	.arg3_type	= ARG_ANYTHING,
 };
 
+/* 从内核态读取指定长度数据 */
 static __always_inline int
 bpf_probe_read_kernel_common(void *dst, u32 size, const void *unsafe_ptr)
 {
@@ -220,6 +222,7 @@ bpf_probe_read_kernel_common(void *dst, u32 size, const void *unsafe_ptr)
 	return ret;
 }
 
+/* BPF_CALL_N 是一个宏，用于注册 BPF 辅助函数，并处理参数传递和返回值。 */
 BPF_CALL_3(bpf_probe_read_kernel, void *, dst, u32, size,
 	   const void *, unsafe_ptr)
 {
@@ -274,10 +277,13 @@ const struct bpf_func_proto bpf_probe_read_kernel_str_proto = {
 BPF_CALL_3(bpf_probe_read_compat, void *, dst, u32, size,
 	   const void *, unsafe_ptr)
 {
+	/* 根据要读取的虚拟地址，判断要访问的是用户态还是内核态内存空间 */
 	if ((unsigned long)unsafe_ptr < TASK_SIZE) {
+		/* 用户态访问 */
 		return bpf_probe_read_user_common(dst, size,
 				(__force void __user *)unsafe_ptr);
 	}
+	/* 内核态访问 */
 	return bpf_probe_read_kernel_common(dst, size, unsafe_ptr);
 }
 
@@ -1248,6 +1254,8 @@ const struct bpf_func_proto bpf_snprintf_btf_proto = {
 	.arg5_type	= ARG_ANYTHING,
 };
 
+/* 定义了支持的bpf辅助函数原型：在bpf内核程序中，对于bpf辅助函数会解析为类似函数号的形式，在具体执行的时候在根据该函数id获取对应的函数进行执行。
+ */
 const struct bpf_func_proto *
 bpf_tracing_func_proto(enum bpf_func_id func_id, const struct bpf_prog *prog)
 {
@@ -1299,12 +1307,15 @@ bpf_tracing_func_proto(enum bpf_func_id func_id, const struct bpf_prog *prog)
 		return security_locked_down(LOCKDOWN_BPF_READ) < 0 ?
 		       NULL : &bpf_probe_read_kernel_proto;
 	case BPF_FUNC_probe_read_user_str:
+	/* 从用户态读取数据 */
 		return &bpf_probe_read_user_str_proto;
 	case BPF_FUNC_probe_read_kernel_str:
+	/* 从内核态读取数据 */
 		return security_locked_down(LOCKDOWN_BPF_READ) < 0 ?
 		       NULL : &bpf_probe_read_kernel_str_proto;
 #ifdef CONFIG_ARCH_HAS_NON_OVERLAPPING_ADDRESS_SPACE
 	case BPF_FUNC_probe_read:
+	/* 根据地址自动选择从用户态还是内核态读取数据 */
 		return security_locked_down(LOCKDOWN_BPF_READ) < 0 ?
 		       NULL : &bpf_probe_read_compat_proto;
 	case BPF_FUNC_probe_read_str:
@@ -1315,9 +1326,11 @@ bpf_tracing_func_proto(enum bpf_func_id func_id, const struct bpf_prog *prog)
 	case BPF_FUNC_get_current_cgroup_id:
 		return &bpf_get_current_cgroup_id_proto;
 #endif
+	/* 向当前任务所属进程发送信号 sig；该信号可能投递到该进程的任意线程 */
 	case BPF_FUNC_send_signal:
 		return &bpf_send_signal_proto;
 	case BPF_FUNC_send_signal_thread:
+	/* 向当前任务对应的线程发送信号 sig */
 		return &bpf_send_signal_thread_proto;
 	case BPF_FUNC_perf_event_read_value:
 		return &bpf_perf_event_read_value_proto;
@@ -1350,6 +1363,7 @@ bpf_tracing_func_proto(enum bpf_func_id func_id, const struct bpf_prog *prog)
 	}
 }
 
+/* prog相关函数 */
 static const struct bpf_func_proto *
 kprobe_prog_func_proto(enum bpf_func_id func_id, const struct bpf_prog *prog)
 {

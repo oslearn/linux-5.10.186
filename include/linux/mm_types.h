@@ -563,6 +563,7 @@ struct mm_struct {
 		 * Special counters, in some configurations protected by the
 		 * page_table_lock, in other configurations by being atomic.
 		 */
+		/* 进程常驻内存统计数据 */
 		struct mm_rss_stat rss_stat;
 
 		struct linux_binfmt *binfmt;

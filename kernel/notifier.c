@@ -322,6 +322,21 @@ EXPORT_SYMBOL_GPL(blocking_notifier_call_chain_robust);
  *	Otherwise the return value is the return value
  *	of the last notifier function called.
  */
+/* 
+blocking_notifier_call_chain - 调用阻塞通知链中的函数
+
+@nh: 指向阻塞通知链头部的指针
+
+@val: 未经修改地传递给通知函数的数值
+
+@v: 未经修改地传递给通知函数的指针
+
+按顺序调用通知链中的每个函数。这些函数在进程上下文中运行，因此它们允许阻塞。
+
+如果通知器的返回值与 %NOTIFY_STOP_MASK 进行按位与操作后不为零，那么 blocking_notifier_call_chain() 将立即返回，其返回值是导致执行停止的那个通知函数的返回值。
+
+
+*/
 int blocking_notifier_call_chain(struct blocking_notifier_head *nh,
 		unsigned long val, void *v)
 {

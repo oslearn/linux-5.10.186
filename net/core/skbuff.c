@@ -701,6 +701,7 @@ EXPORT_SYMBOL(__kfree_skb);
  *	Drop a reference to the buffer and free it if the usage count has
  *	hit zero.
  */
+/* 丢包？？ */
 void kfree_skb(struct sk_buff *skb)
 {
 	if (!skb_unref(skb))
@@ -839,6 +840,7 @@ EXPORT_SYMBOL(skb_tx_error);
  *	Functions identically to kfree_skb, but kfree_skb assumes that the frame
  *	is being dropped after a failure and notes that
  */
+/* trace正常的包释放  反面就是丢包 */
 void consume_skb(struct sk_buff *skb)
 {
 	if (!skb_unref(skb))

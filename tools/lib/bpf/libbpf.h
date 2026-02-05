@@ -120,6 +120,10 @@ enum libbpf_pin_type {
  * they will use the pin_path attribute of each map (and ignore all maps that
  * don't have a pin_path set).
  */
+/* pin_maps 和 unpin_maps 都可以用 NULL 路径调用。
+ * 在这种情况下，它们将使用每个 map 的 pin_path 属性
+ * (并忽略所有没有设置 pin_path 属性的 map)。
+ */
 LIBBPF_API int bpf_object__pin_maps(struct bpf_object *obj, const char *path);
 LIBBPF_API int bpf_object__unpin_maps(struct bpf_object *obj,
 				      const char *path);
@@ -395,6 +399,9 @@ LIBBPF_API bool bpf_program__is_sk_lookup(const struct bpf_program *prog);
  * would trigger a -Wpacked warning message, and lead to an error
  * if -Werror is set.
  */
+/* * 无需使用 `__attribute__((packed))`，`bpf_map_def` 的所有成员都已对齐。
+此外，使用 `__attribute__((packed))` 会触发 `-Wpacked` 警告信息，
+如果设置了 `-Werror`，则会导致错误。 */
 struct bpf_map_def {
 	unsigned int type;
 	unsigned int key_size;

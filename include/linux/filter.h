@@ -491,7 +491,34 @@ static inline bool insn_is_zext(const struct bpf_insn *insn)
 	}								       \
 	static __always_inline						       \
 	u64 ____##name(__BPF_MAP(x, __BPF_DECL_ARGS, __BPF_V, __VA_ARGS__))
+/* 
+对其进行展开如下：
 
+static __always_inline u64 ____name(参数列表, );
+//定义函数原型
+typedef u64 (*btf_name)(参数列表, );
+//定义函数
+u64 name(寄存器信息, );
+//生成函数体
+u64 name(寄存器信息, )
+{
+	//调用____name函数，并强转为btf_name类型
+	return ((btf_name)____name)(参数列表);
+}
+//定义____name 对应的函数体
+static __always_inline u64 ____name(参数列表, )
+
+也即，该宏生成一个 u64 name(参数); 函数定义，在该函数体中会自动调用后续定义的函数体内容
+
+形如：BPF_CALL_2(bpf_map_lookup_elem, struct bpf_map *, map, void *, key)
+则定义了一个函数  u64 bpf_map_lookup_elem(参数)
+在函数中会调用后续的函数体
+
+简单来说就是定义了 name函数
+
+*/
+
+/* BPF_CALL_N 是一个宏，用于注册 BPF 辅助函数，并处理参数传递和返回值。 */
 #define BPF_CALL_0(name, ...)	BPF_CALL_x(0, name, __VA_ARGS__)
 #define BPF_CALL_1(name, ...)	BPF_CALL_x(1, name, __VA_ARGS__)
 #define BPF_CALL_2(name, ...)	BPF_CALL_x(2, name, __VA_ARGS__)
