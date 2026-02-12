@@ -32,12 +32,16 @@
 
 
 static DEFINE_SPINLOCK(kthread_create_lock);
+/* 待创建的线程链表 */
 static LIST_HEAD(kthread_create_list);
+/* 保存 kthreadd的task struct      其负责创建内核线程 */
 struct task_struct *kthreadd_task;
 
+/* 保存线程创建信息 */
 struct kthread_create_info
 {
 	/* Information passed to kthread() from kthreadd. */
+	/* 线程函数主体？？？ */
 	int (*threadfn)(void *data);
 	void *data;
 	int node;
@@ -325,6 +329,7 @@ int tsk_fork_get_node(struct task_struct *tsk)
 	return NUMA_NO_NODE;
 }
 
+/* 内核线程创建 */
 static void create_kthread(struct kthread_create_info *create)
 {
 	int pid;
@@ -651,16 +656,21 @@ int kthread_stop(struct task_struct *k)
 }
 EXPORT_SYMBOL(kthread_stop);
 
+/* 用于创建线程 */
 int kthreadd(void *unused)
 {
 	struct task_struct *tsk = current;
 
 	/* Setup a clean context for our children to inherit. */
 	set_task_comm(tsk, "kthreadd");
+	/* 忽略信号 */
 	ignore_signals(tsk);
+	/* 设置cpu亲和性，这里也即支持在所有cpu上运行 */
 	set_cpus_allowed_ptr(tsk, housekeeping_cpumask(HK_FLAG_KTHREAD));
+	/* 也即设置该线程允许使用系统中所有存在memory的node */
 	set_mems_allowed(node_states[N_MEMORY]);
 
+	/* 该线程不能被冻结 */
 	current->flags |= PF_NOFREEZE;
 	cgroup_init_kthreadd();
 
@@ -670,15 +680,18 @@ int kthreadd(void *unused)
 			schedule();
 		__set_current_state(TASK_RUNNING);
 
+		/* 获取kthread创建锁 */
 		spin_lock(&kthread_create_lock);
 		while (!list_empty(&kthread_create_list)) {
 			struct kthread_create_info *create;
 
 			create = list_entry(kthread_create_list.next,
 					    struct kthread_create_info, list);
+			/* 将该节点从list中删除 */
 			list_del_init(&create->list);
 			spin_unlock(&kthread_create_lock);
 
+			/* 创建线程 */
 			create_kthread(create);
 
 			spin_lock(&kthread_create_lock);

@@ -684,6 +684,11 @@ static inline void cgroup_init_kthreadd(void)
 	 * that the new kthreads are guaranteed to stay in the root until
 	 * initialization is finished.
 	 */
+	/*
+	* kthreadd 被所有内核线程继承，将其保留在根 [cpuset] 中，
+	* 以确保新的内核线程在初始化完成之前，
+	* 都会留在根 [cpuset] 中。
+	*/
 	current->no_cgroup_migration = 1;
 }
 

@@ -69,6 +69,7 @@ extern enum slab_state slab_state;
 extern struct mutex slab_mutex;
 
 /* The list of all slab caches on the system */
+/* 管理了系统中的所有的slab */
 extern struct list_head slab_caches;
 
 /* The slab cache that manages slab cache information */

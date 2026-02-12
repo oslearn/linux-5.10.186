@@ -17,6 +17,7 @@ asmlinkage long sys_ni_syscall(void);
 /*
  * Non-implemented system calls get redirected here.
  */
+/* 为实现的系统调用处理函数 */
 asmlinkage long sys_ni_syscall(void)
 {
 	return -ENOSYS;

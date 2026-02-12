@@ -48,19 +48,20 @@
 
 #endif /* CONFIG_COMPAT */
 
-/* 系统调用宏
+/* 系统调用宏  三层封装
 
+SYSCALL_DEFINE1(brk, unsigned long, brk)
 brk系统调用展开如下：
-asmlinkage long __arm64_sys_brk(const struct pt_regs *regs);
+asmlinkage long __arm64_sys_brk(const struct pt_regs *regs);  //申明系统调用处理函数
 
 static long __se_sys_brk(unsigned long brk);
 
 static inline long __do_sys_brk(unsigned long brk);
 
-// 该函数地址会存放到系统调用表sys_call_table中
+// 生成特定的系统调用函数  该系统调用函数在arch/arm64/kernel/sys32.c中会存放到系统调用表sys_call_table中
 asmlinkage long __arm64_sys_brk(const struct pt_regs *regs)
 {
-	return __se_sys_brk(brk);
+	return __se_sys_brk(regs->regs[0]);
 }
 
 static long __se_sys_brk(unsigned long brk)

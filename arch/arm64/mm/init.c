@@ -662,8 +662,10 @@ void __init mem_init(void)
 	}
 }
 
+/* 释放init内存 */
 void free_initmem(void)
 {
+	/* 指定区间内存释放 */
 	free_reserved_area(lm_alias(__init_begin),
 			   lm_alias(__init_end),
 			   POISON_FREE_INITMEM, "unused kernel");
@@ -672,6 +674,7 @@ void free_initmem(void)
 	 * prevents the region from being reused for kernel modules, which
 	 * is not supported by kallsyms.
 	 */
+	/* 在页表中解除映射 */
 	unmap_kernel_range((u64)__init_begin, (u64)(__init_end - __init_begin));
 }
 

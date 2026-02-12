@@ -236,6 +236,11 @@ EXPORT_SYMBOL_GPL(async_schedule_node);
  *
  * This function waits until all asynchronous function calls have been done.
  */
+/**
+ * async_synchronize_full - 同步所有异步函数调用
+ *
+ * 此函数会等待，直到所有异步函数调用都已完成。
+ */
 void async_synchronize_full(void)
 {
 	async_synchronize_full_domain(NULL);

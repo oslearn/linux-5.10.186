@@ -481,6 +481,7 @@ static struct trace_event_functions trace_event_type_funcs_##call = {	\
 	.trace			= trace_raw_output_##call,		\
 };
 
+/* 第三次引入头文件 */
 #include TRACE_INCLUDE(TRACE_INCLUDE_FILE)
 
 #define ALIGN_STRUCTFIELD(type) ((int)(__alignof__(struct {type b;})))
@@ -531,6 +532,7 @@ static struct trace_event_fields trace_event_fields_##call[] = {	\
 #undef DEFINE_EVENT_PRINT
 #define DEFINE_EVENT_PRINT(template, name, proto, args, print)
 
+/* 第四次引入头文件 */
 #include TRACE_INCLUDE(TRACE_INCLUDE_FILE)
 
 /*
@@ -606,6 +608,7 @@ static inline notrace int trace_event_get_offsets_##call(		\
 	return __data_size;						\
 }
 
+/* 第五次引入头文件 */
 #include TRACE_INCLUDE(TRACE_INCLUDE_FILE)
 
 /*
@@ -901,6 +904,7 @@ static inline void ftrace_test_probe_##call(void)			\
 	check_trace_callback_type_##call(trace_event_raw_event_##template); \
 }
 
+/* 第六次引入 */
 #include TRACE_INCLUDE(TRACE_INCLUDE_FILE)
 
 #undef __entry
@@ -978,4 +982,5 @@ static struct trace_event_call __used event_##call = {			\
 static struct trace_event_call __used					\
 __section("_ftrace_events") *__event_##call = &event_##call
 
+/* 第七次引入 */
 #include TRACE_INCLUDE(TRACE_INCLUDE_FILE)

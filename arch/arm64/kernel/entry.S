@@ -809,11 +809,15 @@ SYM_CODE_END(el1_irq)
 /*
  * EL0 mode handlers.
  */
+/* el0同步异常处理函数 */
 	.align	6
 SYM_CODE_START_LOCAL_NOALIGN(el0_sync)
+	/* 切换到内核态 */
 	kernel_entry 0
 	mov	x0, sp
+	/* 同步异常处理，包括了系统调用与其他同步异常 */
 	bl	el0_sync_handler
+	/* 恢复用户态 */
 	b	ret_to_user
 SYM_CODE_END(el0_sync)
 

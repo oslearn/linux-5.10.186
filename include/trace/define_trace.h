@@ -15,6 +15,21 @@
  *     define_trace.h, not the file including it. Full path names for out of tree
  *     modules must be used.
  */
+/*
+ * 那些想要自动创建文件中定义的所有追踪点的追踪文件，
+ * 应该包含此文件。以下是追踪文件可以定义的一些宏：
+ *
+ * TRACE_SYSTEM 定义了追踪点所属的系统。
+ *
+ * TRACE_INCLUDE_FILE 如果文件名不是 TRACE_SYSTEM.h 以外的其他名称，
+ *      可以定义此宏来告诉 define_trace.h 要包含哪个文件。
+ *      注意，请省略“.h”。
+ *
+ * TRACE_INCLUDE_PATH 如果路径不是内核核心的 include/trace 以外的其他路径，
+ *      则此宏可以定义要使用的路径。注意，此路径是相对于
+ *      define_trace.h 的，而不是包含它的文件的。
+ *      对于非内核树模块（out of tree modules），必须使用完整的路径名。
+ */
 
 #ifdef CREATE_TRACE_POINTS
 

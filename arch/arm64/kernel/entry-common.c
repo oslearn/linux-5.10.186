@@ -363,6 +363,7 @@ static void noinstr el0_dbg(struct pt_regs *regs, unsigned long esr)
 	local_daif_restore(DAIF_PROCCTX_NOIRQ);
 }
 
+/* 系统调用 */
 static void noinstr el0_svc(struct pt_regs *regs)
 {
 	enter_from_user_mode();
@@ -376,12 +377,14 @@ static void noinstr el0_fpac(struct pt_regs *regs, unsigned long esr)
 	do_ptrauth_fault(regs, esr);
 }
 
+/* el0 同步异常处理 */
 asmlinkage void noinstr el0_sync_handler(struct pt_regs *regs)
 {
 	unsigned long esr = read_sysreg(esr_el1);
 
 	switch (ESR_ELx_EC(esr)) {
 	case ESR_ELx_EC_SVC64:
+		/* 系统调用 */
 		el0_svc(regs);
 		break;
 	/* 低级别发生了数据中止异常 */

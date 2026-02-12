@@ -1537,6 +1537,17 @@ stack id 是 32 位句柄，可与其他数据（包括其他 stack id）组合�
  *		* 1, if current task belongs to the cgroup2.
  *		* 0, if current task does not belong to the cgroup2.
  * 		* A negative error code, if an error occurred.
+描述
+	检查探针是否正在给定 cgroup2 层次结构的子集中运行。要测试的 cgroup2 包含在类型为
+	BPF_MAP_TYPE_CGROUP_ARRAY 的 *map 中，索引为 *index。
+
+返回值
+返回值取决于测试结果，可以是：
+	1：如果当前任务属于该 cgroup2。
+	0：如果当前任务不属于该 cgroup2。
+	负错误码：如果发生错误。
+
+
  *
  * long bpf_skb_change_tail(struct sk_buff *skb, u32 len, u64 flags)
  * 	Description

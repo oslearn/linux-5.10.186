@@ -2191,11 +2191,13 @@ void __init page_alloc_init_late(void)
 	struct zone *zone;
 	int nid;
 
+/* 退出struct page的初始化，仅对memmap的子集进行初始化 */
 #ifdef CONFIG_DEFERRED_STRUCT_PAGE_INIT
 
 	/* There will be num_node_state(N_MEMORY) threads */
 	atomic_set(&pgdat_init_n_undone, num_node_state(N_MEMORY));
 	for_each_node_state(nid, N_MEMORY) {
+		/* 创建并运行 memmap延迟初始化内核线程 */
 		kthread_run(deferred_init_memmap, NODE_DATA(nid), "pgdatinit%d", nid);
 	}
 
@@ -2207,6 +2209,11 @@ void __init page_alloc_init_late(void)
 	 * so the pcpu batch and high limits needs to be updated or the limits
 	 * will be artificially small.
 	 */
+	/*
+	* 由于初始化操作，管理的页面数量已经改变，
+	* 因此需要更新 pcpu（每CPU）批处理（batch）和高水位线（high limits）限制，
+	* 否则这些限制将被人为地设得过小。
+	*/
 	for_each_populated_zone(zone)
 		zone_pcp_update(zone);
 
@@ -8340,6 +8347,7 @@ static int __init cmdline_parse_movablecore(char *p)
 early_param("kernelcore", cmdline_parse_kernelcore);
 early_param("movablecore", cmdline_parse_movablecore);
 
+/* 也即对该page对应的zone中的内存数增加count个apge大小 */
 void adjust_managed_page_count(struct page *page, long count)
 {
 	/* 增加该page所在zone的page数 */
@@ -8352,6 +8360,11 @@ void adjust_managed_page_count(struct page *page, long count)
 #endif
 }
 EXPORT_SYMBOL(adjust_managed_page_count);
+
+/* 对指定区间内存进行释放 释放到指定zone
+
+poison 参数用于指定是否需要将该区间内存进行填充，s参数用于打印日志信息
+*/
 
 unsigned long free_reserved_area(void *start, void *end, int poison, const char *s)
 {
@@ -8371,10 +8384,13 @@ unsigned long free_reserved_area(void *start, void *end, int poison, const char 
 		 * address ensures that we get a _writeable_
 		 * alias for the memset().
 		 */
+		/* 获取虚拟地址 */
 		direct_map_addr = page_address(page);
+		/* 填充 */
 		if ((unsigned int)poison <= 0xFF)
 			memset(direct_map_addr, poison, PAGE_SIZE);
 
+		/* 释放到zone中 */
 		free_reserved_page(page);
 	}
 

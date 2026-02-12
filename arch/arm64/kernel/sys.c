@@ -18,6 +18,7 @@
 #include <asm/cpufeature.h>
 #include <asm/syscall.h>
 
+/* 定义两个系统调用 */
 SYSCALL_DEFINE6(mmap, unsigned long, addr, unsigned long, len,
 		unsigned long, prot, unsigned long, flags,
 		unsigned long, fd, unsigned long, off)
@@ -38,6 +39,7 @@ SYSCALL_DEFINE1(arm64_personality, unsigned int, personality)
 
 asmlinkage long sys_ni_syscall(void);
 
+/* 默认的系统调用函数，直接返回 */
 asmlinkage long __arm64_sys_ni_syscall(const struct pt_regs *__unused)
 {
 	return sys_ni_syscall();
@@ -50,12 +52,15 @@ asmlinkage long __arm64_sys_ni_syscall(const struct pt_regs *__unused)
 
 #undef __SYSCALL
 #define __SYSCALL(nr, sym)	asmlinkage long __arm64_##sym(const struct pt_regs *);
+/* 申明系统调用函数 */
 #include <asm/unistd.h>
 
 #undef __SYSCALL
 #define __SYSCALL(nr, sym)	[nr] = __arm64_##sym,
 
+/* 系统调用表 */
 const syscall_fn_t sys_call_table[__NR_syscalls] = {
 	[0 ... __NR_syscalls - 1] = __arm64_sys_ni_syscall,
+/* 生成系统调用表项 */
 #include <asm/unistd.h>
 };

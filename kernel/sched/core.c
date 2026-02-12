@@ -1888,6 +1888,17 @@ void do_set_cpus_allowed(struct task_struct *p, const struct cpumask *new_mask)
  * task must not exit() & deallocate itself prematurely. The
  * call is not atomic; no spinlocks may be held.
  */
+/*
+ * 更改给定任务的 CPU 亲和性。
+ * 将该线程迁移到一个合适的 CPU，
+ * 如果它正在执行的 CPU 被从允许的位掩码中移除，
+ * 则将其调度离开。
+ *
+ * 注意：调用者必须持有对该任务的有效引用，
+ * 任务不能过早地退出(exit())和释放自身。
+ * 该调用不是原子性的；不得持有自旋锁。
+ */
+/* 也即设置指定任务的 CPU 亲和性 */
 static int __set_cpus_allowed_ptr(struct task_struct *p,
 				  const struct cpumask *new_mask, bool check)
 {
@@ -1916,6 +1927,7 @@ static int __set_cpus_allowed_ptr(struct task_struct *p,
 		goto out;
 	}
 
+	/* 如果新掩码与当前掩码相同，则无需更改 */
 	if (cpumask_equal(&p->cpus_mask, new_mask))
 		goto out;
 
@@ -1924,6 +1936,12 @@ static int __set_cpus_allowed_ptr(struct task_struct *p,
 	 * for groups of tasks (ie. cpuset), so that load balancing is not
 	 * immediately required to distribute the tasks within their new mask.
 	 */
+	/*
+	* 选择一个 ~随机的 CPU 有助于处理以下情况：
+	* 当我们为任务组（例如 cpuset）更改亲和性时，
+	* 这样就不需要立即进行负载均衡，
+	* 来将任务分布到它们新的掩码内。
+	*/
 	dest_cpu = cpumask_any_and_distribute(cpu_valid_mask, new_mask);
 	if (dest_cpu >= nr_cpu_ids) {
 		ret = -EINVAL;

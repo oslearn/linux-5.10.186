@@ -388,7 +388,9 @@ static inline void __nodes_fold(nodemask_t *dstp, const nodemask_t *origp,
 /*
  * Bitmasks that are kept for all the nodes.
  */
+/* node对应的状态 */
 enum node_states {
+	/* 该节点可能在后续上线 */
 	N_POSSIBLE,		/* The node could become online at some point */
 	N_ONLINE,		/* The node is online */
 	/* 标识node节点没有高端内存，只有zone_normal */
@@ -399,7 +401,9 @@ enum node_states {
 #else
 	N_HIGH_MEMORY = N_NORMAL_MEMORY,
 #endif
+	/* 该node具有可用内存 */
 	N_MEMORY,		/* The node has memory(regular, high, movable) */
+	/* 该node绑定到了特定cpu */
 	N_CPU,		/* The node has one or more cpus */
 	N_GENERIC_INITIATOR,	/* The node has one or more Generic Initiators */
 	NR_NODE_STATES

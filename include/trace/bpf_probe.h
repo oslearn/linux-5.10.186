@@ -56,6 +56,7 @@
 #define CAST_TO_U64(...) CONCATENATE(__CAST, COUNT_ARGS(__VA_ARGS__))(__VA_ARGS__)
 
 #undef DECLARE_EVENT_CLASS
+/* 在bpf probe中会定义模板类 */
 #define DECLARE_EVENT_CLASS(call, proto, args, tstruct, assign, print)	\
 static notrace void							\
 __bpf_trace_##call(void *__data, proto)					\
@@ -104,6 +105,7 @@ static inline void bpf_test_buffer_##call(void)				\
 __DEFINE_EVENT(template, call, PARAMS(proto), PARAMS(args), size)
 
 #undef DEFINE_EVENT
+/* 在bpf probe中，调用DEFINE_EVENT会使用到template */
 #define DEFINE_EVENT(template, call, proto, args)			\
 	__DEFINE_EVENT(template, call, PARAMS(proto), PARAMS(args), 0)
 

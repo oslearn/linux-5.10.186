@@ -739,6 +739,10 @@ noinline void __ref rest_init(void)
 	 * the init task will end up wanting to create kthreads, which, if
 	 * we schedule it before we create kthreadd, will OOPS.
 	 */
+	/* 
+	我们需要先启动 init 进程，以便它获得 pid 1，但是 init 任务最终会想要创建
+	 kthreads，如果我们在创建 kthreadd 之前调度它，就会发生 OOPS 错误。
+	*/
 	pid = kernel_thread(kernel_init, NULL, CLONE_FS);
 	/*
 	 * Pin init on the boot CPU. Task migration is not properly working
@@ -751,8 +755,10 @@ noinline void __ref rest_init(void)
 	rcu_read_unlock();
 
 	numa_default_policy();
+	/* 创建kthreadd  负责创建内核线程 */
 	pid = kernel_thread(kthreadd, NULL, CLONE_FS | CLONE_FILES);
 	rcu_read_lock();
+	/* 保存 kthreadd的task struct */
 	kthreadd_task = find_task_by_pid_ns(pid, &init_pid_ns);
 	rcu_read_unlock();
 
@@ -763,16 +769,29 @@ noinline void __ref rest_init(void)
 	 * CONFIG_PREEMPT_VOLUNTARY=y the init task might have scheduled
 	 * already, but it's stuck on the kthreadd_done completion.
 	 */
+	/*
+	* 启用 might_sleep() 和 smp_processor_id() 检查。
+	* 它们不能更早启用，因为在 CONFIG_PREEMPTION=y 的情况下，
+	* kernel_thread() 会触发 might_sleep() 警告。
+	* 而在 CONFIG_PREEMPT_VOLUNTARY=y 的情况下，
+	* init 任务可能已经进行了调度，但它被阻塞在 kthreadd_done 完成量上。
+	*/
 	system_state = SYSTEM_SCHEDULING;
 
+	/* 唤醒等待该状态的线程 */
 	complete(&kthreadd_done);
 
 	/*
 	 * The boot idle thread must execute schedule()
 	 * at least once to get things moving:
 	 */
+	/*
+	* 引导空闲线程（boot idle thread）必须至少执行一次 schedule()，
+	* 才能启动整个（调度）过程：
+	*/
 	schedule_preempt_disabled();
 	/* Call into cpu_idle with preempt disabled */
+	/* 在抢占禁用状态下调用 cpu_idle */
 	cpu_startup_entry(CPUHP_ONLINE);
 }
 
@@ -1567,6 +1586,7 @@ static int __ref kernel_init(void *unused)
 	kprobe_free_init_mem();
 	ftrace_free_init_mem();
 	kgdb_free_init_mem();
+	/* 释放init内存空间到对应的zone中 */
 	free_initmem();
 	mark_readonly();
 
@@ -1583,6 +1603,7 @@ static int __ref kernel_init(void *unused)
 
 	do_sysctl_args();
 
+	/* 默认为/init */
 	if (ramdisk_execute_command) {
 		ret = run_init_process(ramdisk_execute_command);
 		if (!ret)
@@ -1597,8 +1618,15 @@ static int __ref kernel_init(void *unused)
 	 * The Bourne shell can be used instead of init if we are
 	 * trying to recover a really broken machine.
 	 */
+	/*
+	 * 我们会依次尝试这些（选项），直到其中一个成功。
+	 *
+	 * 如果我们正在尝试恢复一台真正损坏的机器，
+	 * 可以使用 Bourne shell 来代替 init 进程。
+	 */
 	if (execute_command) {
 		ret = run_init_process(execute_command);
+		/* 返回值为0，也即执行成功，则直接退出了 */
 		if (!ret)
 			return 0;
 		panic("Requested init %s failed (error %d).",
@@ -1608,12 +1636,14 @@ static int __ref kernel_init(void *unused)
 	if (CONFIG_DEFAULT_INIT[0] != '\0') {
 		ret = run_init_process(CONFIG_DEFAULT_INIT);
 		if (ret)
+			/* 返回值不为0，也即执行失败了 */
 			pr_err("Default init %s failed (error %d)\n",
 			       CONFIG_DEFAULT_INIT, ret);
 		else
 			return 0;
 	}
 
+	/* 尝试执行其他的 */
 	if (!try_to_run_init_process("/sbin/init") ||
 	    !try_to_run_init_process("/etc/init") ||
 	    !try_to_run_init_process("/bin/init") ||
@@ -1649,6 +1679,7 @@ static noinline void __init kernel_init_freeable(void)
 	/*
 	 * Wait until kthreadd is all set-up.
 	 */
+	/* 等待该变量的状态 在创建完kthreadd线程后会释放 */
 	wait_for_completion(&kthreadd_done);
 
 	/* Now the scheduler is fully set up and can do blocking allocations */
@@ -1674,16 +1705,19 @@ static noinline void __init kernel_init_freeable(void)
 
 	/* 多核启动 */
 	smp_init();
+	/* 多核调度初始化 */
 	sched_init_smp();
 
 	padata_init();
 	page_alloc_init_late();
 	/* Initialize page ext after all struct pages are initialized. */
+	/* 在struct page初始化完成后对其进行额外的初始化 */
 	page_ext_init();
 
 	/* 执行初始化操作 */
 	do_basic_setup();
 
+	/* 测试相关，跳过 */
 	kunit_run_all_tests();
 
 	/* 在rootfs中创建/dev/console */
@@ -1708,6 +1742,15 @@ static noinline void __init kernel_init_freeable(void)
 	 * rootfs is available now, try loading the public keys
 	 * and default modules
 	 */
+	/*
+	* 好的，我们已经完成了最初的启动过程，
+	* 而且系统基本上已经启动并运行起来了。
+	* 现在可以摆脱（释放）initmem（初始化内存）段了，
+	* 并开始（启动）用户模式（user-mode）的东西（进程）..
+	*
+	* 根文件系统（rootfs）现在已经可用，
+	* 尝试加载公钥和默认模块。
+	*/
 
 	integrity_load_keys();
 }

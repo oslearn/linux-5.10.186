@@ -90,6 +90,11 @@ static void cortex_a76_erratum_1463225_svc_handler(void)
 static void cortex_a76_erratum_1463225_svc_handler(void) { }
 #endif /* CONFIG_ARM64_ERRATUM_1463225 */
 
+/* 执行系统调用
+regs：系统调用时的寄存器上下文
+scno：系统调用号
+sc_nr：系统调用表的大小
+syscall_table：系统调用表 */
 static void el0_svc_common(struct pt_regs *regs, int scno, int sc_nr,
 			   const syscall_fn_t syscall_table[])
 {
@@ -129,6 +134,7 @@ static void el0_svc_common(struct pt_regs *regs, int scno, int sc_nr,
 		return;
 	}
 
+	/* 这里也即判断flags中是否包括了_TIF_SYSCALL_WORK 标识，如果包括了，也即需要对该系统调用进行记录 */
 	if (has_syscall_work(flags)) {
 		/*
 		 * The de-facto standard way to skip a system call using ptrace
@@ -176,6 +182,7 @@ trace_exit:
 
 static inline void sve_user_discard(void)
 {
+	/* 判断是否支持系统调用 */
 	if (!system_supports_sve())
 		return;
 
@@ -191,6 +198,7 @@ static inline void sve_user_discard(void)
 	sve_user_disable();
 }
 
+/* 系统调用入口函数 */
 void do_el0_svc(struct pt_regs *regs)
 {
 	sve_user_discard();

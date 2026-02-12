@@ -273,6 +273,7 @@ config IRQSOFF_TRACER
 	  (Note that kernel size and overhead increase with this option
 	  enabled. This option and the preempt-off timing option can be
 	  used together or separately.)
+	  #关中断延迟记录 微妙级别
 
 config PREEMPT_TRACER
 	bool "Preemption-off Latency Tracer"

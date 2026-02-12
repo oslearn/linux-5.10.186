@@ -2436,7 +2436,9 @@ static inline void __free_reserved_page(struct page *page)
 
 static inline void free_reserved_page(struct page *page)
 {
+	/* 设置page状态标识 */
 	__free_reserved_page(page);
+	/* 对zone中manage page数++ */
 	adjust_managed_page_count(page, 1);
 }
 

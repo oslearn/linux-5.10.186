@@ -359,6 +359,24 @@ static inline struct tracepoint *tracepoint_ptr_deref(tracepoint_ptr_t *p)
 		return 0;						\
 	}								\
 	DEFINE_STATIC_CALL(tp_func_##_name, __traceiter_##_name);
+/* 
+	int __traceiter_##_name(void *__data, proto)
+	{
+		struct tracepoint_func *it_func_ptr;
+		void *it_func;
+
+		it_func_ptr = rcu_dereference_raw((&__tracepoint_##_name)->funcs);  //获取struct tracepoint.func指针
+		if (it_func_ptr) {
+			do {
+				it_func = (it_func_ptr)->func;
+				__data = (it_func_ptr)->data;
+				((void(*)(void *, proto))(it_func))(__data, args);//调用该函数
+			} while ((++it_func_ptr)->func);   //如果还有下一个函数，则继续调用
+		}
+		return 0;
+	}
+	DEFINE_STATIC_CALL(tp_func_##_name, __traceiter_##_name);
+*/
 
 /*  */
 #define DEFINE_TRACE(name, proto, args)		\
@@ -576,8 +594,113 @@ static inline struct tracepoint *tracepoint_ptr_deref(tracepoint_ptr_t *p)
  * A set of (un)registration functions can be passed to the variant
  * TRACE_EVENT_FN to perform any (un)registration work.
  */
+/*
+ * 用于 TRACE_EVENT 宏：
+ *
+ * 我们定义了一个追踪点，它的参数，它的 printk 格式
+ * 以及它的“快速二进制记录”布局。
+ *
+ * 首先，通过 TRACE_EVENT(name) 命名您的追踪点：使用
+ * “子系统_事件”这种表示法即可。
+ *
+ * 从现在开始，把整个构造想象成“trace_sched_switch() 函数”。
+ *
+ *
+ *  TRACE_EVENT(sched_switch,
+ *
+ *	*
+ *	* 一个函数有一个常规的函数参数
+ *	* 原型，通过 TP_PROTO() 声明它：
+ *	*
+ *
+ *	TP_PROTO(struct rq *rq, struct task_struct *prev,
+ *		 struct task_struct *next),
+ *
+ *	*
+ *	* 定义这个“函数”的调用签名。
+ *	* （设计旁注：我们使用这个而不是丑陋的
+ *	*  TP_PROTO1/TP_PROTO2/TP_PROTO3。）
+ *	*
+ *
+ *	TP_ARGS(rq, prev, next),
+ *
+ *	*
+ *	* 快速二进制追踪：通过
+ *	* TP_STRUCT__entry() 定义追踪记录。你可以把它想象成一个
+ *	* 常规的 C 结构体局部变量定义。
+ *	*
+ *	* 这是追踪记录的结构方式，它将
+ *	* 被保存到环形缓冲区。这些字段将
+ *	* 在 /sys/kernel/debug/tracing/events/<*>/format 中
+ *	* 暴露给用户空间。
+ *	*
+ *	* 声明的“局部变量”名为“__entry”
+ *	*
+ *	* __field(pid_t, prev_prid) 等同于一个标准声明：
+ *	*
+ *	*	pid_t	prev_pid;
+ *	*
+ *	* __array(char, prev_comm, TASK_COMM_LEN) 等同于：
+ *	*
+ *	*	char	prev_comm[TASK_COMM_LEN];
+ *	*
+ *
+ *	TP_STRUCT__entry(
+ *		__array(	char,	prev_comm,	TASK_COMM_LEN	)
+ *		__field(	pid_t,	prev_pid			)
+ *		__field(	int,	prev_prio			)
+ *		__array(	char,	next_comm,	TASK_COMM_LEN	)
+ *		__field(	pid_t,	next_pid			)
+ *		__field(	int,	next_prio			)
+ *	),
+ *
+ *	*
+ *	* 通过在 TP_fast_assign() 中嵌入一个完整的 C 语句块，
+ *	* 将条目分配到追踪记录中。你可以将
+ *	* 追踪记录称为“__entry”——否则你可以在这里
+ *	* 放置任意的 C 代码。
+ *	*
+ *	* 注意：这部分 C 代码将在每次追踪事件发生时执行，
+ *	* 只要追踪点是活跃的。
+ *	*
+ *
+ *	TP_fast_assign(
+ *		memcpy(__entry->next_comm, next->comm, TASK_COMM_LEN);
+ *		__entry->prev_pid	= prev->pid;
+ *		__entry->prev_prio	= prev->prio;
+ *		memcpy(__entry->prev_comm, prev->comm, TASK_COMM_LEN);
+ *		__entry->next_pid	= next->pid;
+ *		__entry->next_prio	= next->prio;
+ *	),
+ *
+ *	*
+ *	* 通过 TP_printk() 格式化输出追踪记录。
+ *	* 这是追踪点在利用此追踪点的 ftrace
+ *	* 插件下显示的方式。
+ *	*
+ *	* （原始二进制追踪实际上不会执行此步骤。）
+ *	*
+ *
+ *	TP_printk("task %s:%d [%d] ==> %s:%d [%d]",
+ *		__entry->prev_comm, __entry->prev_pid, __entry->prev_prio,
+ *		__entry->next_comm, __entry->next_pid, __entry->next_prio),
+ *
+ * );
+ *
+ * 因此，这个宏构造用于常规的 printk 格式
+ * 追踪设置，它用于构造基于函数指针的
+ * 追踪点回调（这被程序化插件使用，并且
+ * 也可以被像 SystemTap 这样的通用工具使用），并且
+ * 它还用于在
+ * /sys/kernel/debug/tracing/events/ 中暴露结构化的追踪记录。
+ *
+ * 一组（取消）注册函数可以传递给变体
+ * TRACE_EVENT_FN，以执行任何（取消）注册工作。
+ */
 
+ /* 在tracepoint中如果定义class，并不会进行实质性的定义 */
 #define DECLARE_EVENT_CLASS(name, proto, args, tstruct, assign, print)
+/* 也即这里是直接基于传入的name、原型、参数进行的定义trace */
 #define DEFINE_EVENT(template, name, proto, args)		\
 	DECLARE_TRACE(name, PARAMS(proto), PARAMS(args))
 #define DEFINE_EVENT_FN(template, name, proto, args, reg, unreg)\

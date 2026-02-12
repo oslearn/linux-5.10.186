@@ -33,6 +33,7 @@ static inline int housekeeping_any_cpu(enum hk_flags flags)
 	return smp_processor_id();
 }
 
+/* 允许进行内务管理的cpu掩码 */
 static inline const struct cpumask *housekeeping_cpumask(enum hk_flags flags)
 {
 	return cpu_possible_mask;

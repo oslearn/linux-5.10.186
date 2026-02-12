@@ -1235,6 +1235,11 @@ void notify_cpu_starting(unsigned int cpu)
  * hotplug thread of the upcoming CPU up and then delegates the rest of the
  * online bringup to the hotplug thread.
  */
+/*
+ * 从空闲任务（idle task）中调用。
+ * 唤醒控制任务，该任务负责启动即将上线 CPU 的热插拔线程，
+ * 然后将剩余的上线（online bringup）工作委托给热插拔线程。
+ */
 void cpuhp_online_idle(enum cpuhp_state state)
 {
 	struct cpuhp_cpu_state *st = this_cpu_ptr(&cpuhp_state);

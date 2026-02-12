@@ -124,6 +124,7 @@ COMPAT_SYSCALL_DEFINE6(aarch32_fallocate, int, fd, int, mode,
 
 #undef __SYSCALL
 #define __SYSCALL(nr, sym)	asmlinkage long __arm64_##sym(const struct pt_regs *);
+/* 在该头文件中 声明 了具体的系统调用函数 */
 #include <asm/unistd32.h>
 
 #undef __SYSCALL
@@ -131,5 +132,6 @@ COMPAT_SYSCALL_DEFINE6(aarch32_fallocate, int, fd, int, mode,
 
 const syscall_fn_t compat_sys_call_table[__NR_compat_syscalls] = {
 	[0 ... __NR_compat_syscalls - 1] = __arm64_sys_ni_syscall,
+/* 这里再次引入该头文件，也即会生成对应的系统调用表项 */
 #include <asm/unistd32.h>
 };
