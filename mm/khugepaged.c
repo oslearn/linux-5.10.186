@@ -2297,14 +2297,17 @@ static void khugepaged_wait_work(void)
 		wait_event_freezable(khugepaged_wait, khugepaged_wait_event());
 }
 
+/* 透明大页 后台合并线程 */
 static int khugepaged(void *none)
 {
 	struct mm_slot *mm_slot;
 
 	set_freezable();
+	/* 最低优先级 */
 	set_user_nice(current, MAX_NICE);
 
 	while (!kthread_should_stop()) {
+		/* 页面扫描 */
 		khugepaged_do_scan();
 		khugepaged_wait_work();
 	}

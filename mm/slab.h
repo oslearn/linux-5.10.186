@@ -565,7 +565,7 @@ struct kmem_cache_node {
 	unsigned long free_objects;
 	/* 空闲对象个数限制，应该是大于了该值怎会进行空间释放 */
 	unsigned int free_limit;
-	/* 应该是该cache node 着色区的个数 */
+	/* 应该是该cache node 下一个着色区 */
 	unsigned int colour_next;	/* Per-node cache coloring */
 	/* 共享的cache区间指针 */
 	struct array_cache *shared;	/* shared per node */

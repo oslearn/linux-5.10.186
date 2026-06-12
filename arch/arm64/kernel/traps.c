@@ -180,9 +180,14 @@ void die(const char *str, struct pt_regs *regs, int err)
 	raw_spin_unlock_irqrestore(&die_lock, flags);
 
 	if (ret != NOTIFY_STOP)
+		/* 标识当前task遇到了段错误，终止当前任务 */
 		make_task_dead(SIGSEGV);
 }
 
+/* 
+signo:要发送的信号
+str:异常描述字符串
+*/
 static void arm64_show_signal(int signo, const char *str)
 {
 	static DEFINE_RATELIMIT_STATE(rs, DEFAULT_RATELIMIT_INTERVAL,
@@ -207,6 +212,12 @@ static void arm64_show_signal(int signo, const char *str)
 	__show_regs(regs);
 }
 
+/* 
+signo:要发送的信号
+code:该信号的code值，表示该信号的具体原因
+addr:触发异常的地址
+str:异常描述字符串
+*/
 void arm64_force_sig_fault(int signo, int code, void __user *addr,
 			   const char *str)
 {
@@ -231,6 +242,14 @@ void arm64_force_sig_ptrace_errno_trap(int errno, void __user *addr,
 	force_sig_ptrace_errno_trap(errno, addr);
 }
 
+/* 通知发生了异常
+str:异常描述字符串
+regs:寄存器状态
+signal:要发送的信号
+code:该信号的code值，表示该信号的具体原因
+address:触发异常的地址
+err: 
+*/
 void arm64_notify_die(const char *str, struct pt_regs *regs,
 		      int signo, int sicode, void __user *addr,
 		      int err)
@@ -387,6 +406,12 @@ exit:
 	return fn ? fn(regs, instr) : 1;
 }
 
+/* 进行信号强制注入  异常流程中会调用
+signal：要发送的信号
+code：该信号的code值，表示该信号的具体原因
+address：触发异常的地址
+err：
+*/
 void force_signal_inject(int signal, int code, unsigned long address, unsigned int err)
 {
 	const char *desc;
@@ -413,12 +438,14 @@ void force_signal_inject(int signal, int code, unsigned long address, unsigned i
 		signal = SIGKILL;
 	}
 
+	/* 通知发生了异常 */
 	arm64_notify_die(desc, regs, signal, code, (void __user *)address, err);
 }
 
 /*
  * Set up process info to signal segmentation fault - called on access error.
  */
+/* 通知段错误 */
 void arm64_notify_segfault(unsigned long addr)
 {
 	int code;
@@ -514,13 +541,16 @@ static void user_cache_maint_handler(unsigned int esr, struct pt_regs *regs)
 		__user_cache_maint("ic ivau", address, ret);
 		break;
 	default:
+		/* 非法指令？ */
 		force_signal_inject(SIGILL, ILL_ILLOPC, regs->pc, 0);
 		return;
 	}
 
 	if (ret)
+		/* 发送段错误信号 */
 		arm64_notify_segfault(address);
 	else
+		/* 跳过异常指令 */
 		arm64_skip_faulting_instruction(regs, AARCH64_INSN_SIZE);
 }
 
@@ -585,6 +615,7 @@ static const struct sys64_hook sys64_hooks[] = {
 	{
 		.esr_mask = ESR_ELx_SYS64_ISS_EL0_CACHE_OP_MASK,
 		.esr_val = ESR_ELx_SYS64_ISS_EL0_CACHE_OP_VAL,
+		/* 异常处理钩子函数  用户态还是内核态？？？？ */
 		.handler = user_cache_maint_handler,
 	},
 	{
@@ -723,6 +754,7 @@ void do_sysinstr(unsigned int esr, struct pt_regs *regs)
 {
 	const struct sys64_hook *hook;
 
+	/* 根据esr值查找对应的hook处理函数 */
 	for (hook = sys64_hooks; hook->handler; hook++)
 		if ((hook->esr_mask & esr) == hook->esr_val) {
 			hook->handler(esr, regs);

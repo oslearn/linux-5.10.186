@@ -68,6 +68,11 @@
  * unwinder. Thankfully, this function is only ever called from a RET and so
  * omitting the landing pad is perfectly fine.
  */
+ /*
+ GDB、libgcc 和 libunwind 依赖于能够识别 sigreturn 指令序列，以便从信号处理函数中展开堆栈。
+ 因此，我们不能在此处使用 SYM_FUNC_START()，因为它会 emit（生成）一条 BTI C 指令，从而破坏堆
+ 栈展开器的正常工作。幸运的是，此函数仅从 RET 指令处被调用，因此省略落地页（landing pad）是完全可行的。
+ */
 SYM_CODE_START(__kernel_rt_sigreturn)
 //	PLEASE DO NOT MODIFY
 	mov	x8, #__NR_rt_sigreturn

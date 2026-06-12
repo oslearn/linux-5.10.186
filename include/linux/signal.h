@@ -440,6 +440,7 @@ extern bool unhandled_signal(struct task_struct *tsk, int sig);
 #define siginmask(sig, mask) \
 	((sig) > 0 && (sig) < SIGRTMIN && (rt_sigmask(sig) & (mask)))
 
+/* 也即不支持被阻塞或忽略的信号 */
 #define SIG_KERNEL_ONLY_MASK (\
 	rt_sigmask(SIGKILL)   |  rt_sigmask(SIGSTOP))
 
@@ -447,6 +448,7 @@ extern bool unhandled_signal(struct task_struct *tsk, int sig);
 	rt_sigmask(SIGSTOP)   |  rt_sigmask(SIGTSTP)   | \
 	rt_sigmask(SIGTTIN)   |  rt_sigmask(SIGTTOU)   )
 
+/* 触发coredump的信号 */
 #define SIG_KERNEL_COREDUMP_MASK (\
         rt_sigmask(SIGQUIT)   |  rt_sigmask(SIGILL)    | \
 	rt_sigmask(SIGTRAP)   |  rt_sigmask(SIGABRT)   | \

@@ -69,6 +69,7 @@ struct css_task_iter {
 };
 
 extern struct file_system_type cgroup_fs_type;
+/* cgroup的root节点 */
 extern struct cgroup_root cgrp_dfl_root;
 extern struct css_set init_css_set;
 
@@ -468,6 +469,16 @@ extern spinlock_t css_set_lock;
  * Return the cgroup_subsys_state for the (@task, @subsys_id) pair.  The
  * synchronization rules are the same as task_css_set_check().
  */
+/**
+ * task_css_check - 获取指定 (task, subsys) 对的 css，并附加额外的访问条件检查
+ * @task: 目标任务
+ * @subsys_id: 目标子系统 ID
+ * @__c: 传递给 rcu_dereference_check() 的额外条件表达式
+ *
+ * 返回 (@task, @subsys_id) 对对应的 cgroup_subsys_state。
+ * 其同步规则与 task_css_set_check() 相同。
+ */
+
 #define task_css_check(task, subsys_id, __c)				\
 	task_css_set_check((task), (__c))->subsys[(subsys_id)]
 
@@ -489,6 +500,7 @@ static inline struct css_set *task_css_set(struct task_struct *task)
  *
  * See task_css_check().
  */
+/* 为task/subsys  获取css */
 static inline struct cgroup_subsys_state *task_css(struct task_struct *task,
 						   int subsys_id)
 {

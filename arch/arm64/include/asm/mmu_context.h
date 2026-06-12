@@ -264,6 +264,12 @@ switch_mm(struct mm_struct *prev, struct mm_struct *next,
 	 * ASID has changed since the last run (following the context switch
 	 * of another thread of the same process).
 	 */
+	/*
+	* 更新即将被调度切入的任务所保存的 TTBR0_EL1 值。因为此前的值可能尚未初始化
+	* （例如由 activate_mm 调用时），或者自该任务上次运行以来 ASID 已发生变更
+	* （这通常发生在同一进程的其他线程完成上下文切换之后）。
+	*/
+
 	update_saved_ttbr0(tsk, next);
 }
 

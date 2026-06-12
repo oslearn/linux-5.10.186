@@ -3124,6 +3124,7 @@ static int bpf_prog_query(const union bpf_attr *attr,
 
 #define BPF_PROG_TEST_RUN_LAST_FIELD test.cpu
 
+/* bpf单元测试内核实现（通过系统调用BPF_PROG_TEST_RUN调用下来的） */
 static int bpf_prog_test_run(const union bpf_attr *attr,
 			     union bpf_attr __user *uattr)
 {
@@ -4444,6 +4445,7 @@ SYSCALL_DEFINE3(bpf, int, cmd, union bpf_attr __user *, uattr, unsigned int, siz
 	case BPF_PROG_QUERY:
 		err = bpf_prog_query(&attr, uattr);
 		break;
+	/* 单元测试 */
 	case BPF_PROG_TEST_RUN:
 		err = bpf_prog_test_run(&attr, uattr);
 		break;

@@ -429,6 +429,7 @@ static inline unsigned long __must_check __clear_user(void __user *to, unsigned 
 }
 #define clear_user	__clear_user
 
+/* 从用户态拷贝一个以NUL结尾的字符串到内核态，其中count包括了nul字符 */
 extern long strncpy_from_user(char *dest, const char __user *src, long count);
 
 extern __must_check long strnlen_user(const char __user *str, long n);

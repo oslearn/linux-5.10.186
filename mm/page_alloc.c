@@ -2605,6 +2605,7 @@ static bool can_steal_fallback(unsigned int order, int start_mt)
 	return false;
 }
 
+/* 水线提升 */
 static inline bool boost_watermark(struct zone *zone)
 {
 	unsigned long max_boost;
@@ -3561,6 +3562,7 @@ static struct page *rmqueue_pcplist(struct zone *preferred_zone,
 /*
  * Allocate a page from the given zone. Use pcplists for order-0 allocations.
  */
+/* 在指定zone中分配一个page页面 */
 static inline
 struct page *rmqueue(struct zone *preferred_zone,
 			struct zone *zone, unsigned int order,
@@ -4224,6 +4226,7 @@ __alloc_pages_may_oom(gfp_t gfp_mask, unsigned int order,
 	if (current->flags & PF_DUMPCORE)
 		goto out;
 	/* The OOM killer will not help higher order allocs */
+	/* 也即对于高阶分配，不会考虑走oom流程 */
 	if (order > PAGE_ALLOC_COSTLY_ORDER)
 		goto out;
 	/*
@@ -4569,11 +4572,13 @@ __alloc_pages_direct_reclaim(gfp_t gfp_mask, unsigned int order,
 	struct page *page = NULL;
 	bool drained = false;
 
+	/* 进行直接内存回收 返回值为回收的page数 */
 	*did_some_progress = __perform_reclaim(gfp_mask, order, ac);
 	if (unlikely(!(*did_some_progress)))
 		return NULL;
 
 retry:
+	/* 再次进行分配 */
 	page = get_page_from_freelist(gfp_mask, order, alloc_flags, ac);
 
 	/*
@@ -5029,7 +5034,8 @@ retry:
 		goto got_pg;
 
 	/* Try direct compaction and then allocating */
-	/* 调用直接内存规整机制，并尝试分配内存 */
+	/* 调用直接内存规整机制，并尝试分配内存 
+	compact_result返回直接内存回收回收到的page数 */
 	page = __alloc_pages_direct_compact(gfp_mask, order, alloc_flags, ac,
 					compact_priority, &compact_result);
 	if (page)
@@ -6940,6 +6946,7 @@ static void pageset_set_batch(struct per_cpu_pageset *p, unsigned long batch)
 	pageset_update(&p->pcp, 6 * batch, max(1UL, 1 * batch));
 }
 
+/* 对percpu的pcp->list[]进行初始化 */
 static void pageset_init(struct per_cpu_pageset *p)
 {
 	struct per_cpu_pages *pcp;
@@ -6972,6 +6979,7 @@ static void pageset_set_high(struct per_cpu_pageset *p,
 	pageset_update(&p->pcp, high, batch);
 }
 
+/* 计算batch 和 high */
 static void pageset_set_high_and_batch(struct zone *zone,
 				       struct per_cpu_pageset *pcp)
 {
@@ -6980,6 +6988,7 @@ static void pageset_set_high_and_batch(struct zone *zone,
 			(zone_managed_pages(zone) /
 				percpu_pagelist_fraction));
 	else
+		/* zone_batchsize(zone):zone管理页面的1/1024 */
 		pageset_set_batch(pcp, zone_batchsize(zone));
 }
 
@@ -6987,6 +6996,7 @@ static void __meminit zone_pageset_init(struct zone *zone, int cpu)
 {
 	struct per_cpu_pageset *pcp = per_cpu_ptr(zone->pageset, cpu);
 
+	/* 对pcp的list[]进行初始化 */
 	pageset_init(pcp);
 	pageset_set_high_and_batch(zone, pcp);
 }
@@ -8620,8 +8630,16 @@ static void setup_per_zone_lowmem_reserve(void)
 	calculate_totalreserve_pages();
 }
 
+/* 计算每个zone的水位线 */
 static void __setup_per_zone_wmarks(void)
 {
+/* 计算全局最小保留页数 pages_min
+- min_free_kbytes 是一个内核参数（可通过 /proc/sys/vm/min_free_kbytes 调整），
+  表示系统希望保留的最小空闲内存（单位 KB），这里int min_free_kbytes = 1024 KB，也即
+  最小保留1M大小的内存
+- >> (PAGE_SHIFT - 10) 的作用是将 KB 转换为“页”数
+*/
+	/* 也即默认保留256个page，也即1M大小 */
 	unsigned long pages_min = min_free_kbytes >> (PAGE_SHIFT - 10);
 	unsigned long lowmem_pages = 0;
 	struct zone *zone;
@@ -8630,13 +8648,24 @@ static void __setup_per_zone_wmarks(void)
 	/* Calculate total number of !ZONE_HIGHMEM pages */
 	for_each_zone(zone) {
 		if (!is_highmem(zone))
+			/* 遍历所有zone中管理的非高端内存的总大小
+			为什么只算 lowmem？
+				因为高端内存（HighMem）不能直接被内核映射使用，很多内核数据结构必须分配在低端内存。
+				因此，水位线的基准应基于可直接使用的低端内存总量，以确保系统核心功能有足够的内存可用。
+			*/
 			lowmem_pages += zone_managed_pages(zone);
 	}
 
+	/* 遍历各zone */
 	for_each_zone(zone) {
 		u64 tmp;
 
+		/* 加锁，防止并发修改 */
 		spin_lock_irqsave(&zone->lock, flags);
+		/* 计算当前 Zone 的 WMARK_MIN 基准值 tmp
+		tmp = pages_min * (当前Zone页数 / 总低端内存页数)
+		也即 将全局最小保留内存 pages_min，按照各 Zone 的大小比例分配给每个 Zone
+		*/
 		tmp = (u64)pages_min * zone_managed_pages(zone);
 		do_div(tmp, lowmem_pages);
 		if (is_highmem(zone)) {
@@ -8649,9 +8678,15 @@ static void __setup_per_zone_wmarks(void)
 			 * deltas control async page reclaim, and so should
 			 * not be capped for highmem.
 			 */
+			/* 
+			高端内存（HighMem）：
+				不使用按比例计算的 tmp，而是设置一个很小的固定值。
+				min_pages = zone_managed_pages(zone) / 1024：取 Zone 大小的 1/1024
+			*/
 			unsigned long min_pages;
 
 			min_pages = zone_managed_pages(zone) / 1024;
+			/* clamp(..., SWAP_CLUSTER_MAX, 128UL)：限制在 [SWAP_CLUSTER_MAX, 128] 之间 */
 			min_pages = clamp(min_pages, SWAP_CLUSTER_MAX, 128UL);
 			zone->_watermark[WMARK_MIN] = min_pages;
 		} else {
@@ -8659,6 +8694,8 @@ static void __setup_per_zone_wmarks(void)
 			 * If it's a lowmem zone, reserve a number of pages
 			 * proportionate to the zone's size.
 			 */
+			/* 低端内存（Normal/DMA）：
+				直接使用按比例计算出的 tmp 作为 WMARK_MIN */
 			zone->_watermark[WMARK_MIN] = tmp;
 		}
 
@@ -8667,6 +8704,18 @@ static void __setup_per_zone_wmarks(void)
 		 * scale factor in proportion to available memory, but
 		 * ensure a minimum size on small systems.
 		 */
+		/* 
+		重新计算了 tmp，但它现在代表的是水位线间距（delta），即 WMARK_LOW - WMARK_MIN 和 WMARK_HIGH - WMARK_LOW 的基础值。
+		取两个值中的较大者：
+			tmp >> 2：原 WMARK_MIN 的 1/4。这是传统的启发式算法。
+			mult_frac(..., watermark_scale_factor, 10000)：基于新的可调参数 watermark_scale_factor（默认 10，即 0.1%）计算的值。
+				公式：Zone页数 * watermark_scale_factor / 10000
+				这允许管理员通过 /proc/sys/vm/watermark_scale_factor 动态调整回收行为的敏感度。
+		目的：确保水位线之间的差距足够大，避免 kswapd 频繁启停（thrashing），同时在小内存系统上保证最小间距。
+		*/
+		/* 也即默认是1/4间隔，但是可以通过/proc/sys/vm/watermark_scale_factor 调整间隔，优化回收 */
+		/* 也即 总内存zone_managed_pages(zone) / 10000 * watermark_scale_factor
+		而watermark_scale_factor默认为10，因此也即0.1%，小于1/4,因此多是1/4有效 */
 		tmp = max_t(u64, tmp >> 2,
 			    mult_frac(zone_managed_pages(zone),
 				      watermark_scale_factor, 10000));

@@ -40,6 +40,26 @@
 PAGE_ALLOC_COSTLY_ORDER 是指在此 order 下的分配被认为是成本较高的服务。
 这是在合理的回收压力下，应该自然合并的分配 order 和那些不会自然合并的分配 order 之间的界限。
 */
+/* 
+在 Linux 内核中，PAGE_ALLOC_COSTLY_ORDER 是一个用于界定内存分配“成本”阈值的宏定义，
+其默认值固定为 3（对应 2^3=8 个连续物理页） 。
+
+它的核心作用是控制是否允许使用 PCP（Per-CPU Pages，每 CPU 页缓存）快速分配路径，具体机制如下：
+
+- 分配路径分流：内核在分配内存时会通过 pcp_allowed_order() 进行判断。当请求的 order（即分配 
+  2^order个连续页）小于或等于 PAGE_ALLOC_COSTLY_ORDER 时，内核允许直接从 PCP 链表中分配页面；
+  若 order > 3，则被视为“高成本分配”，将跳过 PCP 缓存，直接进入 Buddy System（伙伴系统）的全
+  局空闲链表进行分配 。
+- 性能与碎片权衡：PCP 缓存的设计初衷是减少单页或小阶分配时的全局锁竞争。将阈值设为 3 可以在分配
+  性能与缓存命中率之间取得平衡，防止大连续页请求过度消耗 PCP 资源或加剧内存碎片化 。
+- 关联机制：对于被判定为高成本或关键的分配请求（如带有 ALLOC_HARDER 标志），内核还会优先尝试从 
+  MIGRATE_HIGHATOMIC 迁移类型中分配，以最大限度保障分配成功率 。
+
+总结而言，PAGE_ALLOC_COSTLY_ORDER 是内核页面分配器（Page Allocator）的一个关键分水岭，
+用于区分“低成本快速分配”与“高成本常规分配”，从而优化多核环境下的内存分配效率与系统整体稳定性 。
+
+LNOTE：这里的描述应该是针对的高版本的内存分配，因为在5.10中pcp中仅支持分配order = 1
+*/
 #define PAGE_ALLOC_COSTLY_ORDER 3
 
 enum migratetype {
@@ -338,6 +358,7 @@ struct lruvec {
 	/* Non-resident age, driven by LRU movement */
 	atomic_long_t			nonresident_age;
 	/* Refaults at the time of last reclaim cycle */
+	/* 上次回收周期发生时的重新调入（Refaults）次数 */
 	unsigned long			refaults[ANON_AND_FILE];
 	/* Various lruvec state flags (enum lruvec_flags) */
 	unsigned long			flags;

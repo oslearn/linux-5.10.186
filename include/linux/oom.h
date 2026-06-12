@@ -31,6 +31,7 @@ struct oom_control {
 	struct zonelist *zonelist;
 
 	/* Used to determine mempolicy */
+	/* 内存节点 */
 	nodemask_t *nodemask;
 
 	/* Memory cgroup in which oom is invoked, or NULL for global oom */
@@ -43,9 +44,11 @@ struct oom_control {
 	 * order == -1 means the oom kill is required by sysrq, otherwise only
 	 * for display purposes.
 	 */
+	/* 待分配的内存order */
 	const int order;
 
 	/* Used by oom implementation, do not set */
+	/* 可用内存：包括伙伴系统以及swap（总内存，而非当前可使用的内存），用于选择bad process */
 	unsigned long totalpages;
 	struct task_struct *chosen;
 	long chosen_points;

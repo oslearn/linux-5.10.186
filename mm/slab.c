@@ -2828,6 +2828,7 @@ static struct page *cache_grow_begin(struct kmem_cache *cachep,
 	n = get_node(cachep, page_node);
 
 	/* Get colour for the slab, and cal the next value. */
+	/* 计算该slab的下一个着色区的大小 */
 	n->colour_next++;
 	if (n->colour_next >= cachep->colour)
 		n->colour_next = 0;

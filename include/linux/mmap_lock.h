@@ -51,8 +51,10 @@ static inline int mmap_read_lock_killable(struct mm_struct *mm)
 	return down_read_killable(&mm->mmap_lock);
 }
 
+/* true：获取读锁成功，false：获取读锁失败 */
 static inline bool mmap_read_trylock(struct mm_struct *mm)
 {
+	/* 成功返回1，存在争用返回0 */
 	return down_read_trylock(&mm->mmap_lock) != 0;
 }
 

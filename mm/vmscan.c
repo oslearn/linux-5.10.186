@@ -1813,6 +1813,30 @@ static unsigned long isolate_lru_pages(unsigned long nr_to_scan,
  * (2) the lru_lock must not be held.
  * (3) interrupts must be enabled.
  */
+/**
+ * isolate_lru_page - 尝试将页面从其 LRU 链表中隔离出来
+ * @page: 要从其 LRU 链表中隔离的页面
+ *
+ * 将 @page 从 LRU 链表中隔离，清除 PageLRU 标志，并调整与该页面所在 LRU 链表
+ * 对应的 vmstat 统计信息。
+ *
+ * 如果页面成功从 LRU 链表中移除，返回 0。
+ * 如果页面不在 LRU 链表上，返回 -EBUSY。
+ *
+ * 返回的页面其 PageLRU() 标志将被清除。如果该页面是在活跃链表（active list）
+ * 上被找到的，其 PageActive 标志将被设置。如果是在不可回收链表（unevictable list）
+ * 上被找到的，其 PageUnevictable 位将被设置。调用者在释放该页面之前，可能需要
+ * 清除这些标志。
+ *
+ * 与页面所在链表对应的 vmstat 统计值将会递减。
+ *
+ * 限制条件：
+ *
+ * (1) 调用时页面的引用计数必须已提升（elevated refcount）。这是与
+ *     isolate_lru_pages 的根本区别（后者在没有稳定引用的情况下被调用）。
+ * (2) 不得持有 lru_lock 锁。
+ * (3) 必须启用中断。
+ */
 int isolate_lru_page(struct page *page)
 {
 	int ret = -EBUSY;
@@ -1827,9 +1851,11 @@ int isolate_lru_page(struct page *page)
 		spin_lock_irq(&pgdat->lru_lock);
 		lruvec = mem_cgroup_page_lruvec(page, pgdat);
 		if (PageLRU(page)) {
+			/* 计算该page加入的lru链表的类型 */
 			int lru = page_lru(page);
 			get_page(page);
 			ClearPageLRU(page);
+			/* 从对应的lru链表中删除页面 */
 			del_page_from_lru_list(page, lruvec, lru);
 			ret = 0;
 		}
@@ -2003,6 +2029,7 @@ shrink_inactive_list(unsigned long nr_to_scan, struct lruvec *lruvec,
 
 	spin_lock_irq(&pgdat->lru_lock);
 
+	/* 隔离页面，加入到page_list */
 	nr_taken = isolate_lru_pages(nr_to_scan, lruvec, &page_list,
 				     &nr_scanned, sc, lru);
 
@@ -2018,10 +2045,12 @@ shrink_inactive_list(unsigned long nr_to_scan, struct lruvec *lruvec,
 	if (nr_taken == 0)
 		return 0;
 
+	/* 对page_list中的页面进行回收 */
 	nr_reclaimed = shrink_page_list(&page_list, pgdat, sc, &stat, false);
 
 	spin_lock_irq(&pgdat->lru_lock);
 
+	/* 恢复未回收的页面 */
 	move_pages_to_lru(lruvec, &page_list);
 
 	__mod_node_page_state(pgdat, NR_ISOLATED_ANON + file, -nr_taken);
@@ -2235,6 +2264,10 @@ unsigned long reclaim_pages(struct list_head *page_list)
 	return nr_reclaimed;
 }
 
+/* 扫描lru链表
+如果为活跃链表，则进行收割和迁移一部分活跃页面到不活跃链表中；
+如果为不活跃链表，则进行页面回收 */
+*/
 static unsigned long shrink_list(enum lru_list lru, unsigned long nr_to_scan,
 				 struct lruvec *lruvec, struct scan_control *sc)
 {
@@ -2248,7 +2281,7 @@ static unsigned long shrink_list(enum lru_list lru, unsigned long nr_to_scan,
 		return 0;
 	}
 
-	/* 数扫描不活跃LRU链表并且回收页面 */
+	/* 扫描不活跃LRU链表并且回收页面 */
 	return shrink_inactive_list(nr_to_scan, lruvec, sc, lru);
 }
 
@@ -2322,6 +2355,17 @@ enum scan_balance {
  * nr[0] = anon inactive pages to scan; nr[1] = anon active pages to scan
  * nr[2] = file inactive pages to scan; nr[3] = file active pages to scan
  */
+/*
+ * 确定匿名页（anon）和文件页（file）的 LRU 链表应该以多大的强度进行扫描。
+ * 每组 LRU 链表的相对扫描权重，是通过观察“被扫描后重新轮换回活跃链表
+ * （active list）而非被驱逐（evict）的页面比例”来决定的。
+ *
+ * nr[0] = 待扫描的匿名非活跃页面数；
+ * nr[1] = 待扫描的匿名活跃页面数；
+ * nr[2] = 待扫描的文件非活跃页面数；
+ * nr[3] = 待扫描的文件活跃页面数；
+ */
+
 /* 
 根据swappiness参数和sc->priority计算4个LRU链表中应该扫描的页面数量，其结果存放在nr[]数组中
  */
@@ -2421,6 +2465,7 @@ out:
 		unsigned long scan;
 
 		lruvec_size = lruvec_lru_size(lruvec, lru, sc->reclaim_idx);
+		/* 计算有效保护值（考虑层级分配后的实际保护量） */
 		mem_cgroup_protection(sc->target_mem_cgroup, memcg,
 				      &min, &low);
 
@@ -2454,6 +2499,45 @@ out:
 			 * again by how much of the total memory used is under
 			 * hard protection.
 			 */
+/*
+ * 通过将 cgroup 的当前内存使用量与其 memory.low 或 memory.min 设置
+ * 进行比例换算，来调整（缩放）该 cgroup 的内存回收压力。
+ *
+ * 这一点至关重要，因为否则回收的激进程度将呈现极端的“二元”特性：
+ * 当接近内存保护阈值时完全不回收，而一旦超过阈值则完全按正常力度回收。
+ * 这导致用户不得不设置极为宽松的保护阈值。同时也意味着，如果阈值设得
+ * 过低，我们将完全无法获得任何保护，这并不理想。
+ *
+ * 如果存在任何形式的保护，我们会根据处于保护阈值内的内存占总使用量的
+ * 比例，相应地降低扫描压力。
+ *
+ * 存在一种特殊情况：在首轮回收过程中，我们会跳过所有处于 low 保护
+ * 范围内的 cgroup。如果此举未能回收到足够的页面以满足回收目标，我们将
+ * 再次尝试并覆盖这种“尽力而为（best-effort）”的 low 保护机制。
+ * 然而，在这种情况下，我们仍然希望根据各 cgroup 的表现良好程度
+ * （即受保护程度）来进行区别对待，而不是简单地同等惩罚所有 cgroup。
+ * 因此，我们将根据其内存使用量来执行回收，并通过计算处于硬保护
+ * （min 保护）下的内存比例，再次降低扫描压力。
+ */
+/* 
+关键逻辑解析：
+平滑过渡 vs 二元跳变：
+	问题：如果没有比例缩放，保护机制就像开关一样。比如 memory.low 设为 1GB。当使用量为 999MB 时，内核完全不回收该组内存；
+		当使用量为 1001MB 时，内核突然开始全力回收。这种突变会导致系统行为不可预测，且迫使管理员将 low 设得很高以防万一，从而浪费资源。
+	解决：通过比例计算，当使用量略高于 low 时，回收压力较小；随着使用量远超 low，回收压力逐渐增大。这是一种渐变的过程。
+
+两轮回收策略 (Two-Pass Reclaim)：
+	第一轮 (Best-Effort)：严格遵守 memory.low。如果一个 cgroup 的使用量在 low 以下，直接跳过，不扫描它。目的是优先回收那些“不守规矩”
+		（超出 low 限制）的 cgroup。
+	第二轮 (Override)：如果第一轮回收后内存依然不足，内核被迫打破 memory.low 的保护，开始扫描那些原本被跳过的 cgroup。
+	公平性处理：即使在第二轮中，内核也不是“一视同仁”地疯狂扫描所有被保护的 cgroup。它依然会参考 memory.min（硬保护）。如果某个 cgroup 
+		的使用量还在 min 以下，它的扫描压力依然会被大幅降低。这确保了即使在全局压力下，最核心的业务（受 min 保护）受到的冲击依然最小。
+
+Scan Pressure (扫描压力)：
+	这是内核决定在 LRU 链表中扫描多少个页面的指标。压力越大，扫描的页面越多，回收的可能性越大，但对 CPU 和 I/O 的影响也越大
+*/
+
+			/* 获取该 cgroup 的总内存？ */
 			unsigned long cgroup_size = mem_cgroup_size(memcg);
 			unsigned long protection;
 
@@ -2522,6 +2606,7 @@ out:
 	}
 }
 
+/* 收缩lru */
 static void shrink_lruvec(struct lruvec *lruvec, struct scan_control *sc)
 {
 	unsigned long nr[NR_LRU_LISTS];
@@ -2537,6 +2622,7 @@ static void shrink_lruvec(struct lruvec *lruvec, struct scan_control *sc)
 	get_scan_count(lruvec, sc, nr);
 
 	/* Record the original scan target for proportional adjustments later */
+	/* 保存原始扫描目标，用于后续按比例调整 */
 	memcpy(targets, nr, sizeof(nr));
 
 	/*
@@ -2568,6 +2654,7 @@ static void shrink_lruvec(struct lruvec *lruvec, struct scan_control *sc)
 				nr_to_scan = min(nr[lru], SWAP_CLUSTER_MAX);
 				nr[lru] -= nr_to_scan;
 
+				/* 回收特定lru链表 */
 				nr_reclaimed += shrink_list(lru, nr_to_scan,
 							    lruvec, sc);
 			}
@@ -2765,6 +2852,7 @@ static void shrink_node_memcgs(pg_data_t *pgdat, struct scan_control *sc)
 		reclaimed = sc->nr_reclaimed;
 		scanned = sc->nr_scanned;
 
+		/* 扫描lru链表 */
 		shrink_lruvec(lruvec, sc);
 
 		shrink_slab(sc->gfp_mask, pgdat->node_id, memcg,
@@ -2814,11 +2902,15 @@ again:
 	 * Target desirable inactive:active list ratios for the anon
 	 * and file LRU lists.
 	 */
+	/*
+	* 匿名 LRU 链表和文件 LRU 链表中，非活跃链表与活跃链表的理想目标比例。
+	 */
 	if (!sc->force_deactivate) {
 		unsigned long refaults;
 
 		refaults = lruvec_page_state(target_lruvec,
 				WORKINGSET_ACTIVATE_ANON);
+		/* inactive_is_low(target_lruvec, LRU_INACTIVE_ANON)：检查非活跃页面是否过低 */
 		if (refaults != target_lruvec->refaults[0] ||
 			inactive_is_low(target_lruvec, LRU_INACTIVE_ANON))
 			sc->may_deactivate |= DEACTIVATE_ANON;
@@ -2845,6 +2937,7 @@ again:
 	 * thrashing, try to reclaim those first before touching
 	 * anonymous pages.
 	 */
+	/* 获取不活跃文件页的数量 */
 	file = lruvec_page_state(target_lruvec, NR_INACTIVE_FILE);
 	if (file >> sc->priority && !(sc->may_deactivate & DEACTIVATE_FILE))
 		sc->cache_trim_mode = 1;
@@ -3040,6 +3133,13 @@ static inline bool compaction_ready(struct zone *zone, struct scan_control *sc)
  * If a zone is deemed to be full of pinned pages then just give it a light
  * scan then give up on it.
  */
+/* 
+这是直接内存回收路径，供发起页分配请求的进程使用。我们只会尝试从能够满足调用者分配请求
+的内存区域（zone）回收页面。
+
+如果一个内存区域被认为充满了被钉住（pinned）的页面，那么只需对其进行一次轻量级扫描，
+然后就放弃在该区域的回收。
+*/
 static void shrink_zones(struct zonelist *zonelist, struct scan_control *sc)
 {
 	struct zoneref *z;
@@ -3115,6 +3215,7 @@ static void shrink_zones(struct zonelist *zonelist, struct scan_control *sc)
 		if (zone->zone_pgdat == last_pgdat)
 			continue;
 		last_pgdat = zone->zone_pgdat;
+		/* 扫描内存节点中所有可回收的页面 */
 		shrink_node(zone->zone_pgdat, sc);
 	}
 
@@ -3181,6 +3282,7 @@ retry:
 		vmpressure_prio(sc->gfp_mask, sc->target_mem_cgroup,
 				sc->priority);
 		sc->nr_scanned = 0;
+		/* 遍历所有zone，内部调用shrink_node */
 		shrink_zones(zonelist, sc);
 
 		if (sc->nr_reclaimed >= sc->nr_to_reclaim)
@@ -3301,6 +3403,14 @@ static bool allow_direct_reclaim(pg_data_t *pgdat)
  * Returns true if a fatal signal was delivered during throttling. If this
  * happens, the page allocator should not consider triggering the OOM killer.
  */
+/*
+ * 如果后端存储基于网络，且首选节点（preferred node）的 PFMEMALLOC 保留内存
+ * 正在危险地耗尽，则对直接回收者进行节流。kswapd 将继续推进回收工作，
+ * 并在达到低水位线（low watermark）时唤醒这些进程。
+ *
+ * 如果在节流期间收到了致命信号，则返回 true。如果发生这种情况，
+ * 页面分配器不应考虑触发 OOM killer。
+ */
 static bool throttle_direct_reclaim(gfp_t gfp_mask, struct zonelist *zonelist,
 					nodemask_t *nodemask)
 {
@@ -3385,6 +3495,8 @@ out:
 	return false;
 }
 
+/* 尝试通过直接内存回收进行内存释放
+ret：直接内存回收的内存大小 */
 unsigned long try_to_free_pages(struct zonelist *zonelist, int order,
 				gfp_t gfp_mask, nodemask_t *nodemask)
 {
@@ -3414,9 +3526,12 @@ unsigned long try_to_free_pages(struct zonelist *zonelist, int order,
 	 * 1 is returned so that the page allocator does not OOM kill at this
 	 * point.
 	 */
+	/* 如果在被限制（throttled）期间接收到了致命信号，则不要进入回收流程。
+	返回 1 是为了避免页分配器在此刻触发 OOM killer。 */
 	if (throttle_direct_reclaim(sc.gfp_mask, zonelist, nodemask))
 		return 1;
 
+	/* 设置直接内存回收标识 */
 	set_task_reclaim_state(current, &sc.reclaim_state);
 	trace_mm_vmscan_direct_reclaim_begin(order, sc.gfp_mask);
 
@@ -3424,6 +3539,7 @@ unsigned long try_to_free_pages(struct zonelist *zonelist, int order,
 	nr_reclaimed = do_try_to_free_pages(zonelist, &sc);
 
 	trace_mm_vmscan_direct_reclaim_end(nr_reclaimed);
+	/* 清除当前task的直接内存回收标识 */
 	set_task_reclaim_state(current, NULL);
 
 	return nr_reclaimed;
@@ -3432,6 +3548,10 @@ unsigned long try_to_free_pages(struct zonelist *zonelist, int order,
 #ifdef CONFIG_MEMCG
 
 /* Only used by soft limit reclaim. Do not reuse for anything else. */
+/* cg 软限制回收  也即仅对超额 memory.low（最佳努力保护）的内存进行优先回收
+
+ meory.high(节流、软上限)
+*/
 unsigned long mem_cgroup_shrink_node(struct mem_cgroup *memcg,
 						gfp_t gfp_mask, bool noswap,
 						pg_data_t *pgdat,
@@ -3951,6 +4071,11 @@ static void kswapd_try_to_sleep(pg_data_t *pgdat, int alloc_order, int reclaim_o
 	 * eligible zone balanced that it's also unlikely that compaction will
 	 * succeed.
 	 */
+	/*
+	* 尝试短暂休眠。请注意，只有在能够进行短暂休眠的情况下，kcompactd 才会被唤醒。
+	* 这是有意为之的，基于以下假设：如果内存回收（reclaim）无法保持一个符合条件的
+	* 内存区域（zone）的平衡，那么内存整理（compaction）也不太可能成功。
+	 */
 	if (prepare_kswapd_sleep(pgdat, reclaim_order, highest_zoneidx)) {
 		/*
 		 * Compaction records what page blocks it recently failed to
@@ -3964,6 +4089,7 @@ static void kswapd_try_to_sleep(pg_data_t *pgdat, int alloc_order, int reclaim_o
 		 * We have freed the memory, now we should compact it to make
 		 * allocation of the requested order possible.
 		 */
+		/* 唤醒 kcompactd 做内存压缩 */
 		wakeup_kcompactd(pgdat, alloc_order, highest_zoneidx);
 
 		remaining = schedule_timeout(HZ/10);
@@ -3989,6 +4115,10 @@ static void kswapd_try_to_sleep(pg_data_t *pgdat, int alloc_order, int reclaim_o
 	/*
 	 * After a short sleep, check if it was a premature sleep. If not, then
 	 * go fully to sleep until explicitly woken up.
+	 */
+    /*
+     * 阶段 2: 深度睡眠，直到被显式唤醒
+     * 短暂睡眠未被提前唤醒，且水位仍满足 → 进入深度睡眠
 	 */
 	if (!remaining &&
 	    prepare_kswapd_sleep(pgdat, reclaim_order, highest_zoneidx)) {
@@ -4029,6 +4159,16 @@ static void kswapd_try_to_sleep(pg_data_t *pgdat, int alloc_order, int reclaim_o
  *
  * If there are applications that are active memory-allocators
  * (most normal use), this basically shouldn't matter.
+ */
+/*
+ * 后台页面换出守护进程（kswapd），作为内核线程由 init 进程启动。
+ *
+ * 该进程的主要作用是缓慢地换出页面，以确保即使在没有其他活动释放内存的情况下，
+ * 系统中仍保留一定的空闲内存。这对于路由等场景至关重要，因为在这些场景中，
+ * 所有活动可能都发生在无法执行页面换出的异步上下文中。
+ *
+ * 如果存在积极进行内存分配的应用程序（大多数正常使用情况），
+ * 该守护进程的影响通常可以忽略不计。
  */
 /* kswapd内核线程的回调函数
 形参是内存节点描述符pg_data_t

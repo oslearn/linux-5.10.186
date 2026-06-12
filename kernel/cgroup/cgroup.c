@@ -118,8 +118,12 @@ static struct workqueue_struct *cgroup_destroy_wq;
 
 /* generate an array of cgroup subsystem pointers */
 #define SUBSYS(_x) [_x ## _cgrp_id] = &_x ## _cgrp_subsys,
+/* 定义系统支持的 子系统，根据宏自动定义子系统 */
 struct cgroup_subsys *cgroup_subsys[] = {
 #include <linux/cgroup_subsys.h>
+/* 这里也即定义 SUBSYS(cpu)
+[cpu_cgrp_id] = &cpu_cgrp_subsys,
+*/
 };
 #undef SUBSYS
 
@@ -127,6 +131,9 @@ struct cgroup_subsys *cgroup_subsys[] = {
 #define SUBSYS(_x) [_x ## _cgrp_id] = #_x,
 static const char *cgroup_subsys_name[] = {
 #include <linux/cgroup_subsys.h>
+/* 也即定义：
+[cpu_cgrp_id] = cpu,
+*/
 };
 #undef SUBSYS
 
@@ -154,6 +161,7 @@ static struct static_key_true *cgroup_subsys_on_dfl_key[] = {
 static DEFINE_PER_CPU(struct cgroup_rstat_cpu, cgrp_dfl_root_rstat_cpu);
 
 /* the default hierarchy */
+/* cgrp_dfl_root 是 cgroup v2 的默认层级根。它在系统启动时静态定义，直到首次挂载 cgroup2 文件系统时才可见 */
 struct cgroup_root cgrp_dfl_root = { .cgrp.rstat_cpu = &cgrp_dfl_root_rstat_cpu };
 EXPORT_SYMBOL_GPL(cgrp_dfl_root);
 
@@ -173,7 +181,9 @@ static u16 cgrp_dfl_implicit_ss_mask;
 static u16 cgrp_dfl_threaded_ss_mask;
 
 /* The list of hierarchy roots */
+/* 全局层级list  所有活跃层级根通过 root_list 链入 cgroup_roots 链表 */
 LIST_HEAD(cgroup_roots);
+/* 根cgroup个数 */
 static int cgroup_root_count;
 
 /* hierarchy ID allocation and mapping, protected by cgroup_mutex */
@@ -186,12 +196,21 @@ static DEFINE_IDR(cgroup_hierarchy_idr);
  * guarantees that sibling csses are always sorted in the ascending serial
  * number order on the list.  Protected by cgroup_mutex.
  */
+/*
+ * 为 css（cgroup_subsys_state）分配一个单调递增的序列号。这保证了
+ * 序列号较大的 cgroup 比序列号较小的 cgroup 更新（即创建时间更晚）。
+ * 此外，由于 css 总是被追加到父节点的 ->children 链表末尾，这也保证了
+ * 在该链表中，兄弟 css 始终按序列号升序排列。
+受 cgroup_mutex 保护。
+ */
+
 static u64 css_serial_nr_next = 1;
 
 /*
  * These bitmasks identify subsystems with specific features to avoid
  * having to do iterative checks repeatedly.
  */
+/* 编辑个子系统是否具有对应的ops函数 */
 static u16 have_fork_callback __read_mostly;
 static u16 have_exit_callback __read_mostly;
 static u16 have_release_callback __read_mostly;
@@ -288,6 +307,51 @@ bool cgroup_ssid_enabled(int ssid)
  *
  * - debug: disallowed on the default hierarchy.
  */
+/**
+ * cgroup_on_dfl - 测试 cgroup 是否位于默认层级结构上
+ * @cgrp: 感兴趣的 cgroup
+ *
+ * 默认层级结构是 cgroup 的 v2 接口。此函数可用于测试 cgroup 是否位于
+ * 默认层级结构上，适用于某些子系统需要根据接口版本表现不同行为的场景。
+ *
+ * 行为变化列表如下：
+ *
+ * - 挂载选项 "noprefix"、"xattr"、"clone_children"、"release_agent"
+ *   和 "name" 被禁止使用。
+ *
+ * - 当挂载一个已存在的超级块（superblock）时，挂载选项必须匹配。
+ *
+ * - 禁止重新挂载（remount）。
+ *
+ * - 禁止重命名（rename(2)）。
+ *
+ * - 移除 "tasks" 文件。所有操作均应采用进程粒度。请改用 "cgroup.procs"。
+ *
+ * - "cgroup.procs" 中的 PID 不再排序。除非在两次读取之间 PID 被回收复用，
+ *   否则它们将是唯一的。
+ *
+ * - 移除 "release_agent" 和 "notify_on_release"。将实现替代的通知机制。
+ *
+ * - 移除 "cgroup.clone_children"。
+ *
+ * - 新增 "cgroup.subtree_populated" 文件。如果该 cgroup 及其后代中没有任何
+ *   任务，其值为 0；否则为 1。当该文件的值发生变化时，它还会生成 kernfs
+ *   通知，可以通过 poll 和 [d]notify 进行监控。
+ *
+ * - cpuset（CPU集）：当发生热插拔事件时，任务将保留在空的 cpuset 中，并
+ *   继承具有非空 CPU/内存掩码的祖先节点的掩码，而不是被移动到祖先节点中。
+ *
+ * - cpuset（CPU集）：允许将任务移动到一个空的 cpuset 中，此时它同样会
+ *   继承祖先节点的掩码。
+ *
+ * - memcg（内存控制器）：默认启用 use_hierarchy（层级模式），且不再创建
+ *   用于控制该标志的文件。
+ *
+ * - blkcg（块设备控制器）：blk-throttle（块设备限流）变为真正的层级结构。
+ *
+ * - debug（调试子系统）：在默认层级结构上被禁止使用。
+ */
+
 bool cgroup_on_dfl(const struct cgroup *cgrp)
 {
 	return cgrp->root == &cgrp_dfl_root;
@@ -456,10 +520,23 @@ static u16 cgroup_ss_mask(struct cgroup *cgrp)
  * keep accessing it outside the said locks.  This function may return
  * %NULL if @cgrp doesn't have @subsys_id enabled.
  */
+/**
+ * cgroup_css - 获取指定子系统的 cgroup 的 css
+ * @cgrp: 感兴趣的 cgroup
+ * @ss: 感兴趣的子系统（如果为 %NULL，则返回 @cgrp->self）
+ *
+ * 返回与 @ss 关联的 @cgrp 的 css（cgroup_subsys_state）。
+ * 调用此函数时，必须持有 cgroup_mutex 锁或处于 rcu_read_lock() 保护下。
+ * 如果调用者希望在上述锁的保护范围之外继续访问返回的 css，
+ * 则负责对其进行“钉住”（pinning，即增加引用计数以防止其被释放）。
+ * 如果 @cgrp 未启用 @ss 对应的子系统，此函数可能返回 %NULL。
+ */
+
 static struct cgroup_subsys_state *cgroup_css(struct cgroup *cgrp,
 					      struct cgroup_subsys *ss)
 {
 	if (ss)
+		/* 获取对应id子系统的状态 */
 		return rcu_dereference_check(cgrp->subsys[ss->id],
 					lockdep_is_held(&cgroup_mutex));
 	else
@@ -703,6 +780,108 @@ EXPORT_SYMBOL_GPL(of_css);
 		else
 
 /* walk live descendants in preorder */
+/* 
+这是一个用于遍历 cgroup 层级结构中**存活（live）**后代节点的宏定义。它结合了 RCU 锁机制和死节点检查，
+确保在遍历过程中只处理有效的、未被销毁的 cgroup。
+
+以下是详细拆解和分析：
+
+### 1. 宏的功能概述
+**`cgroup_for_each_live_descendant_pre(dsct, d_css, cgrp)`**
+
+*   **目的**以**前序（preorder）**方式遍历 `@cgrp` 的所有**存活**后代 cgroup。
+*   **参数**：
+    *   `dsct`：循环变量，指向当前遍历到的后代 `struct cgroup *`。
+    *   `d_css`：循环变量，指向当前遍历到的后代 `struct cgroup_subsys_state *` (css)。
+    *   `cgrp`：起始祖先 cgroup，遍历将从它的直接子节点开始（通常不包括自身，具体取决于
+	* 		 `css_for_each_descendant_pre` 的实现，但通常 descendant 指的是子孙）。
+
+### 2. 代码结构拆解
+
+这个宏由两部分组成：一个外层循环和一个内层条件判断。
+
+#### 第一部分：外层循环
+```c
+css_for_each_descendant_pre((d_css), cgroup_css((cgrp), NULL))
+```
+*   **`cgroup_css((cgrp), NULL)`**：获取起始 cgroup `@cgrp` 的核心 css（即 `cgrp->self`）。
+		这是遍历的根节点。
+*   **`css_for_each_descendant_pre(d_css, root_css)`**：这是一个标准的内核迭代器宏。
+    *   它以**前序（Pre-order）**深度优先的方式遍历 `root_css` 下的所有后代 css。
+    *   前序意味着：先访问父节点，再访问子节点。
+    *   它将当前的 css 赋值给 `d_css`。
+    *   **注意**：这个底层迭代器通常需要在 `rcu_read_lock()` 保护下运行，因为它通过 RCU 指针遍历树结构。
+
+#### 第二部分：内层过滤逻辑（核心难点）
+```c
+if (({ lockdep_assert_held(&cgroup_mutex);		\
+       (dsct) = (d_css)->cgroup;			\
+       cgroup_is_dead(dsct); }))			\
+    ;						\
+else
+```
+
+这里使用了一个 GCC 扩展语法 **Statement Expression** `({ ... })`，它允许在表达式中执行多条语句，
+并返回最后一条语句的值。
+
+让我们逐行分析这个大括号内的内容：
+
+1.  **`lockdep_assert_held(&cgroup_mutex);`**
+    *   **作用**：断言当前线程持有 `cgroup_mutex` 锁。
+    *   **原因**：虽然底层 css 遍历依赖 RCU，但判断一个 cgroup 是否“dead”（已死亡/正在销毁）以及安全地访问 `d_css->cgroup` 指针，通常需要更严格的同步保护，或者至少需要确保在遍历期间 cgroup 的结构不会被并发修改导致状态不一致。在这里，内核开发者要求调用者必须持有 `cgroup_mutex`，以确保遍历期间的稳定性。
+
+2.  **`(dsct) = (d_css)->cgroup;`**
+    *   **作用**：从当前的 `css` (`d_css`) 中提取出对应的 `cgroup` 对象指针，并赋值给输出变量 `dsct`。
+    *   **背景**：`css` 是子系统状态，`cgroup` 是通用容器对象。每个 `css` 都反向指向其所属的 `cgroup`。
+
+3.  **`cgroup_is_dead(dsct);`**
+    *   **作用**：检查提取出的 `cgroup` (`dsct`) 是否处于“dead”状态。
+    *   **返回值**：如果 cgroup 已死（例如，正在被删除，引用计数已降为0，标记为 `CGRP_DEAD`），返回 `true` (非零)；否则返回 `false` (零)。
+
+4.  **`if ( ... ) ; else`**
+    *   **逻辑**：
+        *   如果 `cgroup_is_dead(dsct)` 为 **真**（即节点已死）：执行空语句 `;`。**这意味着跳过本次循环体的剩余部分，直接进入下一次迭代。**
+        *   如果 `cgroup_is_dead(dsct)` 为 **假**（即节点存活）：执行 `else` 分支。**这意味着接下来的代码块（用户编写的循环体）将被执行。**
+
+### 3. 为什么需要这个宏？
+
+在 cgroup 子系统中，删除一个 cgroup 是一个复杂的过程：
+1.  标记为 dead。
+2.  等待所有引用释放。
+3.  实际释放内存。
+
+在步骤 1 和 3 之间，cgroup 对象仍然存在于内存中，且可能仍然挂在树上（为了 RCU 安全性）。如果我们直接遍历树，可能会访问到这些“僵尸”节点。访问已死亡的 cgroup 可能导致：
+*   读取无效的数据。
+*   尝试对已销毁的资源进行操作。
+*   违反子系统的一致性假设。
+
+因此，`cgroup_for_each_live_descendant_pre` 提供了一个安全的过滤器，**自动跳过**那些已经被标记为死亡的后代节点，确保用户代码只处理**活着的、有效的** cgroup。
+
+### 4. 使用示例
+
+```c
+struct cgroup *dsct;
+struct cgroup_subsys_state *d_css;
+
+// 假设当前已持有 cgroup_mutex
+cgroup_for_each_live_descendant_pre(dsct, d_css, parent_cgrp) {
+    // 这里的代码只会对“存活”的后代执行
+    printk(KERN_INFO "Live descendant: %s\n", dsct->name);
+    
+    // 可以安全地访问 dsct 或 d_css 中的成员
+    do_something_with(dsct);
+}
+```
+
+### 5. 总结
+
+*   **遍历顺序**：前序（Pre-order）。
+*   **过滤条件**：仅包含 `!cgroup_is_dead()` 的节点。
+*   **锁要求**：调用者必须持有 `cgroup_mutex`。
+*   **安全性**：防止访问已销毁或正在销毁的 cgroup 对象，保证遍历的语义正确性。
+
+这个宏是 cgroup 核心代码中处理层级关系时非常常见的模式，体现了内核在处理动态对象生命周期时的谨慎态度。
+*/
 #define cgroup_for_each_live_descendant_pre(dsct, d_css, cgrp)		\
 	css_for_each_descendant_pre((d_css), cgroup_css((cgrp), NULL))	\
 		if (({ lockdep_assert_held(&cgroup_mutex);		\
@@ -727,6 +906,13 @@ EXPORT_SYMBOL_GPL(of_css);
  * reference-counted, to improve performance when child cgroups
  * haven't been created.
  */
+/*
+ * 默认 css_set —— 在挂载任何层级结构之前，由 init 进程及其子进程使用。
+ * 它包含指向每个子系统根状态（root state）的指针。
+ * 还用于作为 css_set 链表的锚点。
+ * 不进行引用计数，以便在尚未创建子 cgroup 时提高性能。
+ */
+/* 用于关联cgroup与task之间的多对多映射关系 */
 struct css_set init_css_set = {
 	.refcount		= REFCOUNT_INIT(1),
 	.dom_cset		= &init_css_set,
@@ -745,6 +931,11 @@ struct css_set init_css_set = {
 	 * in cgroup_init().  However, let's initialize the field
 	 * statically too so that the default cgroup can be accessed safely
 	 * early during boot.
+	 */
+	/*
+	* 当此 css_set 在 cgroup_init() 中被链接时，以下字段会被重新初始化。
+	* 然而，我们也对此字段进行静态初始化，以便在启动早期能够安全地访问
+	* 默认 cgroup。
 	 */
 	.dfl_cgrp		= &cgrp_dfl_root.cgrp,
 };
@@ -908,7 +1099,28 @@ static void css_set_move_task(struct task_struct *task,
  * an existing css_set. This hash doesn't (currently) take into
  * account cgroups in empty hierarchies.
  */
+/*
+ * 用于 cgroup 组的哈希表。这提高了查找现有 css_set 的性能。
+ * 该哈希表（目前）不考虑空层级结构中的 cgroup。
+ */
+
 #define CSS_SET_HASH_BITS	7
+/* hash表，用于保存全局的css_set
+
+查找机制：
+当内核需要为任务查找或创建 css_set 时（例如在 find_css_set()函数中），它会执行以下步骤：
+	计算哈希值使用任务当前所属的所有子系统的 cgroup_subsys_state (css) 指针作为键值，计算出一个哈希键（key）。
+	遍历链表：根据哈希键找到 css_set_table 中对应的桶，然后遍历该桶下的链表。
+	匹配检查：比较链表中现有 css_set 的 subsys[] 指针数组是否与请求的完全一致。
+	复用或创建：如果找到匹配的 css_set，则增加其引用计数并返回（复用）；如果没有找到，则分配一个新的 css_set，将其链接到该哈希桶中，并返回新对象。
+为什么使用哈希表？
+	去重（Deduplication）：系统中可能有成千上万个进程，但许多进程可能属于完全相同的
+	 cgroup 组合（即它们在 CPU、Memory、IO 等所有子系统上都属于相同的 cgroup）。
+	 通过哈希表，这些进程可以共享同一个 css_set 结构体。
+	 
+	性能：避免了为每个进程单独分配大量的 css 指针存储空间，同时也加快了 fork() 和 exit()
+	 时的引用计数管理速度（只需操作一个 css_set 的引用计数，而不是每个子系统单独操作）。
+*/
 static DEFINE_HASHTABLE(css_set_table, CSS_SET_HASH_BITS);
 
 static unsigned long css_set_hash(struct cgroup_subsys_state *css[])
@@ -1050,6 +1262,13 @@ static bool compare_css_sets(struct css_set *cset,
  * @cgrp: the cgroup that we're moving into
  * @template: out param for the new set of csses, should be clear on entry
  */
+/**
+ * find_existing_css_set - 初始化 css 数组并查找匹配的 css_set
+ * @old_cset: 在 cgroup 转换之前我们正在使用的 css_set
+ * @cgrp: 我们要移动进入的目标 cgroup
+ * @template: 输出参数，用于存放新的 css 集合，调用前必须清零
+ */
+
 static struct css_set *find_existing_css_set(struct css_set *old_cset,
 					struct cgroup *cgrp,
 					struct cgroup_subsys_state *template[])
@@ -1112,6 +1331,15 @@ static void free_cgrp_cset_links(struct list_head *links_to_free)
  * Allocate @count cgrp_cset_link structures and chain them on @tmp_links
  * through ->cset_link.  Returns 0 on success or -errno.
  */
+/**
+ * allocate_cgrp_cset_links - 分配 cgrp_cset_link 结构体
+ * @count: 需要分配的链接数量
+ * @tmp_links: 一个 list_head 链表头，用于存放已分配的链接
+ *
+ * 分配 @count 个 cgrp_cset_link 结构体，并通过 ->cset_link 字段将它们
+ * 链接到 @tmp_links 链表上。成功时返回 0，失败时返回负的错误码 (-errno)。
+ */
+/* 分配指定个数的 cgrp_cset_link */
 static int allocate_cgrp_cset_links(int count, struct list_head *tmp_links)
 {
 	struct cgrp_cset_link *link;
@@ -1136,6 +1364,11 @@ static int allocate_cgrp_cset_links(int count, struct list_head *tmp_links)
  * @cset: the css_set to be linked
  * @cgrp: the destination cgroup
  */
+/* 
+tmp_links: 由 allocate_cgrp_cset_links() 分配的 cgrp_cset_link 对象列表，每个节点用于关联cgroup与css_set
+cset: 要链接的 css_set 对象
+cgrp: 目标 cgroup 对象
+通过ccl结构体将css_set连接到cgroup */
 static void link_css_set(struct list_head *tmp_links, struct css_set *cset,
 			 struct cgroup *cgrp)
 {
@@ -1146,6 +1379,7 @@ static void link_css_set(struct list_head *tmp_links, struct css_set *cset,
 	if (cgroup_on_dfl(cgrp))
 		cset->dfl_cgrp = cgrp;
 
+	/* 获取一个节点 */
 	link = list_first_entry(tmp_links, struct cgrp_cset_link, cset_link);
 	link->cset = cset;
 	link->cgrp = cgrp;
@@ -1154,6 +1388,7 @@ static void link_css_set(struct list_head *tmp_links, struct css_set *cset,
 	 * Always add links to the tail of the lists so that the lists are
 	 * in choronological order.
 	 */
+	/* link->cset_link从链表中删除，并添加到另一个链表的尾部 */
 	list_move_tail(&link->cset_link, &cgrp->cset_links);
 	list_add_tail(&link->cgrp_link, &cset->cgrp_links);
 
@@ -1169,6 +1404,15 @@ static void link_css_set(struct list_head *tmp_links, struct css_set *cset,
  * Return a new css_set that's equivalent to @old_cset, but with @cgrp
  * substituted into the appropriate hierarchy.
  */
+/**
+ * find_css_set - 返回一个新的 css_set，其中更新了一个 cgroup
+ * @old_cset: 基准 css_set
+ * @cgrp: 需要被更新的 cgroup
+ *
+ * 返回一个新的 css_set，它与 @old_cset 等效，但在相应的层级结构（hierarchy）中，
+ * 将 @cgrp 替换了进去。
+ */
+
 static struct css_set *find_css_set(struct css_set *old_cset,
 				    struct cgroup *cgrp)
 {
@@ -1185,6 +1429,7 @@ static struct css_set *find_css_set(struct css_set *old_cset,
 	/* First see if we already have a cgroup group that matches
 	 * the desired set */
 	spin_lock_irq(&css_set_lock);
+	/* 根据模板查找现有的css_set */
 	cset = find_existing_css_set(old_cset, cgrp, template);
 	if (cset)
 		get_css_set(cset);
@@ -1222,11 +1467,15 @@ static struct css_set *find_css_set(struct css_set *old_cset,
 
 	spin_lock_irq(&css_set_lock);
 	/* Add reference counts and links from the new css_set. */
+	/* 也即遍历old css_set中的cgroup_cssset_link链表 */
 	list_for_each_entry(link, &old_cset->cgrp_links, cgrp_link) {
+		/* 获取该css_set关联的cgroup */
 		struct cgroup *c = link->cgrp;
 
+		/* 也即原css_set关联的根cgroup与目标根cgroup相同，则关联到目标cgroup，否则还是关联到原cgroup */
 		if (c->root == cgrp->root)
 			c = cgrp;
+		/* 建立css_set与cgroup的链接 */
 		link_css_set(&tmp_links, cset, c);
 	}
 
@@ -1650,6 +1899,7 @@ static void css_clear_dir(struct cgroup_subsys_state *css)
 	css->flags &= ~CSS_VISIBLE;
 
 	if (!css->ss) {
+		/* 根据是否默认层级，选择要在该cgroup */
 		if (cgroup_on_dfl(cgrp))
 			cfts = cgroup_base_files;
 		else
@@ -1668,6 +1918,7 @@ static void css_clear_dir(struct cgroup_subsys_state *css)
  *
  * On failure, no file is added.
  */
+/* 创建子系统的文件 也即cgroup.* */
 static int css_populate_dir(struct cgroup_subsys_state *css)
 {
 	struct cgroup *cgrp = css->cgroup;
@@ -1677,6 +1928,7 @@ static int css_populate_dir(struct cgroup_subsys_state *css)
 	if ((css->flags & CSS_VISIBLE) || !cgrp->kn)
 		return 0;
 
+	/* 子模块为NULL，则创建基础cgroup文件 */
 	if (!css->ss) {
 		if (cgroup_on_dfl(cgrp))
 			cfts = cgroup_base_files;
@@ -1687,6 +1939,7 @@ static int css_populate_dir(struct cgroup_subsys_state *css)
 		if (ret < 0)
 			return ret;
 	} else {
+		/* 为各子模块创建文件 */
 		list_for_each_entry(cfts, &css->ss->cfts, node) {
 			ret = cgroup_addrm_files(css, cgrp, cfts, true);
 			if (ret < 0) {
@@ -1708,6 +1961,71 @@ err:
 	return ret;
 }
 
+/* 
+在 Linux 内核的 cgroup 子系统中，`rebind_subsystems` 是一个核心内部函数（通常位于 `kernel/cgroup/cgroup.c a中），
+它的主要作用是**将特定的 cgroup 子系统（controllers，如 cpu, memory, io 等重新绑定或解绑到指定的 cgroup 层级结构中**。
+
+简单来说，它是实现 **cgroup v2 中“控制器启用/禁用”机制底层逻辑的关键函数**。
+
+### 1. 核心功能
+
+`rebind_subsystems` 负责处理以下操作：
+
+*   **启用控制器**：当用户向某个 cgroup 的 `cgroup.subtree_control`文件写入 `+cpu` 时，内核最终会调用此函数，
+		将 CPU 控制器“绑定”到该 cgroup 及其子树。
+*   **禁用控制器**：当用户写入 `-cpu` 时，该函数会将 CPU 控制器从该 cgroup 及其子树中“解绑”。
+*   **迁移任务状态**：当控制器被启用或禁用时，关联的任务（tasks）可能需要从一个控制组状态迁移到另一个状态
+		（例如，从“无 CPU 限制”状态迁移到“受 CPU 带宽限制”状态）。`rebind_subsystems` 负责协调这种迁移。
+*   **更新层级掩码**：它会更新 cgroup 结构体中的 `subtree_ss_mask` 和 `child_subsys_mask` 等位掩码，
+		以反映当前子树中哪些控制器是活跃的。
+
+### 2. 为什么需要它？（背景：cgroup v2 的统一层级）
+
+在 cgroup v1 中，不同的控制器可以挂载在不同的层级上，这导致了复杂的同步问题。cgroup v2 采用了**统一层级
+	（unified hierarchy）**，所有控制器共享同一个树状结构。
+
+但是，并不是每个 cgroup 节点都需要启用所有控制器。为了节省性能开销，cgroup v2 允许**按需启用**控制器。
+	`rebind_subsystems` 就是实现这种“按需动态绑定”的引擎。
+
+### 3. 工作流程简述
+
+当用户修改 `subtree_control` 时，大致流程如下：
+
+1.  **用户空间写入**：`echo +memory > /sys/fs/cgroup/example/cgroup.subtree_control`
+2.  **内核解析**：cgroup 核心代码解析请求，确定要添加 `memory` 子系统。
+3.  **权限与可行性检查**：检查父节点是否已启用 memory，检查是否有足够资源等。
+4.  **调用 `cgroup_apply_control_enable` / `cgroup_apply_control_disable`**：这些高层函数准备数据。
+5.  **调用 `rebind_subsystems`**：
+    *   **锁定**：获取必要的锁以防止并发修改。
+    *   **遍历子树**：从目标 cgroup 开始，递归遍历其所有后代。
+    *   **绑定/解绑**：
+        *   如果是启用：为每个 cgroup 分配并初始化该子系统的私有数据（如 `mem_cgroup` 结构体），
+		* 		并将其链接到全局子系统链表中。
+        *   如果是禁用：清理私有数据，取消链接。
+    *   **迁移任务**：如果任务正在运行，可能需要将它们从旧的子系统状态移动到新的状态（例如，将任务加入新的内存控制组）。
+    *   **更新掩码**：更新 `subtree_ss_mask`，标记该子树现在支持 memory 控制器。
+6.  **解锁并返回**。
+
+### 4. 关键数据结构影响
+
+`rebind_subsystems` 会直接影响以下字段：
+
+*   `cgroup->subtree_ss_mask`：表示该 cgroup 子树中实际启用的子系统集合。
+*   `cgroup->child_subsys_mask`：表示该 cgroup 的直接子节点可以继承哪些子系统。
+*   各子系统的私有数据指针（如 `cgroup->subsys[MEM_CGROUP_ID]`）：指向具体的控制器实例（如 `struct mem_cgroup *`）。
+
+### 5. 注意事项
+
+*   **原子性**：这个操作必须是原子的，要么全部成功，要么全部回滚，以保证 cgroup 层级的一致性。
+*   **性能开销**：由于需要遍历子树并可能迁移大量任务，启用/禁用控制器是一个相对昂贵的操作，不建议频繁进行。
+*   **空载优化**：如果一个 cgroup 没有任务，也没有子 cgroup，那么绑定/解绑操作会非常快，因为不需要迁移任何状态。
+
+### 总结
+
+`rebind_subsystems` 是 cgroup v2 动态控制器管理的**执行引擎**。它确保了当管理员通过 `subtree_control` 文件
+	调整控制器配置时，内核能够正确、一致地更新内部数据结构、分配/释放资源，并迁移受影响的任务，从而维持整个 cgroup 
+	层级的完整性和功能性。
+*/
 int rebind_subsystems(struct cgroup_root *dst_root, u16 ss_mask)
 {
 	struct cgroup *dcgrp = &dst_root->cgrp;
@@ -2802,6 +3120,27 @@ int cgroup_migrate(struct task_struct *leader, bool threadgroup,
  *
  * Call holding cgroup_mutex and cgroup_threadgroup_rwsem.
  */
+
+ /* 
+ 
+ 当向 cgroup.procs 写入 PID 时触发。
+
+逻辑流程：
+
+	锁定：获取 cgroup_mutex 和相关子系统的锁。
+	查找目标 css_set：
+		根据目标 cgroup 和各子系统的状态，计算新的 css_set。
+		在哈希表 cgroup_table 中查找是否已存在相同的 css_set。
+		如果不存在，创建新的 css_set 并插入哈希表。
+	预检查 (can_attach)：
+		调用每个子系统的 can_attach() 回调。
+		例如：Memory 子系统检查新 cgroup 的内存限制是否允许当前进程驻留。如果失败，整个迁移回滚。
+	执行迁移 (attach)：
+		调用 task_set_cgroup(task, new_css_set)。
+		更新 task->cgroups 指针（使用 RCU 保护）。
+		调用每个子系统的 attach() 回调，进行实际的状态转移（如移动页面统计、重新加权 CPU）。
+	清理：释放旧的 css_set 引用。
+ */
 int cgroup_attach_task(struct cgroup *dst_cgrp, struct task_struct *leader,
 		       bool threadgroup)
 {
@@ -2949,6 +3288,15 @@ static int cgroup_subtree_control_show(struct seq_file *seq, void *v)
  * which are attached to the subtree, creates the matching updated css_sets
  * and migrates the tasks to the new ones.
  */
+/**
+ * cgroup_update_dfl_csses - 更新默认层级中子树的 css 关联关系
+ * @cgrp: 需要更新 css 的子树的根节点
+ *
+ * @cgrp 的控制掩码（control masks）已发生变化，因此需要相应地更新其子树中
+ * 所有任务的 css 关联关系。此函数会查找所有附着在该子树上的 css_set，
+ * 创建匹配的新 css_set，并将任务迁移到这些新的 css_set 上。
+ */
+
 static int cgroup_update_dfl_csses(struct cgroup *cgrp)
 {
 	DEFINE_CGROUP_MGCTX(mgctx);
@@ -3071,6 +3419,19 @@ static void cgroup_save_control(struct cgroup *cgrp)
  * ->subtree_control and propagate controller availability through the
  * subtree so that descendants don't have unavailable controllers enabled.
  */
+/**
+ * cgroup_propagate_control - 刷新子树的控制掩码
+ * @cgrp: 目标子树的根节点
+ *
+ * 对于 @cgrp 及其子树，确保 ->subtree_ss_mask 与 ->subtree_control 保持一致，
+ * 并将控制器的可用性沿子树向下传播，以确保后代节点不会启用那些不可用的控制器。
+ */
+/* 
+subtree_control：通常指用户空间通过写入文件显式请求启用的控制器集合。
+subtree_ss_mask：是内核内部计算出的、实际在该子树中有效且可用的控制器集合。
+函数的目的之一就是让这两个值同步。如果父节点禁用了某个控制器，或者系统资源不足导致某个控制器不可用，
+	subtree_ss_mask 需要反映这一现实，即使 subtree_control 可能还保留着旧的请求状态。
+ */
 static void cgroup_propagate_control(struct cgroup *cgrp)
 {
 	struct cgroup *dsct;
@@ -3129,6 +3490,18 @@ static bool css_visible(struct cgroup_subsys_state *css)
  * been processed already aren't cleaned up.  The caller is responsible for
  * cleaning up with cgroup_apply_control_disable().
  */
+/**
+ * cgroup_apply_control_enable - 根据控制 设置启用或显示 css
+ * @cgrp: 目标子树的根节点
+ *
+ * 遍历 @cgrp 的子树，创建新的 css 或使现有的 css 可见。如果一个 css
+ * 是通过依赖关系被隐式启用的，它将以“不可见”状态创建。当用户空间
+ * 显式启用该子系统时，不可见的 css 才会变为可见。
+ *
+ * 成功返回 0，失败返回 -errno。如果失败，已经处理过的 css 不会被清理。
+ * 调用者负责使用 cgroup_apply_control_disable() 进行清理。
+ */
+
 static int cgroup_apply_control_enable(struct cgroup *cgrp)
 {
 	struct cgroup *dsct;
@@ -3138,12 +3511,15 @@ static int cgroup_apply_control_enable(struct cgroup *cgrp)
 
 	cgroup_for_each_live_descendant_pre(dsct, d_css, cgrp) {
 		for_each_subsys(ss, ssid) {
+			/* 获取该cgroup对应的子系统状态 */
 			struct cgroup_subsys_state *css = cgroup_css(dsct, ss);
 
+			/* 未启用该子系统，跳过 */
 			if (!(cgroup_ss_mask(dsct) & (1 << ss->id)))
 				continue;
 
 			if (!css) {
+				/* 子系统状态结构体为 NULL，需要创建 */
 				css = css_create(dsct, ss);
 				if (IS_ERR(css))
 					return PTR_ERR(css);
@@ -3152,6 +3528,7 @@ static int cgroup_apply_control_enable(struct cgroup *cgrp)
 			WARN_ON_ONCE(percpu_ref_is_dying(&css->refcnt));
 
 			if (css_visible(css)) {
+				/* 创建目录 */
 				ret = css_populate_dir(css);
 				if (ret)
 					return ret;
@@ -3220,6 +3597,22 @@ static void cgroup_apply_control_disable(struct cgroup *cgrp)
  * throughout @cgrp's subtree, updates csses accordingly and perform
  * process migrations.
  */
+/**
+ * cgroup_apply_control - 将控制掩码（control mask）的更新应用到子树
+ * @cgrp: 目标子树的根节点
+ *
+ * 可以通过以下步骤在子树中启用或禁用子系统：
+ *
+ * 1. 调用 cgroup_save_control() 保存当前状态。
+ * 2. 按需更新子树中各个节点的 ->subtree_control 掩码。
+ * 3. 调用 cgroup_apply_control() 应用这些更改。
+ * 4. （可选）执行其他相关操作。
+ * 5. 调用 cgroup_finalize_control() 完成收尾工作。
+ *
+ * 本函数实现第 3 步：它将掩码变更传播到 @cgrp 的整个子树中，
+ * 相应地更新 css（cgroup_subsys_state），并执行进程迁移。
+ */
+
 static int cgroup_apply_control(struct cgroup *cgrp)
 {
 	int ret;
@@ -3235,6 +3628,12 @@ static int cgroup_apply_control(struct cgroup *cgrp)
 	 * making the following cgroup_update_dfl_csses() properly update
 	 * css associations of all tasks in the subtree.
 	 */
+/*
+ * 此时，cgroup_e_css_by_mask() 的结果已反映出新的 css（子系统状态），
+ * 这使得随后的 cgroup_update_dfl_csses() 能够正确地更新子树中
+ * 所有任务的 css 关联关系。
+ */
+
 	ret = cgroup_update_dfl_csses(cgrp);
 	if (ret)
 		return ret;
@@ -3300,6 +3699,22 @@ static int cgroup_vet_subtree_control_enable(struct cgroup *cgrp, u16 enable)
 }
 
 /* change the enabled child controllers for a cgroup in the default hierarchy */
+/* 在默认层级结构中更改 cgroup 的已启用子控制器
+逻辑流程：
+
+	解析输入用户写入 +cpu -memory。
+	验证合法性：
+		检查父 cgroup 是否拥有这些控制器。
+		检查是否有子节点正在使用被禁用的控制器（如果有任务在子节点的 memory cgroup 中，
+			不能禁用父节点的 memory 控制）。
+	应用变更 (cgroup_apply_control_enable/disable)：
+		Enable: 为当前 cgroup 的所有直接子节点分配并初始化对应的 css 结构体。
+			调用子系统的 css_alloc() -> css_online()。
+		Disable: 销毁子节点中对应的 css 结构体。
+			调用 css_offline() -> css_free()。
+	传播：这种启用/禁用状态会递归影响下层，但只在直接子节点处物理分配内存.
+
+*/
 static ssize_t cgroup_subtree_control_write(struct kernfs_open_file *of,
 					    char *buf, size_t nbytes,
 					    loff_t off)
@@ -4171,6 +4586,14 @@ static int cgroup_add_cftypes(struct cgroup_subsys *ss, struct cftype *cfts)
  * Similar to cgroup_add_cftypes() but the added files are only used for
  * the default hierarchy.
  */
+/**
+ * cgroup_add_dfl_cftypes - 为默认层级结构添加一组 cftype 数组
+ * @ss: 目标 cgroup 子系统
+ * @cfts: 以名称为空字符串（zero-length name）作为终止标记的 cftype 数组
+ *
+ * 与 cgroup_add_cftypes() 类似，但添加的文件仅用于默认层级结构（default hierarchy）。
+ */
+
 int cgroup_add_dfl_cftypes(struct cgroup_subsys *ss, struct cftype *cfts)
 {
 	struct cftype *cft;
@@ -4202,6 +4625,24 @@ int cgroup_add_legacy_cftypes(struct cgroup_subsys *ss, struct cftype *cfts)
  * @cfile: target cgroup_file
  *
  * @cfile must have been obtained by setting cftype->file_offset.
+ */
+/**
+ * cgroup_file_notify - 为 cgroup_file 生成文件修改事件
+ * @cfile: 目标 cgroup_file
+ *
+ * @cfile 必须是通过设置 cftype->file_offset 获得的。
+ */
+/* 
+### 背景解析：
+
+*   **文件修改事件 (File Modified Event)**：
+    *   在 Linux 中，用户空间程序（如 `inotifywait` 或 systemd）经常需要监控配置文件的变化。
+    *   cgroup 的文件通常是由内核动态生成的，当内核中的某些状态发生变化（例如某个统计值更新，或者配置被内部逻辑修改）时，用户空间可能无法立即感知。
+    *   `cgroup_file_notify` 允许内核代码主动触发一个通知，告诉用户空间“这个文件的内容变了”，从而触发 `inotify` 的 `IN_MODIFY` 事件。
+
+*   **`cftype->file_offset`**：
+    *   这是 cgroup 文件系统内部的一种机制，用于将通用的 `struct cgroup_file` 嵌入到特定的控制器私有数据结构中。
+    *   通过这个偏移量，内核可以从通用的文件句柄反向找到具体的控制器上下文。注释强调这一点是为了确保传入的 `cfile` 指针是合法且与当前 cgroup 上下文正确关联的。
  */
 void cgroup_file_notify(struct cgroup_file *cfile)
 {
@@ -4948,6 +5389,7 @@ out_unlock:
 }
 
 /* cgroup core interface files for the default hierarchy */
+/* 默认层级结构（default hierarchy）的 cgroup 核心接口文件 */
 static struct cftype cgroup_base_files[] = {
 	{
 		.name = "cgroup.type",
@@ -5253,6 +5695,16 @@ static void offline_css(struct cgroup_subsys_state *css)
  * css is online and installed in @cgrp.  This function doesn't create the
  * interface files.  Returns 0 on success, -errno on failure.
  */
+/**
+ * css_create - 创建 cgroup_subsys_state
+ * @cgrp: 新 css 将关联到的 cgroup
+ * @ss: 新 css 所属的子系统
+ *
+ * 创建一个新的 css，并将其与 @cgrp - @ss 对关联。如果成功，新的 css
+ * 将处于在线（online）状态并安装到 @cgrp 中。此函数不创建接口文件。
+ * 成功返回 0，失败返回 -errno。
+ */
+
 static struct cgroup_subsys_state *css_create(struct cgroup *cgrp,
 					      struct cgroup_subsys *ss)
 {
@@ -5328,10 +5780,12 @@ static struct cgroup *cgroup_create(struct cgroup *parent, const char *name,
 	if (!cgrp)
 		return ERR_PTR(-ENOMEM);
 
+	/* 初始化该cgroup自身的引用计数 */
 	ret = percpu_ref_init(&cgrp->self.refcnt, css_release, 0, GFP_KERNEL);
 	if (ret)
 		goto out_free_cgrp;
 
+	/* 检查是否处于默认层级上，v2中均属于默认层架，root均为顶级结构 */
 	if (cgroup_on_dfl(parent)) {
 		ret = cgroup_rstat_init(cgrp);
 		if (ret)
@@ -5339,6 +5793,7 @@ static struct cgroup *cgroup_create(struct cgroup *parent, const char *name,
 	}
 
 	/* create the directory */
+	/* 文件目录创建 */
 	kn = kernfs_create_dir(parent->kn, name, mode, cgrp);
 	if (IS_ERR(kn)) {
 		ret = PTR_ERR(kn);
@@ -5346,9 +5801,11 @@ static struct cgroup *cgroup_create(struct cgroup *parent, const char *name,
 	}
 	cgrp->kn = kn;
 
+	/* 初始化 */
 	init_cgroup_housekeeping(cgrp);
 
 	cgrp->self.parent = &parent->self;
+	/* 默认根节点为父cgroup的root */
 	cgrp->root = root;
 	cgrp->level = level;
 
@@ -5356,6 +5813,7 @@ static struct cgroup *cgroup_create(struct cgroup *parent, const char *name,
 	if (ret)
 		goto out_kernfs_remove;
 
+	/* bpf程序继承 */
 	ret = cgroup_bpf_inherit(cgrp);
 	if (ret)
 		goto out_psi_free;
@@ -5377,10 +5835,13 @@ static struct cgroup *cgroup_create(struct cgroup *parent, const char *name,
 	}
 
 	spin_lock_irq(&css_set_lock);
+	/* 向上遍历层级结构 */
 	for (tcgrp = cgrp; tcgrp; tcgrp = cgroup_parent(tcgrp)) {
+		/* 依次保存祖先cgroup层级结构的id */
 		cgrp->ancestor_ids[tcgrp->level] = cgroup_id(tcgrp);
 
 		if (tcgrp != cgrp) {
+		/* 也即非顶层结构体 */
 			tcgrp->nr_descendants++;
 
 			/*
@@ -5411,6 +5872,11 @@ static struct cgroup *cgroup_create(struct cgroup *parent, const char *name,
 	 * On the default hierarchy, a child doesn't automatically inherit
 	 * subtree_control from the parent.  Each is configured manually.
 	 */
+	/*
+	 * 在默认层级结构（default hierarchy）中，子 cgroup 不会自动从父 cgroup 继承 subtree_control。
+	 * 每个子 cgroup 都需要手动配置。
+	 */
+
 	if (!cgroup_on_dfl(cgrp))
 		cgrp->subtree_control = cgroup_control(cgrp);
 
@@ -5455,6 +5921,7 @@ fail:
 	return ret;
 }
 
+/* 创建子cgroup */
 int cgroup_mkdir(struct kernfs_node *parent_kn, const char *name, umode_t mode)
 {
 	struct cgroup *parent, *cgrp;
@@ -5473,6 +5940,7 @@ int cgroup_mkdir(struct kernfs_node *parent_kn, const char *name, umode_t mode)
 		goto out_unlock;
 	}
 
+	/* 创建cgroup */
 	cgrp = cgroup_create(parent, name, mode);
 	if (IS_ERR(cgrp)) {
 		ret = PTR_ERR(cgrp);
@@ -5489,6 +5957,7 @@ int cgroup_mkdir(struct kernfs_node *parent_kn, const char *name, umode_t mode)
 	if (ret)
 		goto out_destroy;
 
+	/* 为该cgroup创建接口文件，这里self为NULL，因此仅创建cgroup相关接口 */
 	ret = css_populate_dir(&cgrp->self);
 	if (ret)
 		goto out_destroy;
@@ -5525,6 +5994,7 @@ static void css_killed_work_fn(struct work_struct *work)
 	mutex_lock(&cgroup_mutex);
 
 	do {
+		/* 下线css，由前面的kill_css自动调用 */
 		offline_css(css);
 		css_put(css);
 		/* @css can't go away while we're holding cgroup_mutex */
@@ -5555,6 +6025,15 @@ static void css_killed_ref_fn(struct percpu_ref *ref)
  * asynchronously once css_tryget_online() is guaranteed to fail and when
  * the reference count reaches zero, @css will be released.
  */
+/**
+ * kill_css - 销毁一个 css
+ * @css: 要销毁的 css
+ *
+ * 此函数通过移除 cgroup 接口文件并释放其基础引用，来启动 @css 的销毁过程。
+ * 一旦保证 css_tryget_online() 必然失败，且引用计数归零时，->css_offline() 
+ * 将被异步调用，随后 @css 将被释放。
+ */
+
 static void kill_css(struct cgroup_subsys_state *css)
 {
 	lockdep_assert_held(&cgroup_mutex);
@@ -5562,18 +6041,21 @@ static void kill_css(struct cgroup_subsys_state *css)
 	if (css->flags & CSS_DYING)
 		return;
 
+	/* 设置标识，避免重复销毁 */
 	css->flags |= CSS_DYING;
 
 	/*
 	 * This must happen before css is disassociated with its cgroup.
 	 * See seq_css() for details.
 	 */
+	/* 移除接口文件，用户空间不在可见 */
 	css_clear_dir(css);
 
 	/*
 	 * Killing would put the base ref, but we need to keep it alive
 	 * until after ->css_offline().
 	 */
+	/* 获取引用计数 因为 `percpu_ref_kill_and_confirm` 会释放基础引用 */
 	css_get(css);
 
 	/*
@@ -5586,6 +6068,18 @@ static void kill_css(struct cgroup_subsys_state *css)
 	 * Use percpu_ref_kill_and_confirm() to get notifications as each
 	 * css is confirmed to be seen as killed on all CPUs.
 	 */
+	/*
+	* Cgroup 核心保证，当调用 ->css_offline() 时，不会再通过
+	* css_tryget_online() 发出新的 css 引用。我们不能简单地调用
+	* percpu_ref_kill() 然后直接进行 css 的离线操作，因为
+	* percpu_ref_kill() 并不能保证在返回时，所有 CPU 都已看到该引用
+	* 计数已被标记为“已终止”（killed）。
+	*
+	* 因此，使用 percpu_ref_kill_and_confirm() 来获取通知，以便在
+	* 每个 css 被确认在所有 CPU 上均被视为“已终止”时得到提醒。
+	*/
+
+	/* 确认所有 CPU 都看到 ref 已死之后，回调 `css_killed_ref_fn` */
 	percpu_ref_kill_and_confirm(&css->refcnt, css_killed_ref_fn);
 }
 
@@ -5704,11 +6198,13 @@ int cgroup_rmdir(struct kernfs_node *kn)
 
 static struct kernfs_syscall_ops cgroup_kf_syscall_ops = {
 	.show_options		= cgroup_show_options,
+	/* 创建新的cgroup */
 	.mkdir			= cgroup_mkdir,
 	.rmdir			= cgroup_rmdir,
 	.show_path		= cgroup_show_path,
 };
 
+/* 该接口仅在初始化期间调用 */
 static void __init cgroup_init_subsys(struct cgroup_subsys *ss, bool early)
 {
 	struct cgroup_subsys_state *css;
@@ -5722,6 +6218,7 @@ static void __init cgroup_init_subsys(struct cgroup_subsys *ss, bool early)
 
 	/* Create the root cgroup state for this subsystem */
 	ss->root = &cgrp_dfl_root;
+	/* 调用css分配函数 */
 	css = ss->css_alloc(cgroup_css(&cgrp_dfl_root.cgrp, ss));
 	/* We don't handle early failures gracefully */
 	BUG_ON(IS_ERR(css));
@@ -5735,8 +6232,10 @@ static void __init cgroup_init_subsys(struct cgroup_subsys *ss, bool early)
 
 	if (early) {
 		/* allocation can't be done safely during early init */
+		/* 使用默认值 */
 		css->id = 1;
 	} else {
+		/* 分配id */
 		css->id = cgroup_idr_alloc(&ss->css_idr, css, 1, 2, GFP_KERNEL);
 		BUG_ON(css->id < 0);
 	}
@@ -5768,6 +6267,12 @@ static void __init cgroup_init_subsys(struct cgroup_subsys *ss, bool early)
  * Initialize cgroups at system boot, and initialize any
  * subsystems that request early init.
  */
+/**
+ * cgroup_init_early - 系统启动时的 cgroup 早期初始化
+ *
+ * 在系统启动阶段初始化 cgroup 核心子系统，并初始化那些请求早期初始化的
+ * 具体子系统（subsystems）。
+ */
 int __init cgroup_init_early(void)
 {
 	static struct cgroup_fs_context __initdata ctx;
@@ -5778,8 +6283,10 @@ int __init cgroup_init_early(void)
 	init_cgroup_root(&ctx);
 	cgrp_dfl_root.cgrp.self.flags |= CSS_NO_REF;
 
+	/* 初始化init_task的cgroups指针为init_css_set */
 	RCU_INIT_POINTER(init_task.cgroups, &init_css_set);
 
+	/* 遍历子系统 */
 	for_each_subsys(ss, i) {
 		WARN(!ss->css_alloc || !ss->css_free || ss->name || ss->id,
 		     "invalid cgroup_subsys %d:%s css_alloc=%p css_free=%p id:name=%d:%s\n",
@@ -5814,6 +6321,7 @@ int __init cgroup_init(void)
 	BUG_ON(cgroup_init_cftypes(NULL, cgroup_base_files));
 	BUG_ON(cgroup_init_cftypes(NULL, cgroup1_base_files));
 
+	/* 每cpu的循环统计相关  这里对percpu的lock进行初始化 */
 	cgroup_rstat_boot();
 
 	/*
@@ -5830,6 +6338,7 @@ int __init cgroup_init(void)
 	 * Add init_css_set to the hash table so that dfl_root can link to
 	 * it during init.
 	 */
+	/* 将init_css_set添加到哈希表中，以便dfl_root可以在初始化时链接到它 */
 	hash_add(css_set_table, &init_css_set.hlist,
 		 css_set_hash(init_css_set.subsys));
 
@@ -5837,18 +6346,22 @@ int __init cgroup_init(void)
 
 	mutex_unlock(&cgroup_mutex);
 
+	/* 遍历子系统，对early阶段没有注册的子系统进行注册 */
 	for_each_subsys(ss, ssid) {
 		if (ss->early_init) {
 			struct cgroup_subsys_state *css =
 				init_css_set.subsys[ss->id];
 
+			/* 对early阶段的子系统分配id */
 			css->id = cgroup_idr_alloc(&ss->css_idr, css, 1, 2,
 						   GFP_KERNEL);
 			BUG_ON(css->id < 0);
 		} else {
+			/* 子系统初始化  ss为对应子系统的struct,如cpu：struct cgroup_subsys cpu_cgrp_subsys */
 			cgroup_init_subsys(ss, false);
 		}
 
+		/* 将init_css_set添加到dfl_root的e_csets列表中，也即cgroup中子系统关联该css_set */
 		list_add_tail(&init_css_set.e_cset_node[ssid],
 			      &cgrp_dfl_root.cgrp.e_csets[ssid]);
 
@@ -5880,6 +6393,7 @@ int __init cgroup_init(void)
 		if (ss->dfl_cftypes == ss->legacy_cftypes) {
 			WARN_ON(cgroup_add_cftypes(ss, ss->dfl_cftypes));
 		} else {
+			/* 为该子系统添加默认cftype */
 			WARN_ON(cgroup_add_dfl_cftypes(ss, ss->dfl_cftypes));
 			WARN_ON(cgroup_add_legacy_cftypes(ss, ss->legacy_cftypes));
 		}
@@ -5888,6 +6402,7 @@ int __init cgroup_init(void)
 			ss->bind(init_css_set.subsys[ssid]);
 
 		mutex_lock(&cgroup_mutex);
+		/* 根据cftypes为该子模块创建文件目录 */
 		css_populate_dir(init_css_set.subsys[ssid]);
 		mutex_unlock(&cgroup_mutex);
 	}
@@ -5897,6 +6412,7 @@ int __init cgroup_init(void)
 	hash_add(css_set_table, &init_css_set.hlist,
 		 css_set_hash(init_css_set.subsys));
 
+	/* 在fs下创建cgroup节点 */
 	WARN_ON(sysfs_create_mount_point(fs_kobj, "cgroup"));
 	WARN_ON(register_filesystem(&cgroup_fs_type));
 	WARN_ON(register_filesystem(&cgroup2_fs_type));

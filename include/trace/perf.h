@@ -102,9 +102,9 @@ static notrace void perf_trace_##call(void *__data, proto)
 
 	perf_fetch_caller_regs(__regs);    //调用函数
 
-	tstruct
+	tstruct        //根据重定义TP_STRUCT__entry执行对应的操作，这里也即对变长数组字符串等进行赋值
 
-	{ assign; }	     //进行赋值操作
+	{ assign; }	     //通用参数赋值
 
 	perf_trace_run_bpf_submit(entry, __entry_size, rctx,    //提交到perf中进行处理
 				  event_call, __count, __regs,

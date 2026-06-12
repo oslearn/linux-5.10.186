@@ -236,6 +236,9 @@ static inline unsigned long kaslr_offset(void)
  * up with a tagged userland pointer. Clear the tag to get a sane pointer to
  * pass on to access_ok(), for instance.
  */
+/* 在处理数据中止（data aborts）、观察点（watchpoints）或指令陷阱（instruction traps）时，
+我们可能会得到一个带标签的用户态指针。此时需要清除标签位，以还原为一个标准的合法指针，
+例如以便安全地传递给 access_ok() 等函数进行校验。 */
 #define __untagged_addr(addr)	\
 	((__force __typeof__(addr))sign_extend64((__force u64)(addr), 55))
 

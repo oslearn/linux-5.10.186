@@ -110,6 +110,17 @@ efault:
  * If @count is smaller than the length of the string, copies @count bytes
  * and returns @count.
  */
+/* 
+从用户态拷贝一个以NUL结尾的字符串到内核态
+dst：内核空间的目的地址，必须至少有count字节长
+src：用户空间的源地址
+count：要拷贝的最大字节数，包括结尾的NUL
+成功时，返回字符串的长度（不包括结尾的NUL）
+如果访问用户空间失败，返回 -EFAULT（可能已经拷贝了一些数据）
+如果 @count 小于字符串的长度，拷贝 @count 字节并返回 @count
+
+依赖CONFIG_GENERIC_STRNCPY_FROM_USER配置
+*/
 long strncpy_from_user(char *dst, const char __user *src, long count)
 {
 	unsigned long max_addr, src_addr;

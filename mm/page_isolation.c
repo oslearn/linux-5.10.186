@@ -180,6 +180,41 @@ __first_valid_page(unsigned long pfn, unsigned long nr_pages)
  *
  * Return: 0 on success and -EBUSY if any part of range cannot be isolated.
  */
+以下是该内核函数注释的中文翻译：
+
+/**
+ * start_isolate_page_range() - 将指定页面范围的页面分配类型设置为MIGRATE_ISOLATE（隔离迁移类型）。
+ * @start_pfn:	要隔离范围的下界页帧号（PFN）。
+ * @end_pfn:	要隔离范围的上界页帧号（PFN）。
+ *			start_pfn 和 end_pfn 必须按 pageblock_order 对齐。
+ * @migratetype:	错误恢复时要设置的迁移类型。
+ * @flags:		允许使用以下标志（可以通过位掩码组合）：
+ *			MEMORY_OFFLINE - 为离线内存而进行隔离（即不再分配），
+ *					 例如，跳过 PageHWPoison()（硬件毒化）页面
+ *					 和 PageOffline()（已离线）页面。
+ *			REPORT_FAILURE - 报告隔离范围失败的详细信息。
+ *
+ * 将页面分配类型设置为 MIGRATE_ISOLATE 意味着该范围内的空闲页面将永远不会被分配。
+ * 当前的空闲页面以及未来释放的页面都不会再被分配出去。如果指定范围内包含除
+ * MOVABLE（可移动）或 CMA（连续内存分配器）以外的迁移类型，此操作将失败并返回 -EBUSY。
+ * 为了最终隔离该范围内的所有页面，调用者必须释放该范围内的所有页面。
+ * 可以使用 test_page_isolated() 来测试隔离状态。
+ *
+ * 目前没有高层同步机制来防止两个线程尝试隔离重叠的范围。如果发生这种情况，
+ * 其中一个线程会检测到重叠范围内的页面块（pageblocks）已被设置为隔离状态。
+ * 这一检测发生在 set_migratetype_isolate 函数中，该函数会返回错误。
+ * 随后，我们会通过恢复可能已修改的页面块的迁移类型来进行清理，并向调用者返回 -EBUSY。
+ * 这防止了两个线程同时处理重叠的范围。
+ *
+ * 请注意，与页面分配器（page allocator）之间也没有强同步机制。
+ * 在页面块被标记为 ISOLATED（隔离）期间，页面可能会被释放。
+ * 在某些情况下，页面仍可能进入 per-CPU 页面列表（pcp lists），
+ * 从而导致即使它们实际上已被隔离，仍可能被分配出去。
+ * 根据调用者所需的保证强度，可能需要调用 drain_all_pages()
+ * （例如，__offline_pages 在检查隔离范围以进行下一次重试之前需要调用它）。
+ *
+ * 返回值：成功返回 0；如果范围的任何部分无法隔离，则返回 -EBUSY。
+ */
 int start_isolate_page_range(unsigned long start_pfn, unsigned long end_pfn,
 			     unsigned migratetype, int flags)
 {

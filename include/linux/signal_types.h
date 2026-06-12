@@ -17,6 +17,7 @@ typedef struct kernel_siginfo {
  * Real Time signals may be queued.
  */
 
+ /* 节点结构体，用于保存信号相关的信息，用于加入到pending队列中 */
 struct sigqueue {
 	struct list_head list;
 	int flags;

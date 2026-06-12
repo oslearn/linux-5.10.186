@@ -19,6 +19,12 @@
 
 #include <linux/types.h>
 
+/* 信号处理返回用户态执行时，保存了原用户态栈信息 */
+  // ucontext 包含:
+  // - uc_mcontext: 保存的寄存器 (x0-x30, sp, pc, pstate)
+  // - uc_sigmask: 保存的信号屏蔽掩码
+  // - uc_stack: 信号栈信息
+  // - __reserved: 扩展区域 (FPSIMD, SVE 等)
 struct ucontext {
 	unsigned long	  uc_flags;
 	struct ucontext	 *uc_link;

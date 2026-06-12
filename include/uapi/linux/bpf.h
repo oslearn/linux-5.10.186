@@ -102,6 +102,8 @@ enum bpf_cmd {
 	BPF_OBJ_GET,
 	BPF_PROG_ATTACH,
 	BPF_PROG_DETACH,
+	/* 单元测试系统调用
+	其他版本中有如下定义：BPF_PROG_RUN = BPF_PROG_TEST_RUN, */
 	BPF_PROG_TEST_RUN,
 	BPF_PROG_GET_NEXT_ID,
 	BPF_MAP_GET_NEXT_ID,
@@ -207,6 +209,7 @@ enum bpf_prog_type {
 	/*  */
 	BPF_PROG_TYPE_RAW_TRACEPOINT_WRITABLE,
 	BPF_PROG_TYPE_CGROUP_SOCKOPT,
+	/* 开启BTF的tracepoint */
 	BPF_PROG_TYPE_TRACING,
 	BPF_PROG_TYPE_STRUCT_OPS,
 	BPF_PROG_TYPE_EXT,
@@ -503,7 +506,7 @@ struct bpf_stack_build_id {
 
 #define BPF_OBJ_NAME_LEN 16U
 
-/* bpf属性信息 */
+/* bpf属性信息 在进行系统调用时传递信息到内核态 */
 union bpf_attr {
 	struct { /* anonymous struct used by BPF_MAP_CREATE command */
 		__u32	map_type;	/* one of enum bpf_map_type */
@@ -4227,6 +4230,9 @@ struct bpf_xfrm_state {
  *
  * XDP is handled seprately, see XDP_*.
  */
+/* BPF程序返回值
+大部分数值都是保留字段。这就意味着不同类型的 eBPF 程序可以根据自己的需要去定义它们的含义，
+故而还需要进一步查看这些 eBPF 程序的调用逻辑才能知道确切的返回值含义。  */
 enum bpf_ret_code {
 	BPF_OK = 0,
 	/* 1 reserved */

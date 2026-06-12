@@ -22,6 +22,16 @@ static struct cgroup_rstat_cpu *cgroup_rstat_cpu(struct cgroup *cgrp, int cpu)
  * rstat_cpu->updated_children list.  See the comment on top of
  * cgroup_rstat_cpu definition for details.
  */
+/**
+ * cgroup_rstat_updated - 跟踪已更新的 rstat_cpu
+ * @cgrp: 目标 cgroup
+ * @cpu: rstat_cpu 被更新所在的 CPU
+ *
+ * @cgrp 在 @cpu 上的 rstat_cpu 已被更新。将其添加到父节点对应的
+ * rstat_cpu->updated_children 列表中。详情请参见 cgroup_rstat_cpu
+ * 定义上方的注释。
+ */
+
 void cgroup_rstat_updated(struct cgroup *cgrp, int cpu)
 {
 	raw_spinlock_t *cpu_lock = per_cpu_ptr(&cgroup_rstat_cpu_lock, cpu);
@@ -238,6 +248,7 @@ void cgroup_rstat_flush_release(void)
 	spin_unlock_irq(&cgroup_rstat_lock);
 }
 
+/* 对每个cgroup的rstat进行初始化 rstat记录percpu的信息 */
 int cgroup_rstat_init(struct cgroup *cgrp)
 {
 	int cpu;
@@ -251,6 +262,7 @@ int cgroup_rstat_init(struct cgroup *cgrp)
 
 	/* ->updated_children list is self terminated */
 	for_each_possible_cpu(cpu) {
+		/* 获取每cpu的rstat结构 */
 		struct cgroup_rstat_cpu *rstatc = cgroup_rstat_cpu(cgrp, cpu);
 
 		rstatc->updated_children = cgrp;

@@ -30,6 +30,26 @@
  * different sections in elf_bpf file. Section names
  * are interpreted by elf_bpf loader
  */
+/* 
+"Helper macro to place programs, maps, license in different sections in elf_bpf file."
+辅助宏 (Helper macro): 指的是 SEC() 这个宏。
+放置程序、映射、许可证 (place programs, maps, license): BPF 程序（BPF_PROG_TYPE_KPROBE,
+ BPF_PROG_TYPE_XDP 等）、BPF 映射（BPF_MAP_TYPE_HASH, BPF_MAP_TYPE_ARRAY 等）以及许可
+ 证信息（通过 char LICENSE[] SEC("license") = "GPL"; 定义）都是 BPF ELF 文件中的不同组成部分。
+elf_bpf 文件中的不同节区 (different sections in elf_bpf file): 编译后的 BPF 程序是一
+个 ELF（Executable and Linkable Format）文件。ELF 文件由不同的节区（sections）组成，
+每个节区存储不同类型的数据或代码。例如，BPF 程序代码通常放在 .text 或 .bpf_prog 节区，
+映射定义放在 .maps 节区等。这个宏的作用就是将不同的 BPF 组件放置到 ELF 文件的相应节区中。
+
+"Section names are interpreted by libbpf depending on the context (BPF programs, BPF maps, extern variables, etc)."
+节区名称由 libbpf 根据上下文进行解释 (Section names are interpreted by 
+libbpf depending on the context): libbpf 是一个用于加载和管理 BPF 程序的库。
+当你使用 SEC("xdp") 定义一个 BPF 程序时，libbpf 会识别这个节区名称 xdp，并知道
+这是一个 XDP 类型的 BPF 程序，从而知道如何加载和附加它。类似地，SEC("maps") 表示一
+个 BPF 映射定义，SEC("license") 表示许可证信息。libbpf 依靠这些特定的节区名称来解析
+和理解 ELF 文件中包含的 BPF 组件。
+*/
+/* 也即最终是由libbpf根据内容进行解释是程序段还是map之类的 */
 #define SEC(NAME) __attribute__((section(NAME), used))
 
 #ifndef __always_inline

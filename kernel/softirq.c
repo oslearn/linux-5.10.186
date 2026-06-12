@@ -413,6 +413,7 @@ void irq_enter_rcu(void)
 		tick_irq_enter();
 		_local_bh_enable();
 	}
+	/* 中断入口，会在preempt_count中进行中断计数，标识处于中断上下文中 */
 	__irq_enter();
 }
 

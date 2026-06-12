@@ -339,15 +339,21 @@ extern void user_enable_block_step(struct task_struct *);
 #ifdef ARCH_HAS_USER_SINGLE_STEP_REPORT
 extern void user_single_step_report(struct pt_regs *regs);
 #else
+/* 除powerpc和x86均走该流程 */
+
+/* 单步调试 */
 static inline void user_single_step_report(struct pt_regs *regs)
 {
 	kernel_siginfo_t info;
 	clear_siginfo(&info);
+	/* 单步调试 信号值为5 */
 	info.si_signo = SIGTRAP;
 	info.si_errno = 0;
 	info.si_code = SI_USER;
+	/* 信号发送者的id为0 */
 	info.si_pid = 0;
 	info.si_uid = 0;
+	/* 发送信号到task */
 	force_sig_info(&info);
 }
 #endif

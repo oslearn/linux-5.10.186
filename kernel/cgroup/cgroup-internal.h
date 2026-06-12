@@ -92,6 +92,11 @@ struct cgroup_file_ctx {
  * which exists for each association and allows traversing the associations
  * from both sides.
  */
+/*
+ * 一个 cgroup 可以与多个 css_set 关联，因为不同的任务可能在不同层级（hierarchies）上属于不同的 cgroup。
+ * 反之，一个 css_set 也自然与多个 cgroup 相关联。
+ * 这种多对多（M:N）关系由以下的链接结构表示，该结构为每个关联关系而存在，并允许从双向遍历这些关联。
+ */
 struct cgrp_cset_link {
 	/* the cgroup and css_set this link associates */
 	struct cgroup		*cgrp;

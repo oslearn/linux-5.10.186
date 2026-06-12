@@ -88,6 +88,7 @@ union bpf_iter_link_info {
 };
 
 /* BPF syscall commands, see bpf(2) man-page for details. */
+/* bpf系统调用命令 */
 enum bpf_cmd {
 	BPF_MAP_CREATE,
 	BPF_MAP_LOOKUP_ELEM,
@@ -99,6 +100,8 @@ enum bpf_cmd {
 	BPF_OBJ_GET,
 	BPF_PROG_ATTACH,
 	BPF_PROG_DETACH,
+	/* 单元测试系统调用
+	其他版本中有如下定义：BPF_PROG_RUN = BPF_PROG_TEST_RUN, */
 	BPF_PROG_TEST_RUN,
 	BPF_PROG_GET_NEXT_ID,
 	BPF_MAP_GET_NEXT_ID,
@@ -480,6 +483,7 @@ struct bpf_stack_build_id {
 
 #define BPF_OBJ_NAME_LEN 16U
 
+/* bpf属性信息 在进行系统调用时传递信息到内核态 */
 union bpf_attr {
 	struct { /* anonymous struct used by BPF_MAP_CREATE command */
 		__u32	map_type;	/* one of enum bpf_map_type */

@@ -16,6 +16,7 @@ void test_raw_tp_test_run(void)
 	struct test_raw_tp_test_run *skel;
 	char buf[] = "new_name";
 	bool *online = NULL;
+	/* 定义并初始化 struct bpf_test_run_opts结构体 */
 	DECLARE_LIBBPF_OPTS(bpf_test_run_opts, opts,
 			    .ctx_in = args,
 			    .ctx_size_in = sizeof(args),
@@ -27,10 +28,12 @@ void test_raw_tp_test_run(void)
 	if (CHECK(err, "parse_cpu_mask_file", "err %d\n", err))
 		return;
 
+	/* 加载测试bpf程序 */
 	skel = test_raw_tp_test_run__open_and_load();
 	if (CHECK(!skel, "skel_open", "failed to open skeleton\n"))
 		goto cleanup;
 
+	/* attach */
 	err = test_raw_tp_test_run__attach(skel);
 	if (CHECK(err, "skel_attach", "skeleton attach failed: %d\n", err))
 		goto cleanup;
@@ -39,14 +42,18 @@ void test_raw_tp_test_run(void)
 	if (CHECK(comm_fd < 0, "open /proc/self/comm", "err %d\n", errno))
 		goto cleanup;
 
+/* 通过正常的操作流程进行修改文件名，触发测试程序 */
 	err = write(comm_fd, buf, sizeof(buf));
 	CHECK(err < 0, "task rename", "err %d", errno);
 
+	/* 检查count的值是否增加，也即目标bpf测试程序是否运行 */
 	CHECK(skel->bss->count == 0, "check_count", "didn't increase\n");
 	CHECK(skel->data->on_cpu != 0xffffffff, "check_on_cpu", "got wrong value\n");
 
+/* 通过直接注入的方式进行测试 */
 	prog_fd = bpf_program__fd(skel->progs.rename);
 	test_attr.prog_fd = prog_fd;
+	/* 通过ctx传入的测试数据 */
 	test_attr.ctx_in = args;
 	test_attr.ctx_size_in = sizeof(__u64);
 
@@ -63,10 +70,12 @@ void test_raw_tp_test_run(void)
 		if (!online[i])
 			continue;
 
+		/* 指定运行测试程序的cpu */
 		opts.cpu = i;
 		opts.retval = 0;
 		err = bpf_prog_test_run_opts(prog_fd, &opts);
 		CHECK(err < 0, "test_run_opts", "err %d\n", errno);
+		/* 检查cpu值 */
 		CHECK(skel->data->on_cpu != i, "check_on_cpu",
 		      "expect %d got %d\n", i, skel->data->on_cpu);
 		CHECK(opts.retval != expected_retval,

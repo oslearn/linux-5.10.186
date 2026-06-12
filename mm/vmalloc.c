@@ -1555,7 +1555,7 @@ static void free_unmap_vmap_area(struct vmap_area *va)
 	if (debug_pagealloc_enabled_static())
 		flush_tlb_kernel_range(va->va_start, va->va_end);
 
-	/* 从busy红黑树中删除指定va，并将该va加入到purge红黑树中 */
+	/* 从busy红黑树中删除指定va，并将该va加入到purge红黑树中  延迟释放 */
 	free_vmap_area_noflush(va);
 }
 

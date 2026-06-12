@@ -208,6 +208,11 @@ struct obj_cgroup {
  * statistics based on the statistics developed by Rik Van Riel for clock-pro,
  * to help the administrator determine what knobs to tune.
  */
+/*
+ * 内存控制器的数据结构。该内存控制器同时管理每个 cgroup 的页面缓存（page cache）和常驻集大小（RSS）。
+ * 我们最终希望基于 Rik Van Riel 为 clock-pro 算法开发的统计信息来提供统计数据，
+ * 以帮助管理员确定需要调整哪些参数（knobs）。
+ */
 struct mem_cgroup {
 	struct cgroup_subsys_state css;
 
@@ -404,6 +409,64 @@ static inline void mem_cgroup_protection(struct mem_cgroup *root,
 	 * is possible and reclaiming B would be violating the protection.
 	 *
 	 */
+/*
+ * 针对定向回收（targeted reclaim），不应用任何回收保护机制。
+ * 我们在此对这一特定情况进行特殊处理，因为 mem_cgroup_protected 的计算逻辑
+ * 不够健壮，无法在面对具有不同回收目标的并行回收器时，
+ * 为计算出的有效值（effective values）保持保护不变量。
+ *
+ * 这对于叶子层级的 memcg（tail memcgs，即那些在 LRU 链表上有页面的 cgroup）
+ * 来说尤其是一个问题：它们希望在定向回收时有效值为 0，
+ * 而在外部回收时则希望是另一个不同的值。
+ *
+ * 示例：
+ * 假设全局回收和 A 的定向回收并行进行：
+ *  |
+ *  A (low=2G, usage = 3G, max = 3G, children_low_usage = 1.5G)
+ *  |\
+ *  | C (low = 1G, usage = 2.5G)
+ *  B (low = 1G, usage = 0.5G)
+ *
+ * 对于全局回收：
+ * A.elow = A.low
+ * B.elow = min(B.usage, B.low)  （因为 children_low_usage <= A.elow）
+ * C.elow = min(C.usage, C.low)
+ *
+ * 随着有效值的重置，对于 A 的定向回收：
+ * A.elow = 0
+ * B.elow = B.low
+ * C.elow = C.low
+ *
+ * 如果全局回收与 A 的回收发生竞态条件，那么
+ * 可能出现 B.elow = C.elow = 0 的情况（因为 children_low_usage > A.elow），
+ * 此时回收 B 将违反保护机制。
+ *
+ */
+/* 
+Targeted Reclaim (定向回收)：
+	指直接针对某个特定 cgroup 发起的内存回收（例如该 cgroup 触发了 memory.high或 memory.max限制）。与之相对的是 Global Reclaim (全局回收)，即由系统整体内存压力（如 kswapd）触发的回收。
+
+Reclaim Protection (回收保护)：
+	指 memory.low 和 memory.min 机制。内核在回收时会尽量避开使用量低于这些阈值的 cgroup。
+
+Effective Values (有效值, e.g., elow)：
+	由于 memory.low 是层级继承的，子 cgroup 的实际保护水位（effective low）不仅取决于自己的设置，还取决于父 cgroup 的状态和兄弟 cgroup 的使用情况。内核需要动态计算这个“有效”的保护阈值。
+
+The Problem (核心问题)：
+
+	竞态条件 (Race Condition)：当两个不同的回收器同时工作时（一个是全局回收器，一个是针对 cgroup A 的定向回收器），它们对“有效保护值”的计算可能不一致。
+	叶子节点 (Tail memcgs)：指没有子节点、实际承载用户页面（在 LRU 上）的 cgroup（如示例中的 B 和 C）。
+	矛盾：
+		对于 A 的定向回收：A 自己超限了，所以 A 的保护应该失效 (A.elow = 0)，以便回收 A 内部的页面。此时，A 的子节点 B 和 C 应该恢复它们原本的保护 (B.elow = B.low)。
+		对于 全局回收：A 可能还没完全超限或者从全局角度看 A 仍受保护，因此 A.elow = A.low。这会导致子节点 B 和 C 的有效保护值被压缩（因为父级占用了配额）。
+	风险：如果全局回收器看到 A.elow 很高，它可能认为 B 和 C 也被严格保护；但如果此时 A 的定向回收器将 A.elow 设为 0，全局回收器可能会误判，导致本应受保护的 B 被错误地回收。
+
+The Solution (解决方案)：
+	注释开头提到：“There is no reclaim protection applied to a targeted reclaim.”
+	为了避免上述复杂的竞态和计算不一致，内核采取了一个简单粗暴的策略：如果是定向回收（即该 cgroup 自己触发的回收），直接忽略所有 low/min 保护。这意味着一旦你触发了自己的回收限制，你的所有页面（包括受保护的）都可能被回收，不再享受 memory.low 的优待。这简化了逻辑，避免了并行回收时的保护冲突。
+*/
+
+	/* 定向回收（即该 cgroup 自己触发的回收），直接忽略所有 low/min 保护 */
 	if (root == memcg)
 		return;
 

@@ -2166,6 +2166,30 @@ static struct page *alloc_page_interleave(gfp_t gfp, unsigned order,
  *	all allocations for pages that will be mapped into user space. Returns
  *	NULL when no page can be allocated.
  */
+/**
+ * 	alloc_pages_vma	- 为虚拟内存区域 (VMA) 分配page。
+ *
+ * 	@gfp:
+ *      %GFP_USER    用户空间分配。
+ *      %GFP_KERNEL  内核空间分配。
+ *      %GFP_HIGHMEM 高端内存/用户空间分配。
+ *      %GFP_FS      分配过程中不应回调文件系统（避免死锁）。
+ *      %GFP_ATOMIC  原子分配，不可睡眠。
+ *
+ *	@order: GFP 分配的阶数（即分配 2^order 个连续页面）。
+ * 	@vma:  指向 VMA 的指针；如果不可用，则为 NULL。
+ *	@addr: 分配的虚拟地址。必须位于 VMA 范围内。
+ *	@node: 首选的 NUMA 节点（受策略约束）。
+ *	@hugepage: 针对大页分配，如果可能，仅尝试在首选节点上分配。
+ *
+ * 	此函数从内核页面池中分配页面，并应用与 VMA 或当前进程关联的
+ * 	NUMA（非统一内存访问）策略。
+ * 	当 VMA 不为 NULL 时，调用者必须持有该 VMA 所属 mm_struct 的
+ * 	mmap_lock 读锁，以防止 VMA 被释放或修改。
+ * 	所有将要映射到用户空间的页面分配都应使用此函数。
+ * 	如果无法分配页面，则返回 NULL。
+ */
+
 struct page *
 alloc_pages_vma(gfp_t gfp, int order, struct vm_area_struct *vma,
 		unsigned long addr, int node, bool hugepage)
@@ -2218,6 +2242,13 @@ alloc_pages_vma(gfp_t gfp, int order, struct vm_area_struct *vma,
 			 * to prefer hugepage backing, retry allowing remote
 			 * memory with both reclaim and compact as well.
 			 */
+/*
+ * 如果透明大页分配被配置为始终进行同步内存规整（compaction），
+ * 或者该 VMA 已通过 madvise 建议优先使用大页支持，
+ * 则进行重试，并允许从远程节点分配内存，同时启用内存回收（reclaim）
+ * 和内存规整（compaction）。
+ */
+
 			if (!page && (gfp & __GFP_DIRECT_RECLAIM))
 				page = __alloc_pages_nodemask(gfp, order,
 							hpage_node, nmask);

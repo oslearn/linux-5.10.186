@@ -355,6 +355,12 @@ void __iomem *acpi_os_ioremap(acpi_physical_address phys, acpi_size size)
  * Used by KVM and the arch do_sea handler.
  * @regs may be NULL when called from process context.
  */
+/* 
+将同步外部中止（SEA）纳入固件优先（firmware-first）通知机制处理。
+
+供 KVM 与架构层 do_sea 异常处理函数调用。
+注：当从进程上下文调用时，@regs 参数可能为 NULL。
+*/
 int apei_claim_sea(struct pt_regs *regs)
 {
 	int err = -ENOENT;

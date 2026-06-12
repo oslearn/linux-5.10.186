@@ -313,9 +313,11 @@ u64 ring_buffer_event_time_stamp(struct ring_buffer_event *event)
 /* Missed count stored at end */
 #define RB_MISSED_STORED	(1 << 30)
 
+/* 实际保存数据的page */
 struct buffer_data_page {
 	u64		 time_stamp;	/* page time stamp */
 	local_t		 commit;	/* write committed index */
+	/* 保存实际的event */
 	unsigned char	 data[] RB_ALIGN_DATA;	/* data of buffer page */
 };
 
@@ -328,11 +330,13 @@ struct buffer_data_page {
  * lockless.
  */
 struct buffer_page {
+	/* 管理所有的buffer page */
 	struct list_head list;		/* list of buffer pages */
 	local_t		 write;		/* index for next write */
 	unsigned	 read;		/* index for next read */
 	local_t		 entries;	/* entries on this page */
 	unsigned long	 real_end;	/* real end of data */
+	/* 实际的数据页 也即实际的page */
 	struct buffer_data_page *page;	/* Actual data page */
 };
 
@@ -503,9 +507,12 @@ struct ring_buffer_per_cpu {
 	unsigned long			nr_pages;
 	unsigned int			current_context;
 	struct list_head		*pages;
+	/* 分配的pages中的起始与计数page指针 */
 	struct buffer_page		*head_page;	/* read from head */
 	struct buffer_page		*tail_page;	/* write to tail */
+	/* 写确认 */
 	struct buffer_page		*commit_page;	/* committed pages */
+	/* 指向一个独立的page 支持reader方式的读操作 */
 	struct buffer_page		*reader_page;
 	unsigned long			lost_events;
 	unsigned long			last_overrun;
@@ -536,6 +543,7 @@ struct ring_buffer_per_cpu {
 	struct rb_irq_work		irq_work;
 };
 
+/* ringbuffer的顶级数据结构 */
 struct trace_buffer {
 	unsigned			flags;
 	int				cpus;
@@ -546,6 +554,7 @@ struct trace_buffer {
 
 	struct mutex			mutex;
 
+	/* 每个cpu的buffer指针数组，空间动态分配 */
 	struct ring_buffer_per_cpu	**buffers;
 
 	struct hlist_node		node;
@@ -1239,6 +1248,7 @@ static void rb_head_page_activate(struct ring_buffer_per_cpu *cpu_buffer)
 	/*
 	 * Set the previous list pointer to have the HEAD flag.
 	 */
+	/* 在第一个page中设置head 标识 */
 	rb_set_list_to_head(cpu_buffer, head->list.prev);
 }
 
@@ -1519,9 +1529,11 @@ static int __rb_allocate_pages(long nr_pages, struct list_head *pages, int cpu)
 	 */
 	if (user_thread)
 		set_current_oom_origin();
+	/* 分配指定个数的page */
 	for (i = 0; i < nr_pages; i++) {
 		struct page *page;
 
+		/* 为每个page先分配struct buffer_page结构体 */
 		bpage = kzalloc_node(ALIGN(sizeof(*bpage), cache_line_size()),
 				    mflags, cpu_to_node(cpu));
 		if (!bpage)
@@ -1554,6 +1566,7 @@ free_pages:
 	return -ENOMEM;
 }
 
+/* 为cpu_buffer分配指定个数nr_pages的page */
 static int rb_allocate_pages(struct ring_buffer_per_cpu *cpu_buffer,
 			     unsigned long nr_pages)
 {
@@ -1579,6 +1592,7 @@ static int rb_allocate_pages(struct ring_buffer_per_cpu *cpu_buffer,
 	return 0;
 }
 
+/* 为指定cpu分配nr_pages个page空间 */
 static struct ring_buffer_per_cpu *
 rb_allocate_cpu_buffer(struct trace_buffer *buffer, long nr_pages, int cpu)
 {
@@ -1587,6 +1601,7 @@ rb_allocate_cpu_buffer(struct trace_buffer *buffer, long nr_pages, int cpu)
 	struct page *page;
 	int ret;
 
+	/* 分配struct ring_buffer_per_cpu空间 */
 	cpu_buffer = kzalloc_node(ALIGN(sizeof(*cpu_buffer), cache_line_size()),
 				  GFP_KERNEL, cpu_to_node(cpu));
 	if (!cpu_buffer)
@@ -1603,6 +1618,7 @@ rb_allocate_cpu_buffer(struct trace_buffer *buffer, long nr_pages, int cpu)
 	init_waitqueue_head(&cpu_buffer->irq_work.waiters);
 	init_waitqueue_head(&cpu_buffer->irq_work.full_waiters);
 
+	/* 分配struct buffer_page 结构体空间 */
 	bpage = kzalloc_node(ALIGN(sizeof(*bpage), cache_line_size()),
 			    GFP_KERNEL, cpu_to_node(cpu));
 	if (!bpage)
@@ -1620,6 +1636,7 @@ rb_allocate_cpu_buffer(struct trace_buffer *buffer, long nr_pages, int cpu)
 	INIT_LIST_HEAD(&cpu_buffer->reader_page->list);
 	INIT_LIST_HEAD(&cpu_buffer->new_pages);
 
+	/* 分配指定nr_pages数量的page，保存到->pages中 */
 	ret = rb_allocate_pages(cpu_buffer, nr_pages);
 	if (ret < 0)
 		goto fail_free_reader;
@@ -1674,6 +1691,16 @@ static void rb_free_cpu_buffer(struct ring_buffer_per_cpu *cpu_buffer)
  * when the buffer wraps. If this flag is not set, the buffer will
  * drop data when the tail hits the head.
  */
+/**
+ * __ring_buffer_alloc - 分配一个新的环形缓冲区
+ * @size: 每个 CPU 所需的环形缓冲区大小（以字节为单位）。
+ * @flags: 为环形缓冲区设置的属性标志。
+ * @key: 环形缓冲区读取器锁的键（reader_lock_key）。
+ *
+ * 当前唯一可用的flags是 RB_FL_OVERWRITE 标志。
+ * 这个标志意味着当缓冲区回绕时，它将覆盖旧数据。
+ * 如果没有设置这个标志，当尾部追上头部时，缓冲区将丢弃新数据。
+ */
 struct trace_buffer *__ring_buffer_alloc(unsigned long size, unsigned flags,
 					struct lock_class_key *key)
 {
@@ -1684,6 +1711,7 @@ struct trace_buffer *__ring_buffer_alloc(unsigned long size, unsigned flags,
 	int ret;
 
 	/* keep it in its own cache line */
+	/* 分配结构体空间 */
 	buffer = kzalloc(ALIGN(sizeof(*buffer), cache_line_size()),
 			 GFP_KERNEL);
 	if (!buffer)
@@ -1712,12 +1740,15 @@ struct trace_buffer *__ring_buffer_alloc(unsigned long size, unsigned flags,
 	if (!buffer->buffers)
 		goto fail_free_cpumask;
 
+	/* 获取当前cpu id */
 	cpu = raw_smp_processor_id();
 	cpumask_set_cpu(cpu, buffer->cpumask);
+	/* 为每个cpu分配ringbuffer */
 	buffer->buffers[cpu] = rb_allocate_cpu_buffer(buffer, nr_pages, cpu);
 	if (!buffer->buffers[cpu])
 		goto fail_free_buffers;
 
+	/* 热补丁相关，支持cpu热插拔？ */
 	ret = cpuhp_state_add_instance(CPUHP_TRACE_RB_PREPARE, &buffer->node);
 	if (ret < 0)
 		goto fail_free_buffers;
@@ -3246,6 +3277,7 @@ void ring_buffer_nest_end(struct trace_buffer *buffer)
  *
  * Must be paired with ring_buffer_lock_reserve.
  */
+/* 提交数据 */
 int ring_buffer_unlock_commit(struct trace_buffer *buffer,
 			      struct ring_buffer_event *event)
 {

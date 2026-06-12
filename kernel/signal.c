@@ -210,6 +210,7 @@ void calculate_sigpending(void)
 	(sigmask(SIGSEGV) | sigmask(SIGBUS) | sigmask(SIGILL) | \
 	 sigmask(SIGTRAP) | sigmask(SIGFPE) | sigmask(SIGSYS))
 
+/* 获取下一个待处理的信号 其中同步信号优先处理 */
 int next_signal(struct sigpending *pending, sigset_t *mask)
 {
 	unsigned long i, *s, *m, x;
@@ -222,6 +223,7 @@ int next_signal(struct sigpending *pending, sigset_t *mask)
 	 * Handle the first word specially: it contains the
 	 * synchronous signals that need to be dequeued first.
 	 */
+	/* 同步信号优先处理 */
 	x = *s &~ *m;
 	if (x) {
 		if (x & SYNCHRONOUS_MASK)
@@ -414,6 +416,7 @@ void task_join_group_stop(struct task_struct *task)
  * - this may be called without locks if and only if t == current, otherwise an
  *   appropriate lock must be held to stop the target task from exiting
  */
+/* 为指定信号分配信号队列记录 */
 static struct sigqueue *
 __sigqueue_alloc(int sig, struct task_struct *t, gfp_t flags, int override_rlimit)
 {
@@ -437,8 +440,10 @@ __sigqueue_alloc(int sig, struct task_struct *t, gfp_t flags, int override_rlimi
 	rcu_read_unlock();
 
 	if (override_rlimit || likely(sigpending <= task_rlimit(t, RLIMIT_SIGPENDING))) {
+		/* 从slab中分配结构体 */
 		q = kmem_cache_alloc(sigqueue_cachep, flags);
 	} else {
+		/* 空间分配失败，则打印丢弃该信号 */
 		print_dropped_signal(sig);
 	}
 
@@ -637,6 +642,7 @@ static int __dequeue_signal(struct sigpending *pending, sigset_t *mask,
  *
  * All callers have to hold the siglock.
  */
+/* 从信号队列中出队一个待处理的信号 */
 int dequeue_signal(struct task_struct *tsk, sigset_t *mask, kernel_siginfo_t *info)
 {
 	bool resched_timer = false;
@@ -645,8 +651,10 @@ int dequeue_signal(struct task_struct *tsk, sigset_t *mask, kernel_siginfo_t *in
 	/* We only dequeue private signals from ourselves, we don't let
 	 * signalfd steal them
 	 */
+	/* 优先私有信号 */
 	signr = __dequeue_signal(&tsk->pending, mask, info, &resched_timer);
 	if (!signr) {
+		/* 其次处理共享信号 */
 		signr = __dequeue_signal(&tsk->signal->shared_pending,
 					 mask, info, &resched_timer);
 #ifdef CONFIG_POSIX_TIMERS
@@ -676,6 +684,7 @@ int dequeue_signal(struct task_struct *tsk, sigset_t *mask, kernel_siginfo_t *in
 #endif
 	}
 
+	/* 更新信号pending标识 */
 	recalc_sigpending();
 	if (!signr)
 		return 0;
@@ -1119,6 +1128,7 @@ static int __send_signal(int sig, struct kernel_siginfo *info, struct task_struc
 		goto ret;
 
 	/* 获取该信号目标任务所对应的pending */
+	/* 私有信号：task_struct->pending  共享信号(线程组)：t->signal_struct->shared_pending */
 	pending = (type != PIDTYPE_PID) ? &t->signal->shared_pending : &t->pending;
 	/*
 	 * Short-circuit ignored signals and support queuing
@@ -1126,7 +1136,7 @@ static int __send_signal(int sig, struct kernel_siginfo *info, struct task_struc
 	 * detailed information about the cause of the signal.
 	 */
 	result = TRACE_SIGNAL_ALREADY_PENDING;
-	/* 如果为传统信号且已经在signal中设置了，则返回ture */
+	/* 如果为传统信号且已经在signal中设置了，则返回ture 这里进行了信号丢弃 */
 	if (legacy_queue(pending, sig))
 		goto ret;
 
@@ -1152,10 +1162,12 @@ static int __send_signal(int sig, struct kernel_siginfo *info, struct task_struc
 		不允许以 EAGAIN 失败，我们只需确保至少一个信号被传递，并且不传递信息结构体。
 	*/
 	if (sig < SIGRTMIN)
+		/* 判断是否指定了si */
 		override_rlimit = (is_si_special(info) || info->si_code >= 0);
 	else
 		override_rlimit = 0;
 
+	/* 为指定信号分配队列节点结构体，该节点最终会加入到pending队列中 */
 	q = __sigqueue_alloc(sig, t, GFP_ATOMIC, override_rlimit);
 	if (q) {
 		list_add_tail(&q->list, &pending->list);
@@ -1177,7 +1189,9 @@ static int __send_signal(int sig, struct kernel_siginfo *info, struct task_struc
 			clear_siginfo(&q->info);
 			q->info.si_signo = sig;
 			q->info.si_errno = 0;
+			/* 也即内核产生的 */
 			q->info.si_code = SI_KERNEL;
+			/* 默认为NULL */
 			q->info.si_pid = 0;
 			q->info.si_uid = 0;
 			break;
@@ -1376,10 +1390,14 @@ force_sig_info_to_task(struct kernel_siginfo *info, struct task_struct *t)
 	int sig = info->si_signo;
 
 	spin_lock_irqsave(&t->sighand->siglock, flags);
+	/* 获取信号处理函数 */
 	action = &t->sighand->action[sig-1];
+	/* 该信号的默认处理函数是否为是否忽略该信号 */
 	ignored = action->sa.sa_handler == SIG_IGN;
+	/* 该信号是否为该task的阻塞信号 */
 	blocked = sigismember(&t->blocked, sig);
 	if (blocked || ignored) {
+		/* 设置采用默认处理方式 */
 		action->sa.sa_handler = SIG_DFL;
 		if (blocked) {
 			sigdelset(&t->blocked, sig);
@@ -1392,6 +1410,7 @@ force_sig_info_to_task(struct kernel_siginfo *info, struct task_struct *t)
 	 */
 	if (action->sa.sa_handler == SIG_DFL && !t->ptrace)
 		t->signal->flags &= ~SIGNAL_UNKILLABLE;
+	/* 发送信号 */
 	ret = send_signal(sig, info, t, PIDTYPE_PID);
 	spin_unlock_irqrestore(&t->sighand->siglock, flags);
 
@@ -1711,6 +1730,7 @@ void force_sigsegv(int sig)
 	force_sig(SIGSEGV);
 }
 
+/* sigfpe,sigtrap */
 int force_sig_fault_to_task(int sig, int code, void __user *addr
 	___ARCH_SI_TRAPNO(int trapno)
 	___ARCH_SI_IA64(int imm, unsigned int flags, unsigned long isr)
@@ -1839,6 +1859,7 @@ int force_sig_ptrace_errno_trap(int errno, void __user *addr)
 	return force_sig_info(&info);
 }
 
+/* 在tty中，线路规程中匹配到终止字符，则调用 */
 int kill_pgrp(struct pid *pid, int sig, int priv)
 {
 	int ret;
@@ -2026,13 +2047,18 @@ bool do_notify_parent(struct task_struct *tsk, int sig)
 	info.si_utime = nsec_to_clock_t(utime + tsk->signal->utime);
 	info.si_stime = nsec_to_clock_t(stime + tsk->signal->stime);
 
+	/* 如果低7bit不为0，则说明该进程是因为信号而终止的，该值为对应的信号值 */
 	info.si_status = tsk->exit_code & 0x7f;
+	/* 第7bit标识是否产生了coredump文件 */
 	if (tsk->exit_code & 0x80)
 		info.si_code = CLD_DUMPED;
 	else if (tsk->exit_code & 0x7f)
+		/* 标识该进程是被信号杀死的 */
 		info.si_code = CLD_KILLED;
 	else {
+		/* 标识进程正常退出 */
 		info.si_code = CLD_EXITED;
+		/* 保存进程退出的状态码 也即return 的值 */
 		info.si_status = tsk->exit_code >> 8;
 	}
 
@@ -2064,6 +2090,7 @@ bool do_notify_parent(struct task_struct *tsk, int sig)
 	 * Send with __send_signal as si_pid and si_uid are in the
 	 * parent's namespaces.
 	 */
+	/* 发送信号给parent并唤醒parent */
 	if (valid_signal(sig) && sig)
 		__send_signal(sig, &info, tsk->parent, PIDTYPE_TGID, false);
 	__wake_up_parent(tsk, tsk->parent);
@@ -2585,6 +2612,7 @@ static int ptrace_signal(int signr, kernel_siginfo_t *info)
 }
 
 /* 获取当前任务待处理的信号 */
+/* 对当前任务的pending信号进行检查，是否存在自定义的信号处理，存在则返回true */
 bool get_signal(struct ksignal *ksig)
 {
 	struct sighand_struct *sighand = current->sighand;
@@ -2592,6 +2620,7 @@ bool get_signal(struct ksignal *ksig)
 	int signr;
 
 	if (unlikely(current->task_works))
+		/* 执行当前task的所有work */
 		task_work_run();
 
 	/*
@@ -2599,6 +2628,10 @@ bool get_signal(struct ksignal *ksig)
 	 * that the arch handlers don't all have to do it. If we get here
 	 * without TIF_SIGPENDING, just exit after running signal work.
 	 */
+	/* 
+	 * 针对非通用架构，此处统一检查 TIF_NOTIFY_SIGNAL，以避免各架构处理程序重复实现。
+	 * 若进入此路径时未置位 TIF_SIGPENDING，则在执行完信号通知工作后直接返回。
+	*/
 	if (!IS_ENABLED(CONFIG_GENERIC_ENTRY)) {
 		if (test_thread_flag(TIF_NOTIFY_SIGNAL))
 			tracehook_notify_signal();
@@ -2624,6 +2657,7 @@ relock:
 	 * we should notify the parent, prepare_signal(SIGCONT) encodes
 	 * the CLD_ si_code into SIGNAL_CLD_MASK bits.
 	 */
+	/* 处理进程组停止、继续的通知 */
 	if (unlikely(signal->flags & SIGNAL_CLD_MASK)) {
 		int why;
 
@@ -2644,6 +2678,7 @@ relock:
 		 * the ptracer of the group leader too unless it's gonna be
 		 * a duplicate.
 		 */
+		/* 通知父进程 */
 		read_lock(&tasklist_lock);
 		do_notify_parent_cldstop(current, false, why);
 
@@ -2656,9 +2691,11 @@ relock:
 	}
 
 	/* Has this task already been marked for death? */
+	/* 检查进程组退出？ 检查进程是否已经被标记为死亡 */
 	if (signal_group_exit(signal)) {
 		ksig->info.si_signo = signr = SIGKILL;
 		sigdelset(&current->pending.signal, SIGKILL);
+		/* trace信号处理 */
 		trace_signal_deliver(SIGKILL, SEND_SIG_NOINFO,
 				&sighand->action[SIGKILL - 1]);
 		recalc_sigpending();
@@ -2669,6 +2706,7 @@ relock:
 	/* 信号处理流程 */
 		struct k_sigaction *ka;
 
+		/* 处理stop信号 */
 		if (unlikely(current->jobctl & JOBCTL_STOP_PENDING) &&
 		    do_signal_stop(0))
 			goto relock;
@@ -2700,11 +2738,11 @@ relock:
 		 * so that the instruction pointer in the signal stack
 		 * frame points to the faulting instruction.
 		 */
-		/* 优先获取可靠信号 */
+		/* 优先获取可靠/同步信号 */
 		signr = dequeue_synchronous_signal(&ksig->info);
 		if (!signr)
 			/* 可靠信号为NULL，则获取非可靠信号 */
-			/* LQ：这里传入了当前进程的阻塞列表，是否可靠信号不能被阻塞么？因为可靠信号没有传递该条件 */
+			/* LQ：这里传入了当前进程的阻塞列表，是可靠信号不能被阻塞么？因为可靠信号没有传递该条件 */
 			signr = dequeue_signal(current, &current->blocked, &ksig->info);
 
 		if (!signr)
@@ -2727,7 +2765,7 @@ relock:
 			continue;
 		if (ka->sa.sa_handler != SIG_DFL) {
 			/* Run the handler.  */
-			/* 保存到参数中进行返回 */
+			/* 用户自定义处理函数，保存到参数中进行返回 */
 			ksig->ka = *ka;
 
 			/* 如果信号设置了单次模式，则恢复为默认处理函数 */
@@ -2761,6 +2799,7 @@ relock:
 		请注意，如果全局init进程或容器的init进程在此处看到一个sig_kernel_only()信号，
 		则该信号必定是内部生成的，或者来自一个祖先命名空间。在这两种情况下，该信号都不能被丢弃。
 		*/
+		/* 判断信号是否可以忽略，kill和stop不可忽略 */
 		if (unlikely(signal->flags & SIGNAL_UNKILLABLE) &&
 				!sig_kernel_only(signr))
 			continue;
@@ -2875,6 +2914,15 @@ out:
  * is always blocked, and the signal itself is blocked unless %SA_NODEFER
  * is set in @ksig->ka.sa.sa_flags.  Tracing is notified.
  */
+/* 
+* signal_delivered -
+* @ksig:		内核信号结构体
+* @stepping:		如果调试器正在使用单步执行或块步执行，则为非零值
+*
+* 当信号成功交付后，应调用此函数。它会相应地更新被阻塞的信号集（@ksig->ka.sa.sa_mask 中
+指定的信号始终会被阻塞；除非在 @ksig->ka.sa.sa_flags 中设置了 %SA_NODEFER 标志，
+否则该信号本身也会被阻塞）。同时，会通知追踪子系统。
+*/
 static void signal_delivered(struct ksignal *ksig, int stepping)
 {
 	sigset_t blocked;
@@ -3019,6 +3067,7 @@ static void __set_task_blocked(struct task_struct *tsk, const sigset_t *newset)
  * It is wrong to change ->blocked directly, this helper should be used
  * to ensure the process can't miss a shared signal we are going to block.
  */
+/* 更改当前进程（current）的 blocked 信号掩码 */
 void set_current_blocked(sigset_t *newset)
 {
 	sigdelsetmask(newset, sigmask(SIGKILL) | sigmask(SIGSTOP));
@@ -3251,20 +3300,25 @@ static const struct {
 	[SIGSYS]  = { NSIGSYS,  SIL_SYS },
 };
 
+/* 是否能够获得siginfo的具体布局 */
 static bool known_siginfo_layout(unsigned sig, int si_code)
 {
 	if (si_code == SI_KERNEL)
 		return true;
+	/* 也即大于0 */
 	else if ((si_code > SI_USER)) {
 		if (sig_specific_sicodes(sig)) {
+			/* si_code具有具体的含义 */
 			if (si_code <= sig_sicodes[sig].limit)
 				return true;
 		}
 		else if (si_code <= NSIGPOLL)
 			return true;
 	}
+	/* si_code小于0  也即-1~-7 */
 	else if (si_code >= SI_DETHREAD)
 		return true;
+	/* -60 */
 	else if (si_code == SI_ASYNCNL)
 		return true;
 	return false;
@@ -4194,9 +4248,27 @@ int restore_altstack(const stack_t __user *uss)
 	return 0;
 }
 
+/* 
+保存栈上下文到信号帧：当内核准备调用用户的信号处理函数时，会构建一个用户态的信号上下文
+（如 ucontext_t 或 sigcontext）。该函数会将当前任务结构体中的 sas_ss_sp（备用栈指针）
+、sas_ss_size（备用栈大小）和 sas_ss_flags（栈状态标志）复制到信号帧中，使用户态能够
+感知当前的备用栈环境。
+
+保障 sigreturn 正确恢复：信号处理函数执行完毕后，会通过 sigreturn 系统调用返回。内核依赖
+此前保存的备用栈信息来精确恢复原始的栈指针与执行上下文，防止进程因栈状态错乱或越界而崩溃。
+
+支持用户态运行时与调试：将备用栈状态暴露给 glibc、调试器（如 GDB）或内存检测工具（如 ASan），
+使其能在信号处理函数内部安全地进行栈展开、上下文切换或内存分配。
+
+Signal Alternate Stack Stack Pointer（备用信号栈栈指针）：
+指向备用栈内存：当进程调用 sigaltstack() 系统调用申请一块专用内存作为备用栈时，内核会将该内存区域的起始地址保存在 sas_ss_sp 中。
+sas_ss_size：备用栈的大小，内核结合此值与 sas_ss_sp 计算栈的合法边界。
+sas_ss_flags：状态标志（如 SS_ONSTACK 表示当前已在备用栈上，SS_DISABLE 表示禁用备用栈），内核据此决定是否执行栈切换。
+*/
 int __save_altstack(stack_t __user *uss, unsigned long sp)
 {
 	struct task_struct *t = current;
+	/* 也即将当前信号栈的相关信息保存到进程中 */
 	int err = __put_user((void __user *)t->sas_ss_sp, &uss->ss_sp) |
 		__put_user(t->sas_ss_flags, &uss->ss_flags) |
 		__put_user(t->sas_ss_size, &uss->ss_size);

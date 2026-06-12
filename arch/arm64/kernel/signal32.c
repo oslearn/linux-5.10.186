@@ -235,6 +235,7 @@ COMPAT_SYSCALL_DEFINE0(sigreturn)
 	struct compat_sigframe __user *frame;
 
 	/* Always make any pending restarted system calls return -EINTR */
+	/* 始终使任何待处理的重启系统调用返回 -EINTR */
 	current->restart_block.fn = do_no_restart_syscall;
 
 	/*

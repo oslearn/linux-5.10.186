@@ -168,6 +168,10 @@ void machine_halt(void)
  * achieves this. When the system power is turned off, it will take all CPUs
  * with it.
  */
+/* 
+ * 关机操作仅要求辅助 CPU（Secondary CPUs）停止执行任何活动（包括执行任务和处理中断）。
+ * smp_send_stop() 函数即可实现这一目的。当系统电源关闭时，所有 CPU 都将随之停止工作。
+ */
 void machine_power_off(void)
 {
 	local_irq_disable();

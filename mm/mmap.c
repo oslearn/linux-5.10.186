@@ -2407,6 +2407,7 @@ find_vma_prev(struct mm_struct *mm, unsigned long addr,
  * update accounting. This is shared with both the
  * grow-up and grow-down cases.
  */
+/* 验证该栈增长是可接收的，并进行统计更新 */
 static int acct_stack_growth(struct vm_area_struct *vma,
 			     unsigned long size, unsigned long grow)
 {
@@ -2433,6 +2434,7 @@ static int acct_stack_growth(struct vm_area_struct *vma,
 	}
 
 	/* Check to ensure the stack will not grow into a hugetlb-only region */
+	/* 获取增长后的栈对应的vma的起始地址 */
 	new_start = (vma->vm_flags & VM_GROWSUP) ? vma->vm_start :
 			vma->vm_end - size;
 	if (is_hugepage_only_range(vma->vm_mm, new_start, size))
@@ -2542,7 +2544,7 @@ int expand_upwards(struct vm_area_struct *vma, unsigned long address)
 
 /*
  * vma is the first one with address < vma->vm_start.  Have to extend vma.
- * 栈向下生长，这里address小于vma->vm_start，也即当前vma并不是真实的改地址所在的vma,因此需要查找该地址对应的vma
+ * 栈向下生长，这里address小于vma->vm_start，也即当前vma并不是真实的该地址所在的vma,因此需要查找该地址对应的vma
  */
 int expand_downwards(struct vm_area_struct *vma,
 				   unsigned long address)
@@ -2553,6 +2555,7 @@ int expand_downwards(struct vm_area_struct *vma,
 
 	address &= PAGE_MASK;
 	/* 小于了最小地址，返回权限错误 */
+	/* 这里应该是都增长到了堆空间中 */
 	if (address < mmap_min_addr)
 		return -EPERM;
 
@@ -2582,10 +2585,13 @@ int expand_downwards(struct vm_area_struct *vma,
 	anon_vma_lock_write(vma->anon_vma);
 
 	/* Somebody else might have raced and expanded it already */
+	/* 检查指定地址是否小于该vma的起始地址 */
 	if (address < vma->vm_start) {
+		/* 也即需要进行扩容 */
 		unsigned long size, grow;
 
 		size = vma->vm_end - address;
+		/* 要增长的page数 */
 		grow = (vma->vm_start - address) >> PAGE_SHIFT;
 
 		error = -ENOMEM;
@@ -2612,12 +2618,14 @@ int expand_downwards(struct vm_area_struct *vma,
 					mm->locked_vm += grow;
 				vm_stat_account(mm, vma->vm_flags, grow);
 				anon_vma_interval_tree_pre_update_vma(vma);
+				/* 栈所在vma新的起始地址 */
 				vma->vm_start = address;
 				vma->vm_pgoff -= grow;
 				anon_vma_interval_tree_post_update_vma(vma);
 				vma_gap_update(vma);
 				spin_unlock(&mm->page_table_lock);
 
+				/* perf事件记录 */
 				perf_event_mmap(vma);
 			}
 		}
@@ -2629,6 +2637,7 @@ int expand_downwards(struct vm_area_struct *vma,
 }
 
 /* enforced gap between the expanding stack and other mappings. */
+/* 栈动态扩展区域与其他内存映射之间强制保留的保护间隙。 */
 unsigned long stack_guard_gap = 256UL<<PAGE_SHIFT;
 
 static int __init cmdline_parse_stack_guard_gap(char *p)

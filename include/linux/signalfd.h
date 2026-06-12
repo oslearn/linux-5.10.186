@@ -12,12 +12,15 @@
 #include <linux/sched/signal.h>
 
 #ifdef CONFIG_SIGNALFD
+/* 支持基于文件描述符接收信号？ */
 
 /*
  * Deliver the signal to listening signalfd.
  */
 static inline void signalfd_notify(struct task_struct *tsk, int sig)
 {
+	/* 激活该task的等待处理信号的队列
+	队列不为null，则唤醒 */
 	if (unlikely(waitqueue_active(&tsk->sighand->signalfd_wqh)))
 		wake_up(&tsk->sighand->signalfd_wqh);
 }

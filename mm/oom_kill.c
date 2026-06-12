@@ -132,6 +132,8 @@ static bool oom_cpuset_eligible(struct task_struct *tsk, struct oom_control *oc)
  * pointer.  Return p, or any of its subthreads with a valid ->mm, with
  * task_lock() held.
  */
+/* 进程 p 可能在退出时或通过 kthread_use_mm() 分离了自己的 ->mm，但它的一个或多
+个子线程可能仍然拥有一个有效的指针。返回 p，或者它的任何拥有有效 ->mm 的子线程，并持有 task_lock()。 */
 struct task_struct *find_lock_task_mm(struct task_struct *p)
 {
 	struct task_struct *t;
@@ -201,6 +203,13 @@ static bool is_dump_unreclaim_slabs(void)
  * predictable as possible.  The goal is to return the highest value for the
  * task consuming the most memory to avoid subsequent oom failures.
  */
+/* 
+oom_badness - 启发式函数，用于确定应该杀死哪个候选任务
+@p: 要计算其（oom_badness）值的任务的 task_struct
+@totalpages: 允许用于页分配的总可用 RAM（页数）   也即所有伙伴系统内存以及swap分区的总页数
+
+用于确定杀死哪个任务的启发式方法被设计得尽可能简单和可预测。目标是返回消耗内存最多的任务的最高值，以避免随后的 OOM（内存溢出）失败。
+*/
 long oom_badness(struct task_struct *p, unsigned long totalpages)
 {
 	long points;
@@ -265,6 +274,7 @@ static enum oom_constraint constrained_alloc(struct oom_control *oc)
 	}
 
 	/* Default to all available memory */
+	/* 也即当前伙伴系统管理的所有内存（不是可用内存，而是管理所有，包括已经分配出去的） */
 	oc->totalpages = totalram_pages() + total_swap_pages;
 
 	if (!IS_ENABLED(CONFIG_NUMA))
@@ -428,6 +438,7 @@ static int dump_task(struct task_struct *p, void *arg)
  */
 static void dump_tasks(struct oom_control *oc)
 {
+	/* 输出当前系统所有进程的内存使用信息 */
 	pr_info("Tasks state (memory values in pages):\n");
 	pr_info("[  pid  ]   uid  tgid total_vm      rss pgtables_bytes swapents oom_score_adj name\n");
 
@@ -437,12 +448,16 @@ static void dump_tasks(struct oom_control *oc)
 		struct task_struct *p;
 
 		rcu_read_lock();
+		/* 遍历所有进程 */
 		for_each_process(p)
 			dump_task(p, oc);
 		rcu_read_unlock();
 	}
 }
 
+/* 输出oom统计信息
+oom-kill:constraint=CONSTRAINT_NONE,nodemask=(null),cpuset=/,mems_allowed=0,global_oom,task_memcg=/system.slice/systemd-resolved.service,task=systemd-resolve,pid=244,uid=103
+*/
 static void dump_oom_summary(struct oom_control *oc, struct task_struct *victim)
 {
 	/* one line summary of the oom killer context. */
@@ -455,6 +470,7 @@ static void dump_oom_summary(struct oom_control *oc, struct task_struct *victim)
 		from_kuid(&init_user_ns, task_uid(victim)));
 }
 
+/* 打印oom 信息 */
 static void dump_header(struct oom_control *oc, struct task_struct *p)
 {
 	pr_warn("%s invoked oom-killer: gfp_mask=%#x(%pGg), order=%d, oom_score_adj=%hd\n",
@@ -463,6 +479,7 @@ static void dump_header(struct oom_control *oc, struct task_struct *p)
 	if (!IS_ENABLED(CONFIG_COMPACTION) && oc->order)
 		pr_warn("COMPACTION is disabled!!!\n");
 
+	/* 输出栈信息 */
 	dump_stack();
 	if (is_memcg_oom(oc))
 		mem_cgroup_print_oom_meminfo(oc->memcg);
@@ -472,8 +489,10 @@ static void dump_header(struct oom_control *oc, struct task_struct *p)
 			dump_unreclaimable_slab();
 	}
 	if (sysctl_oom_dump_tasks)
+		/* 输出所有进程的内存使用信息 */
 		dump_tasks(oc);
 	if (p)
+		/* 输出oom kill的task p 的统计信息 */
 		dump_oom_summary(oc, p);
 }
 
@@ -642,6 +661,18 @@ done:
 	put_task_struct(tsk);
 }
 
+/*
+ * oom_reaper — 异步回收 OOM 受害者的内存
+ *
+ * 问题: OOM 受害者可能持有锁 (如 mmap_lock)，导致无法快速退出
+ * 解决: oom_reaper 在独立上下文中直接 unmap 受害者的页面
+ *
+ * 工作流程:
+ *   1. 从 oom_reaper_list 取出受害 mm
+ *   2. 对 VMA 范围执行 unmap_page_range()
+ *   3. 释放页表项，使物理页可被回收
+ *   4. 设置 MMF_OOM_SKIP 标志
+ */
 static int oom_reaper(void *unused)
 {
 	while (true) {
@@ -897,6 +928,7 @@ static void __oom_kill_process(struct task_struct *victim, const char *message)
 	struct mm_struct *mm;
 	bool can_oom_reap = true;
 
+	/* 该函数如果找到task的mm，则会task_lock(t);获取该task的锁 */
 	p = find_lock_task_mm(victim);
 	if (!p) {
 		pr_info("%s: OOM victim %d (%s) is already exiting. Skip killing the task\n",
@@ -968,6 +1000,7 @@ static void __oom_kill_process(struct task_struct *victim, const char *message)
 	rcu_read_unlock();
 
 	if (can_oom_reap)
+		/* 加入到oom回收队列中 */
 		queue_oom_reaper(victim);
 
 	mmdrop(mm);
@@ -1014,6 +1047,7 @@ static void oom_kill_process(struct oom_control *oc, const char *message)
 	task_unlock(victim);
 
 	if (__ratelimit(&oom_rs))
+		/* 打印oom详细信息 */
 		dump_header(oc, victim);
 
 	/*
@@ -1141,10 +1175,12 @@ bool out_of_memory(struct oom_control *oc)
 	    current->signal->oom_score_adj != OOM_SCORE_ADJ_MIN) {
 		get_task_struct(current);
 		oc->chosen = current;
+		/* kill当前分配内存的task */
 		oom_kill_process(oc, "Out of memory (oom_kill_allocating_task)");
 		return true;
 	}
 
+	/* 选择合适的进程进行kill */
 	select_bad_process(oc);
 	/* Found nothing?!?! */
 	if (!oc->chosen) {

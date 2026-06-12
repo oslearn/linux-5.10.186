@@ -2661,6 +2661,20 @@ static inline void *get_freelist(struct kmem_cache *s, struct page *page)
  * Version of __slab_alloc to use when we know that interrupts are
  * already disabled (which is the case for bulk allocation).
  */
+/*
+ * 慢速路径。无锁空闲链表（lockless freelist）为空，或者我们需要执行调试任务。
+ *
+ * 如果常规空闲链表（regular freelist）中已有释放的对象，处理速度仍然非常快。
+ * 在这种情况下，我们只需将常规空闲链表接管为无锁空闲链表，并清空常规空闲链表。
+ *
+ * 如果上述方法无效，我们将回退到部分空闲链表（partial lists）。我们选取链表的第一个元
+ * 素作为当前要分配的对象，并将剩余部分移至无锁空闲链表。
+ *
+ * 如果无法从部分空闲链表中获取新的 slab，则需要分配一个新的 slab。这是最慢的路径，
+ * 因为它涉及调用页面分配器以及新 slab 的初始化设置。
+ *
+ * 这是 __slab_alloc 的一个版本，适用于已知中断已被禁用的场景（例如批量分配情况）。
+ */
 static void *___slab_alloc(struct kmem_cache *s, gfp_t gfpflags, int node,
 			  unsigned long addr, struct kmem_cache_cpu *c)
 {

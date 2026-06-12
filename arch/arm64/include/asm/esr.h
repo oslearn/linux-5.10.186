@@ -10,7 +10,9 @@
 #include <asm/memory.h>
 #include <asm/sysreg.h>
 
+/* ESR寄存器bit位解析 */
 #define ESR_ELx_EC_UNKNOWN	(0x00)
+/* 陷入WFI 或者WFE 指令的执行 */
 #define ESR_ELx_EC_WFx		(0x01)
 /* Unallocated EC: 0x02 */
 #define ESR_ELx_EC_CP15_32	(0x03)
@@ -32,7 +34,9 @@
 #define ESR_ELx_EC_SVC64	(0x15)
 #define ESR_ELx_EC_HVC64	(0x16)	/* EL2 and above */
 #define ESR_ELx_EC_SMC64	(0x17)	/* EL2 and above */
+/* 在 AArch64 执行状态下 MSR、MRS 或者系统指令导致的异常 */
 #define ESR_ELx_EC_SYS64	(0x18)
+/* 访问sve功能 */
 #define ESR_ELx_EC_SVE		(0x19)
 #define ESR_ELx_EC_ERET		(0x1a)	/* EL2 only */
 /* Unallocated EC: 0x1B */
@@ -43,12 +47,16 @@
 #define ESR_ELx_EC_IABT_CUR	(0x21)
 #define ESR_ELx_EC_PC_ALIGN	(0x22)
 /* Unallocated EC: 0x23 */
+/* 低level发生数据中止异常 */
 #define ESR_ELx_EC_DABT_LOW	(0x24)
+/* 当前level发生数据中止异常 */
 #define ESR_ELx_EC_DABT_CUR	(0x25)
 #define ESR_ELx_EC_SP_ALIGN	(0x26)
 /* Unallocated EC: 0x27 */
+/* 在 AArch32 执行状态下浮点运算导致的异常 */
 #define ESR_ELx_EC_FP_EXC32	(0x28)
 /* Unallocated EC: 0x29 - 0x2B */
+/* 在 AArch64 执行状态下浮点运算导致的异常 */
 #define ESR_ELx_EC_FP_EXC64	(0x2C)
 /* Unallocated EC: 0x2D - 0x2E */
 #define ESR_ELx_EC_SERROR	(0x2F)
@@ -73,7 +81,9 @@
 #define ESR_ELx_EC(esr)		(((esr) & ESR_ELx_EC_MASK) >> ESR_ELx_EC_SHIFT)
 
 #define ESR_ELx_IL_SHIFT	(25)
+/* bit[25] 1=32位指令，0=16位（Thumb） */
 #define ESR_ELx_IL		(UL(1) << ESR_ELx_IL_SHIFT)
+/* bit[24:0] 架构定义的指令级错误编码，内核据此映射 si_code */
 #define ESR_ELx_ISS_MASK	(ESR_ELx_IL - 1)
 
 /* ISS field definitions shared by different classes */

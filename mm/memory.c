@@ -2927,7 +2927,7 @@ static inline void wp_page_reuse(struct vm_fault *vmf)
 如果 pte 仍然与我们记住的一样，更新页表和所有相关引用。这包括减少页表对旧页面的引用，以及更新 rmap。
 在任何情况下，解锁 PTL 并减少我们对旧页面的引用。
  */
-/* 也即页面拷贝 */
+/* 也即页面拷贝 写保护页拷贝，写时复制 */
 static vm_fault_t wp_page_copy(struct vm_fault *vmf)
 {
 	struct vm_area_struct *vma = vmf->vma;
@@ -2938,6 +2938,7 @@ static vm_fault_t wp_page_copy(struct vm_fault *vmf)
 	int page_copied = 0;
 	struct mmu_notifier_range range;
 
+	/* 如果该vma还没有关联av，则分配 */
 	if (unlikely(anon_vma_prepare(vma)))
 		goto oom;
 
@@ -2969,6 +2970,7 @@ static vm_fault_t wp_page_copy(struct vm_fault *vmf)
 		}
 	}
 
+	/* memcg内存记账 */
 	if (mem_cgroup_charge(new_page, mm, GFP_KERNEL))
 		goto oom_free_new;
 	cgroup_throttle_swaprate(new_page, GFP_KERNEL);
@@ -3442,6 +3444,7 @@ vm_fault_t do_swap_page(struct vm_fault *vmf)
 	if (!pte_unmap_same(vma->vm_mm, vmf->pmd, vmf->pte, vmf->orig_pte))
 		goto out;
 
+	/* 从pte中提取交换条目 */
 	entry = pte_to_swp_entry(vmf->orig_pte);
 	if (unlikely(non_swap_entry(entry))) {
 		if (is_migration_entry(entry)) {
@@ -3461,15 +3464,18 @@ vm_fault_t do_swap_page(struct vm_fault *vmf)
 
 
 	delayacct_set_flag(DELAYACCT_PF_SWAPIN);
+	/* 到swapcache中查询 */
 	page = lookup_swap_cache(entry, vma, vmf->address);
 	swapcache = page;
 
 	if (!page) {
+	/* 也即该对应page的内容不在swapcache中 */
 		struct swap_info_struct *si = swp_swap_info(entry);
 
 		if (data_race(si->flags & SWP_SYNCHRONOUS_IO) &&
 		    __swap_count(entry) == 1) {
 			/* skip swapcache */
+			/* 为指定vma分配page */
 			page = alloc_page_vma(GFP_HIGHUSER_MOVABLE, vma,
 							vmf->address);
 			if (page) {
@@ -3481,6 +3487,7 @@ vm_fault_t do_swap_page(struct vm_fault *vmf)
 
 				/* Tell memcg to use swap ownership records */
 				SetPageSwapCache(page);
+				/* memcg内存记账 */
 				err = mem_cgroup_charge(page, vma->vm_mm,
 							GFP_KERNEL);
 				ClearPageSwapCache(page);
@@ -3604,6 +3611,7 @@ vm_fault_t do_swap_page(struct vm_fault *vmf)
 		page_add_new_anon_rmap(page, vma, vmf->address, false);
 		lru_cache_add_inactive_or_unevictable(page, vma);
 	} else {
+		/* 已存在的页面，则直接增加映射计数 */
 		do_page_add_anon_rmap(page, vma, vmf->address, exclusive);
 	}
 
@@ -3747,6 +3755,7 @@ static vm_fault_t do_anonymous_page(struct vm_fault *vmf)
 	if (!page)
 		goto oom;
 
+	/* memcg内存记账 */
 	if (mem_cgroup_charge(page, vma->vm_mm, GFP_KERNEL))
 		goto oom_free_page;
 	cgroup_throttle_swaprate(page, GFP_KERNEL);
@@ -4350,6 +4359,7 @@ static vm_fault_t do_cow_fault(struct vm_fault *vmf)
 	if (!vmf->cow_page)
 		return VM_FAULT_OOM;
 
+	/* memcg内存记账 */
 	if (mem_cgroup_charge(vmf->cow_page, vma->vm_mm, GFP_KERNEL)) {
 		put_page(vmf->cow_page);
 		return VM_FAULT_OOM;

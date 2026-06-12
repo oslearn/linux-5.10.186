@@ -6776,6 +6776,18 @@ void mem_cgroup_calculate_protection(struct mem_cgroup *root,
  *
  * Returns 0 on success. Otherwise, an error code is returned.
  */
+/**
+ * mem_cgroup_charge - 将新分配的页面计入（charge）所属的内存控制组（memcg）
+ * @page: 需要计入的页面
+ * @mm: 受害者（victim）进程的 mm 上下文
+ * @gfp_mask: 内存回收模式标志
+ *
+ * 尝试将 @page 计入 @mm 所归属的内存控制组。如果必要，
+ * 会根据 @gfp_mask 指定的策略回收页面以腾出空间。
+ *
+ * 成功返回 0。否则，返回错误码。
+ */
+
 int mem_cgroup_charge(struct page *page, struct mm_struct *mm, gfp_t gfp_mask)
 {
 	unsigned int nr_pages = thp_nr_pages(page);
@@ -6809,13 +6821,16 @@ int mem_cgroup_charge(struct page *page, struct mm_struct *mm, gfp_t gfp_mask)
 	}
 
 	if (!memcg)
+		/* 获取memcg */
 		memcg = get_mem_cgroup_from_mm(mm);
 
+	/* 尝试记账、包括回收逻辑 */
 	ret = try_charge(memcg, gfp_mask, nr_pages);
 	if (ret)
 		goto out_put;
 
 	css_get(&memcg->css);
+	/* 提交记账：设置页面的memcg指针 */
 	commit_charge(page, memcg);
 
 	local_irq_disable();

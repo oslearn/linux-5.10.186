@@ -199,6 +199,9 @@ static inline void sve_user_discard(void)
 }
 
 /* 系统调用入口函数 */
+/* 
+el0_sync -》 el0_sync_handler -》 el0_svc -》do_el0_svc
+*/
 void do_el0_svc(struct pt_regs *regs)
 {
 	sve_user_discard();

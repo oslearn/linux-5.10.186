@@ -1678,6 +1678,9 @@ atomic64_dec_if_positive(atomic64_t *v)
 #endif
 
 #if !defined(arch_cmpxchg_relaxed) || defined(arch_cmpxchg)
+/* 
+cmpxchg(ptr, old, new)
+if *ptr == old, *ptr == new, return old */
 #define cmpxchg(ptr, ...)						\
 ({									\
 	typeof(ptr) __ai_ptr = (ptr);					\

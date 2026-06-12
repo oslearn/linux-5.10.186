@@ -31,6 +31,7 @@ user_backtrace(struct frame_tail __user *tail,
 	if (!access_ok(tail, sizeof(buftail)))
 		return NULL;
 
+	/* 进行用户栈帧回溯时，禁止缺页异常处理 */
 	pagefault_disable();
 	err = __copy_from_user_inatomic(&buftail, tail, sizeof(buftail));
 	pagefault_enable();

@@ -672,6 +672,7 @@ alternative_else_nop_endif
 	.align	11
 SYM_CODE_START(vectors)
 /* 异常等级 标号  也即这里跳转到el1_sync_invalid执行 */
+/* L1下发生异常，使用SP0寄存器：**fault的情况，正常异常流程不会走到这里** */
 /* Current EL with SP0 */
 	kernel_ventry	1, sync_invalid			// Synchronous EL1t
 	kernel_ventry	1, irq_invalid			// IRQ EL1t
@@ -680,12 +681,14 @@ SYM_CODE_START(vectors)
 	kernel_ventry	1, error_invalid		// Error EL1t
 
 /* Current EL with SPx */
+/* 使用SP1寄存器：**el1异常等级下触发异常走该流程，如内核态异常** */
 	kernel_ventry	1, sync				// Synchronous EL1h
 	kernel_ventry	1, irq				// IRQ EL1h
 	kernel_ventry	1, fiq_invalid			// FIQ EL1h
 	kernel_ventry	1, error			// Error EL1h
 
 /* Lower EL using AArch64 */
+/* lower EL using AArch64：**用户态异常，AArch64处理模式下** */
 	kernel_ventry	0, sync				// Synchronous 64-bit EL0
 	kernel_ventry	0, irq				// IRQ 64-bit EL0
 	kernel_ventry	0, fiq_invalid			// FIQ 64-bit EL0
@@ -693,6 +696,7 @@ SYM_CODE_START(vectors)
 
 /* Lower EL using AArch32 */
 /* 也即64位系统下是否支持32位应用 */
+/* Lower EL using AArch32：64位系统支持32位应用，**兼容模式下的用户态异常** */
 #ifdef CONFIG_COMPAT
 	kernel_ventry	0, sync_compat, 32		// Synchronous 32-bit EL0
 	kernel_ventry	0, irq_compat, 32		// IRQ 32-bit EL0

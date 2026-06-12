@@ -31,14 +31,19 @@ typedef union sigval {
 
 union __sifields {
 	/* kill() */
+	/* 适用于主动发送信号 */
 	struct {
+		/* 发送者pid */
 		__kernel_pid_t _pid;	/* sender's pid */
+		/* 发送者uid */
 		__kernel_uid32_t _uid;	/* sender's uid */
 	} _kill;
 
 	/* POSIX.1b timers */
 	struct {
+		/* 定时器 ID（timer_create 返回）或 aio 上下文标识 */
 		__kernel_timer_t _tid;	/* timer id */
+		/* 定时器溢出次数（多次到期未处理时的累积值） */
 		int _overrun;		/* overrun count */
 		sigval_t _sigval;	/* same as below */
 		int _sys_private;       /* not to be passed to user */
@@ -52,16 +57,23 @@ union __sifields {
 	} _rt;
 
 	/* SIGCHLD */
+	/* 子进程状态变更 */
 	struct {
+		/* 子进程pid */
 		__kernel_pid_t _pid;	/* which child */
+		/* 子进程uid */
 		__kernel_uid32_t _uid;	/* sender's uid */
+		/* 退出状态（正常退出值）或被终止的信号号 */
 		int _status;		/* exit code */
+		/* 子进程用户态/内核态 CPU 时间（ticks） */
 		__ARCH_SI_CLOCK_T _utime;
 		__ARCH_SI_CLOCK_T _stime;
+		/* CLD_EXITED（正常退出）、CLD_KILLED（被信号杀死）、CLD_DUMPED（coredump）、CLD_TRAPPED（ptrace 停止）、CLD_STOPPED/CLD_CONTINUED */
 	} _sigchld;
 
 	/* SIGILL, SIGFPE, SIGSEGV, SIGBUS, SIGTRAP, SIGEMT */
 	struct {
+		/* 触发异常的虚拟地址（如非法访问地址、除零指令地址） */
 		void __user *_addr; /* faulting insn/memory ref. */
 #ifdef __ARCH_SI_TRAPNO
 		int _trapno;	/* TRAP # which caused the signal */
@@ -79,6 +91,7 @@ union __sifields {
 			 * used when si_code=BUS_MCEERR_AR or
 			 * used when si_code=BUS_MCEERR_AO
 			 */
+			/* 地址最低有效位（用于对齐检查，如 SEGV_ACCERR 时指示偏移） */
 			short _addr_lsb; /* LSB of the reported address */
 			/* used when si_code=SEGV_BNDERR */
 			struct {
@@ -96,14 +109,19 @@ union __sifields {
 
 	/* SIGPOLL */
 	struct {
+		/* POLL 事件掩码（POLL_IN, POLL_OUT, POLL_MSG, POLL_ERR, POLL_PRI 等） */
 		__ARCH_SI_BAND_T _band;	/* POLL_IN, POLL_OUT, POLL_MSG */
+		/* 触发事件的底层文件描述符 */
 		int _fd;
 	} _sigpoll;
 
 	/* SIGSYS */
 	struct {
+		/* 触发过滤的系统调用指令指针（RIP/EIP） */
 		void __user *_call_addr; /* calling user insn */
+		/* 被拦截的系统调用号 */
 		int _syscall;	/* triggering system call number */
+		/* 审计架构标识（如 AUDIT_ARCH_X86_64） */
 		unsigned int _arch;	/* AUDIT_ARCH_* of syscall */
 	} _sigsys;
 };
@@ -148,6 +166,7 @@ typedef struct siginfo {
 #define si_tid		_sifields._timer._tid
 #define si_overrun	_sifields._timer._overrun
 #define si_sys_private  _sifields._timer._sys_private
+/* 子task退出时往父task传递的信号相关信息，如果子task是被信号终止的，则该值为具体的信号值 */
 #define si_status	_sifields._sigchld._status
 #define si_utime	_sifields._sigchld._utime
 #define si_stime	_sifields._sigchld._stime
@@ -171,8 +190,10 @@ typedef struct siginfo {
 /*
  * si_code values
  * Digital reserves positive values for kernel-generated signals.
+ * 正值保留给内核生成的信号
  */
 #define SI_USER		0		/* sent by kill, sigsend, raise */
+/* 内核发送的信号 */
 #define SI_KERNEL	0x80		/* sent by the kernel from somewhere */
 #define SI_QUEUE	-1		/* sent by sigqueue */
 #define SI_TIMER	-2		/* sent by timer expiration */
@@ -270,8 +291,11 @@ typedef struct siginfo {
 /*
  * SIGCHLD si_codes
  */
+/* 标识该子进程正常退出 通过return */
 #define CLD_EXITED	1	/* child has exited */
+/* 标识该子进程是被信号终止的 */
 #define CLD_KILLED	2	/* child was killed */
+/* 标识该子进程是被信号异常终止的 并生成了coredump */
 #define CLD_DUMPED	3	/* child terminated abnormally */
 #define CLD_TRAPPED	4	/* traced child has trapped */
 #define CLD_STOPPED	5	/* child has stopped */
@@ -298,6 +322,14 @@ typedef struct siginfo {
 /*
  * SIGEMT si_codes
  */
+/* 历史遗留 */
+/* 
+在 Linux 内核中，SIGEMT（信号编号通常为 7，因架构而异）是一个高度历史化、
+架构专属且已基本退出生产环境的信号。与其他活跃用于硬件异常、进程管理或安全沙箱
+的信号不同，SIGEMT 的存在主要是为了维持与传统商业 Unix 系统的二进制兼容性
+ */
+/* 标签溢出/校验失败	早期 SPARC/MIPS 等 RISC 架构中，
+内存地址高位硬件标签位（Tag Bits）溢出或比对失败时触发 */
 #define EMT_TAGOVF	1	/* tag overflow */
 #define NSIGEMT		1
 
@@ -309,6 +341,18 @@ typedef struct siginfo {
  * thread manager then catches and does the appropriate nonsense.
  * However, everything is written out here so as to not get lost.
  */
+/* 在 Linux 内核与 POSIX 实时扩展中，struct sigevent 是异步事件通知机制的核
+心配置结构。它不直接表示信号，而是用于告诉内核：当定时器到期、AIO 完成、或 POSIX 
+消息队列有数据时，应以何种方式通知应用程序。 */
+/* 
+
+宏定义	值	具体含义	内核原生支持	依赖 sigevent 字段	典型应用场景
+SIGEV_SIGNAL	0	通过信号通知	✅ 完全支持	sigev_signo, sigev_value	POSIX 定时器、libaio、mq_notify
+SIGEV_NONE	1	无通知（轮询模式）	✅ 完全支持	无	主动调用 aio_error()/timer_gettime() 检查状态
+SIGEV_THREAD	2	创建线程执行回调	❌ 仅 glibc 模拟	sigev_notify_function, sigev_notify_attributes	传统异步编程（已逐步淘汰）
+SIGEV_THREAD_ID	4	向指定线程发信号	✅ 完全支持	sigev_signo, sigev_notify_thread_id	多线程服务器、定向异步通知、高性能网络栈
+
+*/
 #define SIGEV_SIGNAL	0	/* notify via signal */
 #define SIGEV_NONE	1	/* other notification: meaningless */
 #define SIGEV_THREAD	2	/* deliver via thread creation */

@@ -263,28 +263,57 @@ struct bpf_prog_bind_opts {
 LIBBPF_API int bpf_prog_bind_map(int prog_fd, int map_fd,
 				 const struct bpf_prog_bind_opts *opts);
 
+/* bpf测试运行选项、单元测试的参数 */
 struct bpf_test_run_opts {
 	size_t sz; /* size of this struct for forward/backward compatibility */
+	/* 输入数据指针 */
 	const void *data_in; /* optional */
+	/* 输出数据指针 */
 	void *data_out;      /* optional */
+	/* 输入数据大小 */
 	__u32 data_size_in;
+	/* 输出数据大小
+		输入时：输出数据的最大长度
+		输出时：实际输出数据的长度 */
 	__u32 data_size_out; /* in: max length of data_out
 			      * out: length of data_out
 			      */
+	/* 输入上下文的指针   这里应该是针对存在ctx类型的入参 */
 	const void *ctx_in; /* optional */
+	/* 输出上下文指针 */
 	void *ctx_out;      /* optional */
+	/* 输入上下文大小 */
 	__u32 ctx_size_in;
+	/* 输出上下文大小
+		输入时：输出上下文的最大长度
+		输出时：实际输出上下文的长度 */
 	__u32 ctx_size_out; /* in: max length of ctx_out
 			     * out: length of cxt_out
 			     */
+	/* bpf程序的返回值 */
 	__u32 retval;        /* out: return code of the BPF program */
+	/* 重复次数，用于基准测试 */
 	int repeat;
+	/* 平均每次执行时长 */
 	__u32 duration;      /* out: average per repetition in ns */
+	/* 标志位 */
 	__u32 flags;
+	/* 指定运行bpf程序的cpu */
 	__u32 cpu;
+	// 批处理大小  应该是高版本的特性
+	// __u32 batch_size;
 };
 #define bpf_test_run_opts__last_field cpu
 
+/* bpf提供给用户态程序使用的测试接口
+prog_fd：要测试的BPF程序的文件描述符。
+opts：一个指向bpf_test_run_opts结构体的指针，
+	该结构体包含了测试运行的选项和参数。这个结构体允许用户指定输入数据、
+	输出缓冲区、上下文信息、重复次数、CPU亲和性等参数，以便更灵活地测试BPF程序的行为。
+返回值：函数返回一个整数，表示系统调用的结果。如果返回值为0，
+	表示测试运行成功；如果返回值为负数，则表示发生了错误，
+	具体的错误代码可以通过errno来获取。
+*/
 LIBBPF_API int bpf_prog_test_run_opts(int prog_fd,
 				      struct bpf_test_run_opts *opts);
 

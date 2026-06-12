@@ -631,6 +631,10 @@ struct fsnotify_mark_connector;
  * the RCU path lookup and 'stat' data) fields at the beginning
  * of the 'struct inode'
  */
+/*
+将主要为只读且频繁访问的字段（特别是用于 RCU 路径查找和 'stat' 数据的字段）
+放置在 'struct inode' 的起始位置
+*/
 struct inode {
 	umode_t			i_mode;
 	unsigned short		i_opflags;

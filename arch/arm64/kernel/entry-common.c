@@ -118,13 +118,14 @@ asmlinkage void noinstr exit_el1_irq_or_nmi(struct pt_regs *regs)
 
 static void noinstr el1_abort(struct pt_regs *regs, unsigned long esr)
 {
+	/* 获取失效地址寄存器中的值 */
 	unsigned long far = read_sysreg(far_el1);
 
 	enter_from_kernel_mode(regs);
 	/* 恢复异常前中断状态 */
 	local_daif_inherit(regs);
 	far = untagged_addr(far);
-	/*  */
+	/* 根据esr匹配对应的fault_info,并调用对应的函数进行处理 */
 	do_mem_abort(far, esr, regs);
 	local_daif_mask();
 	exit_to_kernel_mode(regs);
@@ -276,6 +277,11 @@ static void noinstr el0_ia(struct pt_regs *regs, unsigned long esr)
 	 * re-enabled IRQs. If the address is a kernel address, apply
 	 * BP hardening prior to enabling IRQs and pre-emption.
 	 */
+	/* 
+	我们处理了一个来自用户空间的指令中止异常，且尚未重新启用中断。
+	若该故障地址属于内核地址空间，则需在恢复中断与抢占之前，
+	优先执行分支预测器加固（BP hardening）操作。
+	*/
 	if (!is_ttbr0_addr(far))
 		arm64_apply_bp_hardening();
 
@@ -405,6 +411,7 @@ asmlinkage void noinstr el0_sync_handler(struct pt_regs *regs)
 		break;
 	case ESR_ELx_EC_SYS64:
 	case ESR_ELx_EC_WFx:
+		/* el0异常 */
 		el0_sys(regs, esr);
 		break;
 	case ESR_ELx_EC_SP_ALIGN:

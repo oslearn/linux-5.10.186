@@ -180,6 +180,7 @@ enum pageflags {
 
 struct page;	/* forward declaration */
 
+/* 判断该page是否为复合页，如果是则返回复合页的头部page */
 static inline struct page *compound_head(struct page *page)
 {
 	unsigned long head = READ_ONCE(page->compound_head);
@@ -189,6 +190,8 @@ static inline struct page *compound_head(struct page *page)
 	return page;
 }
 
+/* 判断该page是否为尾页l  compound_head 的最低位 (PG_head_tail flag) 标识尾页，
+尾页的compound_head 指向头页，且最低位置 1 */
 static __always_inline int PageTail(struct page *page)
 {
 	return READ_ONCE(page->compound_head) & 1;
@@ -470,7 +473,24 @@ __PAGEFLAG(Reported, reported, PF_NO_COMPOUND)
  * address_space which maps the page from disk; whereas "page_mapped"
  * refers to user virtual address space into which the page is mapped.
  */
+/* 
+* 对于映射到用户虚拟内存区域的匿名页，
+ * page->mapping 指向其 anon_vma，而不是指向 struct address_space；
+ * 通过设置 PAGE_MAPPING_ANON 位来加以区分。详见 rmap.h。
+ *
+ * 对于位于 VM_MERGEABLE 区域中的匿名页，如果启用了 CONFIG_KSM，
+ * 可能会同时设置 PAGE_MAPPING_MOVABLE 位和 PAGE_MAPPING_ANON 位；
+ * 此时，page->mapping 不再指向 anon_vma，而是指向一个由 KSM 与该合并页关联的私有结构体。详见 ksm.h。
+ *
+ * 当 PAGE_MAPPING_KSM 被设置而 PAGE_MAPPING_ANON 未被设置时，用于表示非 LRU 可移动页，
+ * 此时 page->mapping 指向一个 struct address_space。
+ *
+ * 请注意，容易混淆的是：“page_mapping” 指的是将页面从磁盘映射进来的 inode 对应的 address_space；
+ * 而 “page_mapped” 指的是页面被映射到的用户虚拟地址空间。
+*/
+/* page->mapping flags,标识该page是否为匿名页 */
 #define PAGE_MAPPING_ANON	0x1
+/* 标记该页面是否可以移动 */
 #define PAGE_MAPPING_MOVABLE	0x2
 #define PAGE_MAPPING_KSM	(PAGE_MAPPING_ANON | PAGE_MAPPING_MOVABLE)
 #define PAGE_MAPPING_FLAGS	(PAGE_MAPPING_ANON | PAGE_MAPPING_MOVABLE)

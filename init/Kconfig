@@ -1605,9 +1605,10 @@ config SIGNALFD
 	help
 	  Enable the signalfd() system call that allows to receive signals
 	  on a file descriptor.
-	  # 使能只当系统调用，以通过文件描述符接收信号？？
+	  # 使能signalfd()系统调用，以通过文件描述符接收信号？？
 
 	  If unsure, say Y.
+	  # 支持基于文件描述符接收信号？
 
 config TIMERFD
 	bool "Enable timerfd() system call" if EXPERT

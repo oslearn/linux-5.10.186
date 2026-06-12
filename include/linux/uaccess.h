@@ -224,6 +224,8 @@ copy_mc_to_kernel(void *dst, const void *src, size_t cnt)
 }
 #endif
 
+/* pagefault_disabled > 0 :关闭当前进程的pagefault处理
+也即无法进行正常的缺页异常处理 */
 static __always_inline void pagefault_disabled_inc(void)
 {
 	current->pagefault_disabled++;
@@ -240,6 +242,10 @@ static __always_inline void pagefault_disabled_dec(void)
  *
  * User access methods will not sleep when called from a pagefault_disabled()
  * environment.
+ */
+/* 
+这些例程用于启用或禁用缺页异常处理程序。若处于禁用状态，内核将不会获取任何锁，而是直接跳转至异常修复表。
+在 pagefault_disabled() 上下文中调用用户态访问方法时，这些方法保证不会发生睡眠。
  */
 static inline void pagefault_disable(void)
 {

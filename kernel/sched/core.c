@@ -2628,6 +2628,7 @@ void sched_ttwu_pending(void *arg)
 	rq_unlock_irqrestore(rq, &rf);
 }
 
+/* 往目标CPU发送IPI */
 void send_call_function_single_ipi(int cpu)
 {
 	struct rq *rq = cpu_rq(cpu);
@@ -2644,13 +2645,22 @@ void send_call_function_single_ipi(int cpu)
  * via sched_ttwu_wakeup() for activation so the wakee incurs the cost
  * of the wakeup instead of the waker.
  */
+/* 
+将任务加入目标 CPU 的唤醒列表（wake_list），并在必要时通过 IPI（核间中断）唤醒该 CPU。
+目标 CPU 在收到 IPI 后，会通过 sched_ttwu_wakeup() 将任务入队并执行激活操作，从而使
+唤醒操作的开销由被唤醒方（目标 CPU）承担，而不是由唤醒方（当前 CPU）承担。
+
+也即将任务加入目标 CPU 的唤醒列表，并在必要时通过 IPI 唤醒该 CPU。
+*/
 static void __ttwu_queue_wakelist(struct task_struct *p, int cpu, int wake_flags)
 {
 	struct rq *rq = cpu_rq(cpu);
 
 	p->sched_remote_wakeup = !!(wake_flags & WF_MIGRATED);
 
+	/* 标识该队列pending了一个唤醒事件 */
 	WRITE_ONCE(rq->ttwu_pending, 1);
+	/* 通过ipi通信让目标cpu执行入队操作 */
 	__smp_call_single_queue(cpu, &p->wake_entry.llist);
 }
 
@@ -2718,6 +2728,7 @@ static bool ttwu_queue_wakelist(struct task_struct *p, int cpu, int wake_flags)
 			return false;
 
 		sched_clock_cpu(cpu); /* Sync clocks across CPUs */
+		/* 通过ipi通知目标cpu将指定task加入到唤醒队列 */
 		__ttwu_queue_wakelist(p, cpu, wake_flags);
 		return true;
 	}
@@ -2734,8 +2745,11 @@ static inline bool ttwu_queue_wakelist(struct task_struct *p, int cpu, int wake_
 
 #endif /* CONFIG_SMP */
 
+/* try_to_wake_up_queue
+负责将睡眠任务实际放入到目标cpu运行队列 */
 static void ttwu_queue(struct task_struct *p, int cpu, int wake_flags)
 {
+	/* 获取该cpu对应的运行队列 */
 	struct rq *rq = cpu_rq(cpu);
 	struct rq_flags rf;
 
@@ -8262,6 +8276,7 @@ static u64 cpu_rt_period_read_uint(struct cgroup_subsys_state *css,
 }
 #endif /* CONFIG_RT_GROUP_SCHED */
 
+/* 定义该cgroup子系统对外提供的proc接口 */
 static struct cftype cpu_legacy_files[] = {
 #ifdef CONFIG_FAIR_GROUP_SCHED
 	{
@@ -8456,6 +8471,7 @@ static ssize_t cpu_max_write(struct kernfs_open_file *of,
 }
 #endif
 
+/* 该cpu控制器提供的用户态接口 */
 static struct cftype cpu_files[] = {
 #ifdef CONFIG_FAIR_GROUP_SCHED
 	{
@@ -8505,6 +8521,7 @@ struct cgroup_subsys cpu_cgrp_subsys = {
 	.fork		= cpu_cgroup_fork,
 	.can_attach	= cpu_cgroup_can_attach,
 	.attach		= cpu_cgroup_attach,
+	/* 提供的用户态接口   */
 	.legacy_cftypes	= cpu_legacy_files,
 	.dfl_cftypes	= cpu_files,
 	.early_init	= true,

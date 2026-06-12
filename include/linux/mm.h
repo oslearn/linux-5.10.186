@@ -63,6 +63,7 @@ static inline void set_max_mapnr(unsigned long limit) { }
 /* 也即伙伴系统当前管理的所有内存页数 */
 extern atomic_long_t _totalram_pages;
 /* 获取当前伙伴系统管理的总内存页数 */
+/* 不会随伙伴系统内存的分配而减少，因为totalram_pages_dec没有被调用过 */
 static inline unsigned long totalram_pages(void)
 {
 	return (unsigned long)atomic_long_read(&_totalram_pages);

@@ -36,8 +36,10 @@ BPF_PROG_TYPE(BPF_PROG_TYPE_FLOW_DISSECTOR, flow_dissector,
 	      struct __sk_buff, struct bpf_flow_dissector)
 #endif
 #ifdef CONFIG_BPF_EVENTS
+/* kprobe的参数形式为bpf_user_pt_regs_t */
 BPF_PROG_TYPE(BPF_PROG_TYPE_KPROBE, kprobe,
 	      bpf_user_pt_regs_t, struct pt_regs)
+/* 也即其参数为结构体指针 __u64 */
 BPF_PROG_TYPE(BPF_PROG_TYPE_TRACEPOINT, tracepoint,
 	      __u64, u64)
 BPF_PROG_TYPE(BPF_PROG_TYPE_PERF_EVENT, perf_event,

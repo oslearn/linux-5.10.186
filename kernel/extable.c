@@ -25,6 +25,8 @@
  */
 DEFINE_MUTEX(text_mutex);
 
+/* 异常表的起始和结束地址
+在异常表中的地址，支持进行异常降级处理，也即进行异常回退或返回，规避触发内核oops */
 extern struct exception_table_entry __start___ex_table[];
 extern struct exception_table_entry __stop___ex_table[];
 

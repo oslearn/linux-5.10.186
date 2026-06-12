@@ -1793,6 +1793,7 @@ static void tracehook_report_syscall(struct pt_regs *regs,
 	}
 }
 
+/* 系统调用入口trace */
 int syscall_trace_enter(struct pt_regs *regs)
 {
 	unsigned long flags = READ_ONCE(current_thread_info()->flags);

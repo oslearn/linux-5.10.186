@@ -55,6 +55,9 @@
  */
 /* 物理内存起始地址 */
 s64 memstart_addr __ro_after_init = -1;
+/* 表示物理内存在线性映射中的起始物理地址，即 `PAGE_OFFSET` 对应的物理地址。
+也即系统检测识别后，认可的起始物理内存地址
+*/
 EXPORT_SYMBOL(memstart_addr);
 
 /*

@@ -258,6 +258,7 @@ __strncpy_from_user(char *dst, const char __user *src, long count)
 }
 #endif
 
+/* 从用户态拷贝一个以NUL结尾的字符串到内核态，其中count包括了nul字符 */
 static inline long
 strncpy_from_user(char *dst, const char __user *src, long count)
 {

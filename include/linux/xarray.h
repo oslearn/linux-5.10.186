@@ -289,6 +289,21 @@ enum xa_lock_type {
  * entry.  If any other entry in the array is non-NULL, @xa_head points
  * to an @xa_node.
  */
+/**
+ * struct xarray - XArray（可扩展数组）的锚点结构。
+ * @xa_lock: 用于保护 XArray 内容的锁。
+ *
+ * 若要使用 xarray，请将其定义为静态变量，或将其嵌入到你的数据结构中。
+ * 它是一个非常小巧的数据结构，因此通常单独为其分配内存并在你的数据结构中保留一个指向它的指针是没有意义的（直接嵌入即可）。
+ *
+ * 你也可以利用 xa_lock 来保护你自己的其他数据结构。
+ */
+/*
+ * 如果数组中的所有条目均为 NULL，则 @xa_head 是一个空指针（NULL）。
+ * 如果数组中唯一的非 NULL 条目位于索引 0 处，则 @xa_head 直接指向该条目。
+ * 如果数组中任何其他位置存在非 NULL 条目，则 @xa_head 指向一个 @xa_node（内部节点）。
+ */
+
 struct xarray {
 	spinlock_t	xa_lock;
 /* private: The rest of the data structure is not to be used directly. */

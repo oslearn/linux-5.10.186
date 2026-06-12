@@ -980,7 +980,7 @@ struct task_struct {
 	/* Signal handlers: */
 	/* 该task的信号 信息 */
 	struct signal_struct		*signal;
-	/* 信号处理函数相关信息 */
+	/* 该task信号处理函数相关信息，各task是不一样的，支持自定义 */
 	struct sighand_struct __rcu		*sighand;
 	/* 当前系统设置的阻塞信号列表 */
 	sigset_t			blocked;
@@ -1067,7 +1067,7 @@ struct task_struct {
 #endif
 
 	/* VM state: */
-	/* 标识当前进程是否正处于内存回收过程中 */
+	/* 标识当前进程是否正处于内存回收过程中 reclaim_state结构体为直接内存回收相关信息 */
 	struct reclaim_state		*reclaim_state;
 
 	struct backing_dev_info		*backing_dev_info;
@@ -1878,6 +1878,7 @@ extern int _cond_resched(void);
 static inline int _cond_resched(void) { return 0; }
 #endif
 
+/* 会执行调度点检查？ */
 #define cond_resched() ({			\
 	___might_sleep(__FILE__, __LINE__, 0);	\
 	_cond_resched();			\

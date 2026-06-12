@@ -113,6 +113,10 @@ static void unpoison_page(struct page *page)
 	 * that is freed to buddy. Thus no extra check is done to
 	 * see if a page was poisoned.
 	 */
+	/* 
+	启用后会对每一個被释放回伙伴系统（buddy）的页面都进行“填充毒化”（poisoning）。
+	因此在释放路径上不需要额外检查该页面是否已经被毒化过。
+	*/
 	check_poison_mem(addr, PAGE_SIZE);
 	kunmap_atomic(addr);
 }

@@ -59,6 +59,21 @@ static unsigned long __percpu *percpu_count_ptr(struct percpu_ref *ref)
  * Note that @release must not sleep - it may potentially be called from RCU
  * callback context by percpu_ref_kill().
  */
+/**
+ * percpu_ref_init - 初始化一个 percpu（每CPU）引用计数
+ * @ref: 要初始化的 percpu_ref 结构体
+ * @release: 当引用计数降为 0 时将调用的释放函数
+ * @flags: PERCPU_REF_INIT_* 标志位
+ * @gfp: 内存分配掩码（用于指定分配行为，如 GFP_KERNEL, GFP_ATOMIC 等）
+ *
+ * 初始化 @ref。除非 @flags 中包含 PERCPU_REF_INIT_ATOMIC 或
+ * PERCPU_REF_INIT_DEAD，否则 @ref 将以 percpu 模式启动，且初始引用计数为 1。
+ * 这些标志会将初始状态更改为原子（atomic）模式，其中后者（PERCPU_REF_INIT_DEAD）
+ * 会将初始引用计数设置为 0。有关标志的具体行为，请参阅 PERCPU_REF_INIT_*
+ * 标志的定义。
+ *
+ * 注意：@release 函数不能睡眠（must
+
 int percpu_ref_init(struct percpu_ref *ref, percpu_ref_func_t *release,
 		    unsigned int flags, gfp_t gfp)
 {
@@ -373,6 +388,24 @@ EXPORT_SYMBOL_GPL(percpu_ref_switch_to_percpu);
  *
  * There are no implied RCU grace periods between kill and release.
  */
+/**
+ * percpu_ref_kill_and_confirm - 释放初始引用并调度确认操作
+ * @ref: 要终止（kill）的 percpu_ref
+ * @confirm_kill: 可选的确认回调函数
+ *
+ * 功能等同于 percpu_ref_kill()，但如果 @confirm_kill 不为 NULL，
+ * 还会调度 kill 确认操作。@confirm_kill（该回调不得阻塞）将在
+ * @ref 被所有 CPU 视为“已死亡”（dead）后被调用；此时，后续所有对
+ * percpu_ref_tryget_live() 的调用都将失败。详情请参见
+ * percpu_ref_tryget_live()。
+ *
+ * 此函数通常不阻塞，可以从任何上下文中调用；但如果指定了
+ * @confirm_kill 且 @ref 正处于通过 percpu_ref_switch_to_atomic()
+ * 切换到原子模式的过程中，则可能会阻塞。
+ *
+ * 在 kill（终止）和 release（释放）之间不存在隐含的 RCU 宽限期。
+ */
+
 void percpu_ref_kill_and_confirm(struct percpu_ref *ref,
 				 percpu_ref_func_t *confirm_kill)
 {

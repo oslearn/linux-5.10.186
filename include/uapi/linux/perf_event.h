@@ -26,6 +26,7 @@
 /*
  * attr.type
  */
+/* perf 类型 */
 enum perf_type_id {
 	PERF_TYPE_HARDWARE			= 0,
 	PERF_TYPE_SOFTWARE			= 1,
@@ -42,10 +43,15 @@ enum perf_type_id {
  * attr.event_id parameter of the sys_perf_event_open()
  * syscall:
  */
+/* 
+ * 广义的性能事件 event_id 类型，用于 sys_perf_event_open()
+ * 系统调用的 attr.event_id 参数
+ */
 enum perf_hw_id {
 	/*
 	 * Common hardware events, generalized by the kernel:
 	 */
+	/* 内核产生的通用硬件事件 */
 	PERF_COUNT_HW_CPU_CYCLES		= 0,
 	PERF_COUNT_HW_INSTRUCTIONS		= 1,
 	PERF_COUNT_HW_CACHE_REFERENCES		= 2,
@@ -67,6 +73,7 @@ enum perf_hw_id {
  *       { read, write, prefetch } x
  *       { accesses, misses }
  */
+/* 硬件cache事件 */
 enum perf_hw_cache_id {
 	PERF_COUNT_HW_CACHE_L1D			= 0,
 	PERF_COUNT_HW_CACHE_L1I			= 1,
@@ -87,6 +94,7 @@ enum perf_hw_cache_op_id {
 	PERF_COUNT_HW_CACHE_OP_MAX,		/* non-ABI */
 };
 
+/* cache结果 */
 enum perf_hw_cache_op_result_id {
 	PERF_COUNT_HW_CACHE_RESULT_ACCESS	= 0,
 	PERF_COUNT_HW_CACHE_RESULT_MISS		= 1,
@@ -99,6 +107,10 @@ enum perf_hw_cache_op_result_id {
  * does not support performance events. These events measure various
  * physical and sw events of the kernel (and allow the profiling of them as
  * well):
+ */
+/* 
+ * 内核提供的特殊“软件”事件，即使硬件不支持性能事件也能使用。
+ * 这些事件测量内核的各种物理和软件事件（并允许对它们进行性能分析）：
  */
 enum perf_sw_ids {
 	PERF_COUNT_SW_CPU_CLOCK			= 0,
@@ -119,6 +131,9 @@ enum perf_sw_ids {
 /*
  * Bits that can be set in attr.sample_type to request information
  * in the overflow packets.
+ */
+/* 可以在 attr.sample_type 中设置的位，用于请求溢出包中的信息。
+也即指定当事件溢出时需要采集的信息
  */
 enum perf_event_sample_format {
 	PERF_SAMPLE_IP				= 1U << 0,

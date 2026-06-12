@@ -19,6 +19,19 @@
  * needs to survive until the page is last deleted from the LRU, which
  * could be as far down as __page_cache_release.
  */
+/**
+ * page_is_file_lru - 判断页面应当位于文件 LRU 链表还是匿名 LRU 链表？
+ * @page: 待测试的页面
+ *
+ * 如果 @page 是常规的文件系统支持的页缓存页面，或者是延迟释放的匿名页面
+ *（例如通过 MADV_FREE 释放），则返回 1。
+ * 如果 @page 是普通的匿名页面、tmpfs 页面，或其他由 RAM 或 Swap 支持的页面，则返回 0。
+ * 该函数供操作 LRU 链表的函数使用，以便将页面排序到正确的 LRU 链表中。
+ *
+ * 我们希望能在不依赖页面标志位（page flag）的情况下获取此信息，但该状态
+ * 需要一直保留到页面最终从 LRU 中删除为止，这可能会持续到 __page_cache_release
+ * 函数执行阶段。
+ */
 static inline int page_is_file_lru(struct page *page)
 {
 	return !PageSwapBacked(page);
@@ -49,6 +62,7 @@ static __always_inline void add_page_to_lru_list(struct page *page,
 				struct lruvec *lruvec, enum lru_list lru)
 {
 	update_lru_size(lruvec, lru, page_zonenum(page), thp_nr_pages(page));
+	/* 加入到对应的lru链表中 */
 	list_add(&page->lru, &lruvec->lists[lru]);
 }
 

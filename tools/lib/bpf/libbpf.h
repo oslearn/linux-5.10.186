@@ -65,34 +65,120 @@ struct bpf_object_open_attr {
 	enum bpf_prog_type prog_type;
 };
 
+/* 该结构体允许你在加载 BPF 对象时精细地控制其行为
+
+struct bpf_object_open_opts 提供了在加载 BPF 对象时进行高度定制的能力。通过它，
+你可以控制对象的命名、映射解析的严格性、自动钉住路径、与其他 BPF 程序的交互、
+Kconfig 模拟以及 CO-RE 的 BTF 源。理解这些选项对于开发健壮和可移植的 BPF 应用程序至关重要。
+ */
 struct bpf_object_open_opts {
+	/* 该结构体长度 */
 	/* size of this struct, for forward/backward compatiblity */
 	size_t sz;
+
 	/* object name override, if provided:
 	 * - for object open from file, this will override setting object
 	 *   name from file path's base name;
 	 * - for object open from memory buffer, this will specify an object
 	 *   name and will override default "<addr>-<buf-size>" name;
 	 */
+	/* 
+	从文件打开时： 如果你从一个 .o 文件加载 BPF 程序（例如 my_bpf_program.o），
+	默认的 object_name 会是 my_bpf_program。通过设置此字段，你可以提供一个不同的名称。
+
+	从内存缓冲区打开时： 如果你直接从内存中的字节码加载 BPF 程序，默认的名称通常是
+	基于内存地址和大小的（例如 <addr>-<buf-size>）。此字段允许你指定一个更具描述性的名称。
+
+	用途： 方便在 bpftool 或其他调试工具中识别和管理 BPF 对象。
+	 */
 	const char *object_name;
+
 	/* parse map definitions non-strictly, allowing extra attributes/data */
+	/* 
+	作用： 控制对 BPF map 定义的解析行为。
+		true 时： 允许在 map 定义中存在额外的属性或数据。这对于处理一些向前兼容性问题或
+		在某些特殊场景下可能有用，即使 map 定义中包含 BPF 库不完全理解的字段，也能尝试加载。
+
+		false 时（默认）： 对 map 定义进行严格解析。如果存在未知或不兼容的属性，加载可能会失败。
+	用途： 通常保持 false 以确保严谨性。但在某些库版本更新或特定需求下，可能需要设置为 true。
+	 */
 	bool relaxed_maps;
+
 	/* DEPRECATED: handle CO-RE relocations non-strictly, allowing failures.
 	 * Value is ignored. Relocations always are processed non-strictly.
 	 * Non-relocatable instructions are replaced with invalid ones to
 	 * prevent accidental errors.
 	 * */
+	/* 
+	作用： 此字段已废弃（DEPRECATED）。
+	历史作用： 曾用于控制 CO-RE（Compile Once - Run Everywhere）重定位的严格程度。
+
+	当前状态： 其值现在被忽略。CO-RE 重定位现在总是以“非严格”的方式处理。不可重定位的指令
+	会被替换为无效指令（BPF_MOV64_IMM(BPF_REG_0, 0); BPF_EXIT_IMM(); 这样的模式），而不是直接导致加载失败，以防止意外错误。
+
+	建议： 无需设置此字段，因为它不再有实际作用。
+	 */
 	bool relaxed_core_relocs;
+
 	/* maps that set the 'pinning' attribute in their definition will have
 	 * their pin_path attribute set to a file in this directory, and be
 	 * auto-pinned to that path on load; defaults to "/sys/fs/bpf".
 	 */
+	/* 
+	作用： 设置 BPF map 的默认钉住（pinning）路径的根目录。
+	背景： BPF map 可以被“钉住”到 BPF 文件系统（通常挂载在 /sys/fs/bpf）。
+	这意味着即使加载 BPF 程序的进程退出，map 仍然存在于内核中，可以通过文件路径访问。
+
+	如何工作： 如果 BPF 程序中的某个 map 定义设置了 pinning 属性（例如在 struct bpf_map_def 中），
+	那么该 map 会在加载时自动被钉住。pin_path 属性将被设置为 ${pin_root_path}/${map_name}。
+
+	默认值： 如果不设置此字段，默认的根路径是 "/sys/fs/bpf"。
+	用途： 允许你将所有自动钉住的 map 放置在 /sys/fs/bpf 下的特定子目录中，或者完全不同的挂载点。
+	 */
 	const char *pin_root_path;
+
+	/* 
+	作用： 这是一个高级特性，用于在加载 BPF 程序时将其附加（attach）到另一个 BPF 程序。
+	用途： 主要用于 BPF 的程序类型 BPF_PROG_TYPE_EXT (extension programs) 或 BPF_PROG_TYPE_LSM 等场景。
+	BPF_PROG_TYPE_EXT： 允许一个 BPF 程序作为另一个 BPF 程序的“扩展”或“插件”。attach_prog_fd 就是指要扩展的那个 BPF 程序的 FD。
+	BPF_PROG_TYPE_LSM： LSM（Linux Security Modules）程序可以附加到另一个 BPF 程序，以检查其行为。
+	注意： 对于大多数常见的 BPF 程序类型（如 BPF_PROG_TYPE_KPROBE, BPF_PROG_TYPE_TRACEPOINT 等），此字段通常为 0。
+	 */
 	__u32 attach_prog_fd;
+
 	/* Additional kernel config content that augments and overrides
 	 * system Kconfig for CONFIG_xxx externs.
 	 */
+	/* 
+	作用： 允许提供额外的内核配置（Kconfig）内容，用于增强和覆盖系统实际的 Kconfig 设置，以处理 CONFIG_xxx 外部变量。
+	背景： BPF 程序可以使用 __builtin_preserve_field_info 等 Clang 特性来访问内核的 CONFIG_xxx 宏。BPF 库在加载时需要知道这些宏的实际值来正确解析 BPF 程序。
+
+	用途： 当你编译 BPF 程序时，它会基于编译时的内核 Kconfig 进行优化和调整。
+	如果你的 BPF 程序最终在一个具有不同 Kconfig 配置的内核上运行，并且你依赖于
+	特定的 CONFIG_xxx 值，那么可以通过此字段提供自定义的 Kconfig 片段来“欺骗”加载器，使其认为系统具有特定的配置。
+
+	格式： 通常是键值对的字符串，例如 "CONFIG_SOME_FEATURE=y\nCONFIG_ANOTHER_OPTION=m\n"。
+	 */
 	const char *kconfig;
+
+	/* Path to the custom BTF to be used for BPF CO-RE relocations.
+	 * This custom BTF completely replaces the use of vmlinux BTF
+	 * for the purpose of CO-RE relocations.
+	 * NOTE: any other BPF feature (e.g., fentry/fexit programs,
+	 * struct_ops, etc) will need actual kernel BTF at /sys/kernel/btf/vmlinux.
+	 */
+	/* 
+	作用： 指定一个自定义的 BTF（BPF Type Format）文件路径，用于 BPF CO-RE 重定位。
+	背景： CO-RE 机制依赖于 BTF 信息来在不同的内核版本之间对 BPF 程序进行结构体字段偏移、
+	大小等的调整。默认情况下，它会尝试使用 /sys/kernel/btf/vmlinux 中的内核 BTF。
+
+	用途： 如果你想要使用一个非标准或修改过的内核 BTF，或者为一些特定模块提供 BTF 信息，你可以通过此字段指定自定义 BTF 文件的路径。
+
+	重要提示： 这个自定义 BTF 完全替换了 vmlinux BTF，用于 CO-RE 重定位。但是，对于其他 BPF 特性（如 fentry/fexit 程序、struct_ops 等），
+	它们仍然需要实际的内核 BTF（通常在 /sys/kernel/btf/vmlinux）。这意味着如果你的 BPF 程序同时使用了 CO-RE 和
+	这些依赖于实际内核 BTF 的功能，你可能需要确保 /sys/kernel/btf/vmlinux 仍然可用，或者你的自定义 BTF 包含了足够的信息。
+	 */
+	// const char *btf_custom_path;     //高版本下的新字段
 };
 #define bpf_object_open_opts__last_field kconfig
 

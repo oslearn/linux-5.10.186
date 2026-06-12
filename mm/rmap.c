@@ -322,6 +322,8 @@ int anon_vma_clone(struct vm_area_struct *dst, struct vm_area_struct *src)
 		anon_vma = pavc->anon_vma;
 		root = lock_anon_vma_root(root, anon_vma);
 		/* 建立三者的联系，需要注意的是这里的av是父进程的av */
+		/* 也即遍历父进程的所有avc，然后基于父进程的avc进行新建新的avc
+		并新的avc建立当前vma与父进程avc对应av的联系 */
 		anon_vma_chain_link(dst, avc, anon_vma);
 
 		/*
@@ -335,6 +337,7 @@ int anon_vma_clone(struct vm_area_struct *dst, struct vm_area_struct *src)
 		if (!dst->anon_vma && src->anon_vma &&
 		    anon_vma->num_children < 2 &&
 		    anon_vma->num_active_vmas == 0)
+			/*  */
 			dst->anon_vma = anon_vma;
 	}
 	if (dst->anon_vma)
@@ -366,6 +369,7 @@ int anon_vma_fork(struct vm_area_struct *vma, struct vm_area_struct *pvma)
 	int error;
 
 	/* Don't bother if the parent process has no anon_vma here. */
+	/* 如果父进程中没有anon_vma 也即没有匿名映射区，则直接返回 */
 	if (!pvma->anon_vma)
 		return 0;
 
@@ -387,6 +391,8 @@ int anon_vma_fork(struct vm_area_struct *vma, struct vm_area_struct *pvma)
 
 	/* Then add our own anon_vma. */
 	/* 为子进程vma分配av */
+	/* 如果子进程的av为空，则这里会为子进程的vma分配新的av */
+	/* 也即及时该vma映射的是文件，这里也会分配？？？ */
 	anon_vma = anon_vma_alloc();
 	if (!anon_vma)
 		goto out_error;
@@ -401,6 +407,7 @@ int anon_vma_fork(struct vm_area_struct *vma, struct vm_area_struct *pvma)
 	 * lock any of the anon_vmas in this anon_vma tree.
 	 */
 	/* 父进程的root通常指向其自身 */
+	/* 将新的anon_vma的root指向父进程的anon_vma的root */
 	anon_vma->root = pvma->anon_vma->root;
 	anon_vma->parent = pvma->anon_vma;
 	/*
@@ -1084,6 +1091,7 @@ void page_move_anon_rmap(struct page *page, struct vm_area_struct *vma)
  * @exclusive:	the page is exclusively owned by the current process
  */
 /* 
+设置页面到av的关联
 exclusive：当前页是否独占，匿名页创建的时候为1，也即是
  */
 static void __page_set_anon_rmap(struct page *page,
@@ -1153,6 +1161,20 @@ static void __page_check_anon_rmap(struct page *page,
  * and to ensure that PageAnon is not being upgraded racily to PageKsm
  * (but PageKsm is never downgraded to PageAnon).
  */
+/* 
+* page_add_anon_rmap - 为匿名页添加页表项（PTE）映射  该注释似乎不太准确，与pte没有关系
+ * @page:	要添加映射的目标页面
+ * @vma:	添加映射所在的虚拟内存区域（VMA）
+ * @address:	映射到的用户虚拟地址
+ * @compound:	将该页面作为复合页（compound page）还是普通小页进行计数/记账
+ *
+ * 调用者需要持有 PTE 锁；在涉及 anon_vma 的情况下，还必须锁定该页面：
+ * 这是为了在设置映射后，序列化对映射关系和索引的检查，
+ * 并确保 PageAnon 标志不会被竞态地升级为 PageKsm
+ * （但 PageKsm 永远不会被降级为 PageAnon）。
+ */
+
+ /* 建立page->mapping与vma->av的关联 */
 void page_add_anon_rmap(struct page *page,
 	struct vm_area_struct *vma, unsigned long address, bool compound)
 {
@@ -1163,6 +1185,10 @@ void page_add_anon_rmap(struct page *page,
  * Special version of the above for do_swap_page, which often runs
  * into pages that are exclusively owned by the current process.
  * Everybody else should continue to use page_add_anon_rmap above.
+ */
+/* 
+* 上述函数的特殊版本，专用于 do_swap_page，因为该函数经常处理由当前进程独占的页面。
+ * 其他所有情况应继续使用上面的 page_add_anon_rmap。
  */
 void do_page_add_anon_rmap(struct page *page,
 	struct vm_area_struct *vma, unsigned long address, int flags)
@@ -1205,6 +1231,7 @@ void do_page_add_anon_rmap(struct page *page,
 
 	/* address might be in next vma when migration races vma_adjust */
 	if (first)
+		/* 设置page到vma中av的关联 */
 		__page_set_anon_rmap(page, vma, address,
 				flags & RMAP_EXCLUSIVE);
 	else
@@ -1223,10 +1250,11 @@ void do_page_add_anon_rmap(struct page *page,
  * Page does not have to be locked.
  */
 /* 
+为新匿名页建立反向映射
 page:待建立映射的页
-vma:对应的vm
+vma:对应的vma
 address：虚拟地址
-compound：
+compound：是否复合页
  */
 void page_add_new_anon_rmap(struct page *page,
 	struct vm_area_struct *vma, unsigned long address, bool compound)
@@ -1236,6 +1264,7 @@ void page_add_new_anon_rmap(struct page *page,
 	VM_BUG_ON_VMA(address < vma->vm_start || address >= vma->vm_end, vma);
 	/* 设置标识，标识该页面可交换到磁盘 */
 	__SetPageSwapBacked(page);
+	/* 初始化映射计数（从-1变为0，表示首次映射） */
 	if (compound) {
 		VM_BUG_ON_PAGE(!PageTransHuge(page), page);
 		/* increment count (starts at -1) */
@@ -1251,6 +1280,7 @@ void page_add_new_anon_rmap(struct page *page,
 		/* 设置其引用计数为0，也即父进程使用，不存在子进程使用 */
 		atomic_set(&page->_mapcount, 0);
 	}
+	/* 更新统计 */
 	__mod_lruvec_page_state(page, NR_ANON_MAPPED, nr);
 	/* 设置该页面为匿名映射，并且设置page->mapping指向该vma对应的av */
 	__page_set_anon_rmap(page, vma, address, 1);
@@ -1945,6 +1975,22 @@ static struct anon_vma *rmap_walk_anon_lock(struct page *page,
  * vm_flags for that VMA.  That should be OK, because that vma shouldn't be
  * LOCKED.
  */
+/* 
+* rmap_walk_anon - 使用基于对象的反向映射（rmap）方法对匿名页执行特定操作
+ * @page: 要处理的页面
+ * @rwc: 根据每种遍历类型控制的变量
+ *
+ * 通过映射指针以及其所指向的 anon_vma 结构体中包含的 VMA 链表，
+ * 查找该页面的所有映射。
+ *
+ * 当从 try_to_munlock() 调用时，持有该页面所在 VMA 的 mm_struct 的 mmap_lock
+ * 将处于写锁定状态。因此，我们不会重新检查该 VMA 的 vm_flags。
+ * 这应该是没问题的，因为该 VMA 不应该处于 LOCKED 状态。
+ */
+
+ /* 
+ locked：是否已持锁？
+ */
 static void rmap_walk_anon(struct page *page, struct rmap_walk_control *rwc,
 		bool locked)
 {
@@ -1952,6 +1998,7 @@ static void rmap_walk_anon(struct page *page, struct rmap_walk_control *rwc,
 	pgoff_t pgoff_start, pgoff_end;
 	struct anon_vma_chain *avc;
 
+	/* 是否需要获取rwc的锁 */
 	if (locked) {
 		anon_vma = page_anon_vma(page);
 		/* anon_vma disappear under us? */
@@ -1970,6 +2017,7 @@ static void rmap_walk_anon(struct page *page, struct rmap_walk_control *rwc,
 	anon_vma_interval_tree_foreach(avc, &anon_vma->rb_root,
 			pgoff_start, pgoff_end) {
 		struct vm_area_struct *vma = avc->vma;
+		/* 获取该page在vma中的虚拟地址 */
 		unsigned long address = vma_address(page, vma);
 
 		VM_BUG_ON_VMA(address == -EFAULT, vma);
@@ -2047,6 +2095,7 @@ done:
 
 void rmap_walk(struct page *page, struct rmap_walk_control *rwc)
 {
+	/* KSM；内核相同页合并机制 */
 	if (unlikely(PageKsm(page)))
 		rmap_walk_ksm(page, rwc);
 	else if (PageAnon(page))

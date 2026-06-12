@@ -1538,11 +1538,13 @@ EXPORT_SYMBOL(down_read_killable);
 /*
  * trylock for reading -- returns 1 if successful, 0 if contention
  */
+/* 尝试获取读锁，获取成功则返回1，获取失败则返回0 */
 int down_read_trylock(struct rw_semaphore *sem)
 {
 	int ret = __down_read_trylock(sem);
 
 	if (ret == 1)
+		/* 获取该锁 */
 		rwsem_acquire_read(&sem->dep_map, 0, 1, _RET_IP_);
 	return ret;
 }

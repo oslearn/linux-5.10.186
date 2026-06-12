@@ -8,9 +8,13 @@
 
 enum pid_type
 {
+	/* 线程/task */
 	PIDTYPE_PID,
+	/* 线程组 同一进程的所有线程共享相同的 TGID（即主线程的 PID） */
 	PIDTYPE_TGID,
+	/* 进程组 多个进程（每个进程本身可能是一个线程组）不共享任何资源，仅逻辑分组 */
 	PIDTYPE_PGID,
+	/* 会话id */
 	PIDTYPE_SID,
 	PIDTYPE_MAX,
 };

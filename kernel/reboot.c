@@ -497,6 +497,13 @@ static DECLARE_WORK(poweroff_work, poweroff_work_func);
  * This may be called from any context to trigger a system shutdown.
  * If the orderly shutdown fails, it will force an immediate shutdown.
  */
+/**
+ * orderly_poweroff - 触发有序的系统关机
+ * @force: 如果命令执行失败，则强制关机
+ *
+ * 此函数可从任何上下文中调用以触发系统关机。
+ * 如果有序关机失败，它将强制立即关机。
+ */
 void orderly_poweroff(bool force)
 {
 	if (force) /* do not override the pending "true" */

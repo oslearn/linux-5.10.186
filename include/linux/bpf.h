@@ -1231,6 +1231,21 @@ extern const struct file_operations bpf_map_fops;
 extern const struct file_operations bpf_prog_fops;
 extern const struct file_operations bpf_iter_fops;
 
+/* 用于定义不同类型的bpf程序
+
+支持四个参数，它们的含义分别是：
+- _id 是 eBPF 程序的编号，即内核枚举类型 bpf_prog_type 中的枚举值，
+	比如 BPF_PROG_TYPE_XDP、BPF_PROG_TYPE_KPROBE 等；
+- _name 是 eBPF 程序名的前缀，用来拼接形成全局符号名，比如 xdp、kprobe 等；
+- prog_ctx_type 是 eBPF 程序上下文数据结构，用于 eBPF 程序的参数；（bpf程序参数类型）
+- kern_ctx_type 是 eBPF 程序内核态上下文数据结构；
+
+通过使用 BPF_PROG_TYPE 宏，内核代码实现了一种统一的、可扩展的机制来声明各种
+eBPF 程序类型的关键操作与验证函数接口。这样，当需要新增一种 eBPF 程序类型时，
+开发者只需使用该宏在对应的 C 文件中声明相应的 *_prog_ops 和 *_verifier_ops
+结构，然后在其他实现文件中定义这些 ops 结构的实际内容和函数指针指向。这样可以
+将声明与定义分离，增强代码组织的模块化和可维护性。
+*/
 #define BPF_PROG_TYPE(_id, _name, prog_ctx_type, kern_ctx_type) \
 	extern const struct bpf_prog_ops _name ## _prog_ops; \
 	extern const struct bpf_verifier_ops _name ## _verifier_ops;

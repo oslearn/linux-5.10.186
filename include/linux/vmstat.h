@@ -173,7 +173,9 @@ static inline unsigned long zone_numa_state_snapshot(struct zone *zone,
 static inline void zone_page_state_add(long x, struct zone *zone,
 				 enum zone_stat_item item)
 {
+	/* 对指定zone的静态数据进行修改 */
 	atomic_long_add(x, &zone->vm_stat[item]);
+	/* 对所有zone的静态数据进行修改 */
 	atomic_long_add(x, &vm_zone_stat[item]);
 }
 
@@ -212,7 +214,10 @@ static inline unsigned long global_node_page_state(enum node_stat_item item)
 	return global_node_page_state_pages(item);
 }
 
-/* 获取指定zone的状态数据 */
+/* 获取指定zone的状态数据
+zone:指定zone
+item：代查询的zone状态
+*/
 static inline unsigned long zone_page_state(struct zone *zone,
 					enum zone_stat_item item)
 {

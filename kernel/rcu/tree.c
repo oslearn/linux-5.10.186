@@ -2778,6 +2778,7 @@ static void invoke_rcu_core(void)
 	if (!cpu_online(smp_processor_id()))
 		return;
 	if (use_softirq)
+		/* 触发一个rcu软中断 */
 		raise_softirq(RCU_SOFTIRQ);
 	else
 		invoke_rcu_core_kthread();

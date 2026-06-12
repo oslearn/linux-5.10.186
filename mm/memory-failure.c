@@ -1583,11 +1583,13 @@ static int __init memory_failure_init(void)
 		mf_cpu = &per_cpu(memory_failure_cpu, cpu);
 		spin_lock_init(&mf_cpu->lock);
 		INIT_KFIFO(mf_cpu->fifo);
+		/* memory_failure_work_func中会检查内存page内容是否存在损坏 */
 		INIT_WORK(&mf_cpu->work, memory_failure_work_func);
 	}
 
 	return 0;
 }
+/* 初始化内存错误监测 */
 core_initcall(memory_failure_init);
 
 #define unpoison_pr_info(fmt, pfn, rs)			\

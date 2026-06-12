@@ -58,8 +58,13 @@ static DEFINE_PER_CPU(struct lru_rotate, lru_rotate) = {
  * The following struct pagevec are grouped together because they are protected
  * by disabling preemption (and interrupts remain enabled).
  */
+/*
+ * 以下 struct pagevec 被归为一组，因为它们受到禁用预emption（同时保持中断启用）的保护。
+ */
+/* 每cpu变量 */
 struct lru_pvecs {
 	local_lock_t lock;
+	/* 待加入到LRU链表的页面 */
 	struct pagevec lru_add;
 	struct pagevec lru_deactivate_file;
 	struct pagevec lru_deactivate;
@@ -426,6 +431,17 @@ static void __lru_cache_activate_page(struct page *page)
  * When a newly allocated page is not yet visible, so safe for non-atomic ops,
  * __SetPageReferenced(page) may be substituted for mark_page_accessed(page).
  */
+/*
+ * 将页面标记为已访问（即具有活跃度）。
+ *
+ * 状态转换如下：
+ * 非活跃, 未引用	->	非活跃, 已引用
+ * 非活跃, 已引用	->	活跃, 未引用
+ * 活跃, 未引用		->	活跃, 已引用
+ *
+ * 当新分配的页面尚未对外可见时，进行非原子操作是安全的，此时可以用
+ * __SetPageReferenced(page) 来替代 mark_page_accessed(page)。
+ */
 void mark_page_accessed(struct page *page)
 {
 	page = compound_head(page);
@@ -466,6 +482,14 @@ EXPORT_SYMBOL(mark_page_accessed);
  * pagevec is drained. This gives a chance for the caller of lru_cache_add()
  * have the page added to the active list using mark_page_accessed().
  */
+/**
+ * lru_cache_add - 将页面添加到 LRU 链表
+ * @page: 要添加到 LRU 的页面。
+ *
+ * 通过 pagevec（页面向量）将该页面排队，等待稍后加入 LRU 链表。
+ * 具体将该页面添加到 [非]活跃 [文件|匿名] 链表的决策，会推迟到 pagevec 被排空（drain）时再进行。
+ * 这样做的目的是为了让 lru_cache_add() 的调用者有机会通过 mark_page_accessed() 将该页面直接添加到活跃链表中。
+ */
 void lru_cache_add(struct page *page)
 {
 	struct pagevec *pvec;
@@ -476,7 +500,7 @@ void lru_cache_add(struct page *page)
 	get_page(page);
 	local_lock(&lru_pvecs.lock);
 	pvec = this_cpu_ptr(&lru_pvecs.lru_add);
-	/* 添加到页向量数据结构中 */
+	/* 添加到页向量数据结构中  这里还没有真是加入到lru队列中，仅排队，__pagevec_lru_add负责真正的加入 */
 	if (!pagevec_add(pvec, page) || PageCompound(page))
 		/* 数组中没有空间了的话，就会进行批量处理 */
 		__pagevec_lru_add(pvec);
@@ -1056,10 +1080,12 @@ static void __pagevec_lru_add_fn(struct page *page, struct lruvec *lruvec,
 
 	/* 计算lru类型索引 */
 	if (page_evictable(page)) {
+		/* 匿名/文件 */
 		lru = page_lru(page);
 		if (was_unevictable)
 			__count_vm_events(UNEVICTABLE_PGRESCUED, nr_pages);
 	} else {
+		/* 不可回收类型 */
 		lru = LRU_UNEVICTABLE;
 		ClearPageActive(page);
 		SetPageUnevictable(page);

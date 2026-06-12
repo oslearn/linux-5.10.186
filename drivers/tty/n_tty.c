@@ -1352,6 +1352,7 @@ static void __isig(int sig, struct tty_struct *tty)
 {
 	struct pid *tty_pgrp = tty_get_pgrp(tty);
 	if (tty_pgrp) {
+		/* 发送信号 */
 		kill_pgrp(tty_pgrp, sig, 1);
 		put_pid(tty_pgrp);
 	}
@@ -1412,6 +1413,7 @@ static void n_tty_receive_break(struct tty_struct *tty)
 	if (I_IGNBRK(tty))
 		return;
 	if (I_BRKINT(tty)) {
+		/* 发送信号 */
 		isig(SIGINT, tty);
 		return;
 	}

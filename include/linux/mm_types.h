@@ -339,7 +339,7 @@ struct vm_area_struct {
 
 	/* Second cache line starts here. */
 
-	/* 执行该vma对应的mm */
+	/* 指向该vma对应的mm */
 	struct mm_struct *vm_mm;	/* The address space we belong to. */
 
 	/*

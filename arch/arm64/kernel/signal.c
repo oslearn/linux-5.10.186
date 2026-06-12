@@ -48,7 +48,9 @@ struct frame_record {
 };
 
 struct rt_sigframe_user_layout {
+	/* 指向为sig预留栈空间后的栈顶地址 */
 	struct rt_sigframe __user *sigframe;
+	/* 在原栈顶地址预留frame_record后的地址 */
 	struct frame_record __user *next_frame;
 
 	unsigned long size;	/* size of allocated sigframe data */
@@ -527,6 +529,10 @@ static int restore_sigframe(struct pt_regs *regs,
 	return err;
 }
 
+/* 
+是 Linux 内核信号处理机制中的核心底层系统调用，其唯一功能是：
+在信号处理函数执行完毕后，恢复进程被信号中断前的完整 CPU 上下文与执行状态。
+ */
 SYSCALL_DEFINE0(rt_sigreturn)
 {
 	struct pt_regs *regs = current_pt_regs();
@@ -608,6 +614,7 @@ static int setup_sigframe_layout(struct rt_sigframe_user_layout *user,
 	return sigframe_alloc_end(user);
 }
 
+/* 在用户态信号栈中保存了原用户态信息 */
 static int setup_sigframe(struct rt_sigframe_user_layout *user,
 			  struct pt_regs *regs, sigset_t *set)
 {
@@ -618,6 +625,7 @@ static int setup_sigframe(struct rt_sigframe_user_layout *user,
 	__put_user_error(regs->regs[29], &user->next_frame->fp, err);
 	__put_user_error(regs->regs[30], &user->next_frame->lr, err);
 
+	/* 保存原用户态信息到信号帧中 */
 	for (i = 0; i < 31; i++)
 		__put_user_error(regs->regs[i], &sf->uc.uc_mcontext.regs[i],
 				 err);
@@ -704,11 +712,13 @@ static int get_sigframe(struct rt_sigframe_user_layout *user,
 	unsigned long sp, sp_top;
 	int err;
 
+	/* 初始化用户信号栈帧布局 */
 	init_user_layout(user);
 	err = setup_sigframe_layout(user, false);
 	if (err)
 		return err;
 
+	/* 从用户空间栈中分配空间 */
 	sp = sp_top = sigsp(regs->sp, ksig);
 
 	sp = round_down(sp - sizeof(struct frame_record), 16);
@@ -726,6 +736,9 @@ static int get_sigframe(struct rt_sigframe_user_layout *user,
 	return 0;
 }
 
+/* 修改regs，这是返回用户态后的上下文环境：
+返回地址为信号处理函数
+*/
 static void setup_return(struct pt_regs *regs, struct k_sigaction *ka,
 			 struct rt_sigframe_user_layout *user, int usig)
 {
@@ -735,9 +748,11 @@ static void setup_return(struct pt_regs *regs, struct k_sigaction *ka,
 	其中pc指向信号处理函数
 	 */
 	regs->regs[0] = usig;
+	/* 更新栈指针 */
 	regs->sp = (unsigned long)user->sigframe;
-	/* fp */
+	/* fp 栈指针，这里的构造使得信号处理函数执行完后，会恢复到上一个函数执行，也即再次进入内核态 */
 	regs->regs[29] = (unsigned long)&user->next_frame->fp;
+	/* 返回到信号处理函数 */
 	regs->pc = (unsigned long)ka->sa.sa_handler;
 
 	/*
@@ -762,10 +777,10 @@ static void setup_return(struct pt_regs *regs, struct k_sigaction *ka,
 	if (ka->sa.sa_flags & SA_RESTORER)
 		sigtramp = ka->sa.sa_restorer;
 	else
-		/* 设置lr为VDSO_sigtramp，对应到 __kernel_rt_sigreturn 函数 */
+		/* 设置lr为VDSO_sigtramp，对应到 __kernel_rt_sigreturn 函数，也即会执行到信号返回系统调用，再次进入内核态 */
 		sigtramp = VDSO_SYMBOL(current->mm->context.vdso, sigtramp);
 
-	/* 也即返回值为 */
+	/* 也即返回值为会再次出发系统调用的函数 */
 	regs->regs[30] = (unsigned long)sigtramp;
 }
 
@@ -776,9 +791,11 @@ ksig：信号相关信息
 set：
 set：上下文信息
 */
+/* 对上下文进行保存，并将信号相关的上下文保存到栈帧中 */
 static int setup_rt_frame(int usig, struct ksignal *ksig, sigset_t *set,
 			  struct pt_regs *regs)
 {
+	/* 局部变量，用户信号栈帧 */
 	struct rt_sigframe_user_layout user;
 	struct rt_sigframe __user *frame;
 	int err = 0;
@@ -794,13 +811,17 @@ static int setup_rt_frame(int usig, struct ksignal *ksig, sigset_t *set,
 	__put_user_error(0, &frame->uc.uc_flags, err);
 	__put_user_error(NULL, &frame->uc.uc_link, err);
 
-	/* 将原来的用户态的寄存器值，也即上下文信息保存到新分配的frame中 */
+	/* 保存信号栈起始地址、大小以及flag到进程结构体中 */
 	err |= __save_altstack(&frame->uc.uc_stack, regs->sp);
+	/* 也即这里将之前用户态栈中的一些上下文信息，在信号栈中进行了保存 */
 	err |= setup_sigframe(&user, regs, set);
 	if (err == 0) {
+		/* 设置返回地址为信号处理函数 */
 		setup_return(regs, &ksig->ka, &user, usig);
 		if (ksig->ka.sa.sa_flags & SA_SIGINFO) {
+			/* 将结构体信息拷贝到用户态栈中 */
 			err |= copy_siginfo_to_user(&frame->info, &ksig->info);
+			/* 设置寄存器，也即参数地址指向栈空间 */
 			regs->regs[1] = (unsigned long)&frame->info;
 			regs->regs[2] = (unsigned long)&frame->uc;
 		}
@@ -820,6 +841,7 @@ static void setup_restart_syscall(struct pt_regs *regs)
 /*
  * OK, we're invoking a handler
  */
+/* 调用信号处理函数 */
 static void handle_signal(struct ksignal *ksig, struct pt_regs *regs)
 {
 	sigset_t *oldset = sigmask_to_save();
@@ -831,22 +853,25 @@ static void handle_signal(struct ksignal *ksig, struct pt_regs *regs)
 	/*
 	 * Set up the stack frame
 	 */
+	/* 设置信号栈帧 */
 	if (is_compat_task()) {
 		if (ksig->ka.sa.sa_flags & SA_SIGINFO)
 			ret = compat_setup_rt_frame(usig, ksig, oldset, regs);
 		else
 			ret = compat_setup_frame(usig, ksig, oldset, regs);
 	} else {
-		/* 信号处理 */
+		/* 构建信号栈帧 */
 		ret = setup_rt_frame(usig, ksig, oldset, regs);
 	}
 
 	/*
 	 * Check that the resulting registers are actually sane.
 	 */
+	/* 检查寄存器有效性 */
 	ret |= !valid_user_regs(&regs->user_regs, current);
 
 	/* Step into the signal handler if we are stepping */
+	/* 完成信号投递 */
 	signal_setup_done(ret, ksig, test_thread_flag(TIF_SINGLESTEP));
 }
 
@@ -859,6 +884,13 @@ static void handle_signal(struct ksignal *ksig, struct pt_regs *regs)
  * the kernel can handle, and then we build all the user-level signal handling
  * stack-frames in one go after that.
  */
+/* 
+ 注意：`init`（PID 1）是特殊进程，它仅接收已显式注册处理的信号。
+ 因此，即使误发 `SIGKILL` 也无法将其终止。
+
+ 注意：内核会对信号队列进行两轮扫描：首轮用于识别并处理内核级信号；
+ 随后再一次性批量构建所有用户态信号处理所需的栈帧。
+*/
 static void do_signal(struct pt_regs *regs)
 {
 	unsigned long continue_addr = 0, restart_addr = 0;
@@ -872,7 +904,9 @@ static void do_signal(struct pt_regs *regs)
 	 */
 	if (syscall) {
 		continue_addr = regs->pc;
+		/* ？？？？再次出发系统调用？？ */
 		restart_addr = continue_addr - (compat_thumb_mode(regs) ? 2 : 4);
+		/* 保存系统调用返回值 */
 		retval = regs->regs[0];
 
 		/*
@@ -900,7 +934,7 @@ static void do_signal(struct pt_regs *regs)
 	 * Get the signal to deliver. When running under ptrace, at this point
 	 * the debugger may change all of our registers.
 	 */
-	/*  */
+	/* 获取信号，仅非默认处理的信号会到这里？？ */
 	if (get_signal(&ksig)) {
 		/*
 		 * Depending on the signal settings, we may need to revert the

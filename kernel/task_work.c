@@ -125,6 +125,13 @@ task_work_cancel(struct task_struct *task, task_work_func_t func)
  * it exits. In the latter case task_work_add() can no longer add the
  * new work after task_work_run() returns.
  */
+/* 
+ * task_work_run - 执行通过 task_work_add() 注册的工作项
+ *
+ * 执行并清空所有待处理的工作项。该函数仅限核心内核代码调用。
+ * 在任务即将返回用户态、进入暂停状态或退出时调用。若因任务退出而触发，
+ * 则在 task_work_run() 返回后，task_work_add() 将不再允许添加新的工作项。
+*/
 void task_work_run(void)
 {
 	struct task_struct *task = current;

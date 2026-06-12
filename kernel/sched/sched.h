@@ -894,6 +894,7 @@ DECLARE_STATIC_KEY_FALSE(sched_uclamp_used);
  * (such as the load balancing or the thread migration code), lock
  * acquire operations must be ordered by ascending &runqueue.
  */
+/* 每cpu的运行队列结构体 */
 struct rq {
 	/* runqueue lock: */
 	raw_spinlock_t		lock;
@@ -919,6 +920,7 @@ struct rq {
 #endif /* CONFIG_NO_HZ_COMMON */
 
 #ifdef CONFIG_SMP
+	/* 标识是否存在待唤醒任务正在pending加入到该队列中 */
 	unsigned int		ttwu_pending;
 #endif
 	u64			nr_switches;
@@ -1093,8 +1095,10 @@ static inline void update_idle_core(struct rq *rq)
 static inline void update_idle_core(struct rq *rq) { }
 #endif
 
+/* percpu的运行队列 */
 DECLARE_PER_CPU_SHARED_ALIGNED(struct rq, runqueues);
 
+/* 获取指定cpu对应的运行队列 */
 #define cpu_rq(cpu)		(&per_cpu(runqueues, (cpu)))
 #define this_rq()		this_cpu_ptr(&runqueues)
 #define task_rq(p)		cpu_rq(task_cpu(p))

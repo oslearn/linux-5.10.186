@@ -558,6 +558,9 @@ static __latent_entropy int dup_mmap(struct mm_struct *mm,
 			 * copy page for current vma.
 			 */
 			tmp->anon_vma = NULL;
+		/* 如果该父进程的vma对应的是匿名区间，则这里会执行如下：
+		1、对父进程该vma相关的avc进行“复制”，作为子进程的vma的avc进行管理
+		2、建立该子进程vma自己的av以及avc */
 		} else if (anon_vma_fork(tmp, mpnt))
 		/* anon_vma_fork：为子进程创建相应的anon_vma结构体 */
 			goto fail_nomem_anon_vma_fork;

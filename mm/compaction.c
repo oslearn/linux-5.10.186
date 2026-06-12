@@ -1938,6 +1938,11 @@ static bool kswapd_is_running(pg_data_t *pgdat)
  * ZONE_DMA32. For smaller zones, the score value remains close to zero,
  * and thus never exceeds the high threshold for proactive compaction.
  */
+/* 
+区域的碎片化评分是相对于 COMPACTION_HPAGE_ORDER 的外部碎片率，并按区域大小进行缩放。该评分的取值范围为 [0, 100]。
+
+这种缩放机制确保了主动内存压缩更侧重于较大的区域（如 ZONE_NORMAL），而不是较小的专用区域（如 ZONE_DMA32）。对于较小的区域，其评分值通常接近于零，因此永远不会超过触发主动内存压缩的高阈值。
+*/
 static unsigned int fragmentation_score_zone(struct zone *zone)
 {
 	unsigned long score;
@@ -1954,6 +1959,9 @@ static unsigned int fragmentation_score_zone(struct zone *zone)
  * the node's score falls below the low threshold, or one of the back-off
  * conditions is met.
  */
+/* 每个节点的主动（后台）内存压缩过程由其对应的 kcompactd 线程在该节点的碎片化
+评分超过高阈值时启动。该压缩过程将持续活跃，直到节点的评分降至低阈值以下，
+或满足任一退避（back-off）条件为止。 */
 static unsigned int fragmentation_score_node(pg_data_t *pgdat)
 {
 	unsigned int score = 0;
@@ -1978,10 +1986,18 @@ static unsigned int fragmentation_score_wmark(pg_data_t *pgdat, bool low)
 	 * activity in case a user sets the proactivess tunable
 	 * close to 100 (maximum).
 	 */
+	/* 限制低水位线（low watermark），以避免当用户将主动性可调参数设置为接近 100（最大值）时，引发过度的内存压缩活动。 */
 	wmark_low = max(100U - sysctl_compaction_proactiveness, 5U);
 	return low ? wmark_low : min(wmark_low + 10, 100U);
 }
 
+/*
+ * should_proactive_compact_node - 判断是否需要主动压缩
+ *
+ * 基于节点碎片评分和水位线比较:
+ * - 碎片评分 > 高水位线 → 需要压缩
+ * - kswapd 正在运行时不主动压缩 (避免冲突)
+ */
 static bool should_proactive_compact_node(pg_data_t *pgdat)
 {
 	int wmark_high;
@@ -2586,6 +2602,11 @@ enum compact_result try_to_compact_pages(gfp_t gfp_mask, unsigned int order,
  * due to various back-off conditions, such as, contention on per-node or
  * per-zone locks.
  */
+/* 
+对节点内的所有区域进行压缩，直到每个区域的碎片化评分达到主动内存压缩阈值范围内（由主动性可调参数确定）。
+
+由于各种退避条件（例如，每节点或每区域锁的竞争），该函数可能在未达到目标评分之前提前返回。
+ */
 static void proactive_compact_node(pg_data_t *pgdat)
 {
 	int zoneid;
@@ -2663,6 +2684,7 @@ int sysctl_compact_memory;
  * aggressively the kernel should compact memory in the
  * background. It takes values in the range [0, 100].
  */
+/* 用于主动内存压缩的可调参数。它决定了内核在后台执行内存压缩的积极程度。该参数的取值范围为 [0, 100]。 */
 unsigned int __read_mostly sysctl_compaction_proactiveness = 20;
 
 /*
@@ -2874,6 +2896,7 @@ static int kcompactd(void *p)
 		}
 
 		/* kcompactd wait timeout */
+		/* 判断是否需要进行主动压缩 */
 		if (should_proactive_compact_node(pgdat)) {
 			unsigned int prev_score, score;
 
@@ -2881,8 +2904,12 @@ static int kcompactd(void *p)
 				proactive_defer--;
 				continue;
 			}
+			
+			/* 压缩前评分 */
 			prev_score = fragmentation_score_node(pgdat);
+			/* 对节点进行主动内存压缩 */
 			proactive_compact_node(pgdat);
+			/* 压缩后评分 */
 			score = fragmentation_score_node(pgdat);
 			/*
 			 * Defer proactive compaction if the fragmentation

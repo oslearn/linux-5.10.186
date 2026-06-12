@@ -230,6 +230,12 @@ static inline void list_move(struct list_head *list, struct list_head *head)
  * @list: the entry to move
  * @head: the head that will follow our entry
  */
+/**
+ * list_move_tail - 从一个链表中删除节点，并将其添加为另一个链表的尾节点
+ * @list: 要移动的链表节点 entry
+ * @head: 目标链表的头节点（移动后的节点将成为该链表的新尾部）
+ */
+
 static inline void list_move_tail(struct list_head *list,
 				  struct list_head *head)
 {

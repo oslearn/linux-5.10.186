@@ -12,6 +12,7 @@
 #include <string.h>
 
 #ifndef LIBBPF_API
+/* 申明了内核提供给用户态bpf程序使用的API */
 #define LIBBPF_API __attribute__((visibility("default")))
 #endif
 

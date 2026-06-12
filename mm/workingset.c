@@ -279,6 +279,14 @@ void *workingset_eviction(struct page *page, struct mem_cgroup *target_memcg)
  * evicted page in the context of the node and the memcg whose memory
  * pressure caused the eviction.
  */
+/**
+ * workingset_refault - 评估先前被换出页面的重新调入（refault）情况
+ * @page: 新分配的替换页面
+ * @shadow: 被换出页面的影子条目（shadow entry）
+ *
+ * 在导致该页面被换出的节点（node）和内存控制组（memcg）的上下文中，
+ * 计算并评估先前被换出页面的重新调入距离（refault distance）。
+ */
 void workingset_refault(struct page *page, void *shadow)
 {
 	bool file = page_is_file_lru(page);

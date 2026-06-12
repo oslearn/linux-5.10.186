@@ -779,7 +779,9 @@ static inline void check_stack_usage(void) {}
 #endif
 
 
-/* 进程退出 */
+/* 进程退出
+code:退出码，高8bit为return值，低8bit为信号值
+*/
 void __noreturn do_exit(long code)
 {
 	struct task_struct *tsk = current;
@@ -942,6 +944,9 @@ void __noreturn do_exit(long code)
 }
 EXPORT_SYMBOL_GPL(do_exit);
 
+/* 信号异常终止当前任务
+signr：信号值
+ */
 void __noreturn make_task_dead(int signr)
 {
 	/*
@@ -964,9 +969,11 @@ void __noreturn make_task_dead(int signr)
 	if (atomic_inc_return(&oops_count) >= limit && limit)
 		panic("Oopsed too often (kernel.oops_limit is %d)", limit);
 
+	/* 直接进入进程退出流程 */
 	do_exit(signr);
 }
 
+/* task正常退出？ */
 void complete_and_exit(struct completion *comp, long code)
 {
 	if (comp)
@@ -976,7 +983,7 @@ void complete_and_exit(struct completion *comp, long code)
 }
 EXPORT_SYMBOL(complete_and_exit);
 
-/* 系统调用下来 */
+/* 应该是通过exit()系统调用下来，设置任务的退出码，也即只有8bit有效 */
 SYSCALL_DEFINE1(exit, int, error_code)
 {
 	do_exit((error_code&0xff)<<8);
@@ -1087,6 +1094,11 @@ eligible_child(struct wait_opts *wo, bool ptrace, struct task_struct *p)
  * the lock and this task is uninteresting.  If we return nonzero, we have
  * released the lock and the system call should return.
  */
+/* 
+* 处理处于 EXIT_ZOMBIE 状态的单个任务的 sys_wait4 相关工作。函数入口时，我们已持有 tasklist_lock 的读锁。
+* 如果返回 0，表示我们仍持有该锁，且当前任务无需处理（与本次等待条件不符）。
+* 如果返回非零值，表示我们已释放该锁，系统调用即可直接返回。
+*/
 static int wait_task_zombie(struct wait_opts *wo, struct task_struct *p)
 {
 	int state, status;

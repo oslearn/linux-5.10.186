@@ -725,6 +725,15 @@ int bpf_prog_test_run_xattr(struct bpf_prog_test_run_attr *test_attr)
 	return ret;
 }
 
+/* bpf提供给用户态程序使用的测试接口 具体实现
+prog_fd：要测试的BPF程序的文件描述符。
+opts：一个指向bpf_test_run_opts结构体的指针，
+	该结构体包含了测试运行的选项和参数。这个结构体允许用户指定输入数据、
+	输出缓冲区、上下文信息、重复次数、CPU亲和性等参数，以便更灵活地测试BPF程序的行为。
+返回值：函数返回一个整数，表示系统调用的结果。如果返回值为0，
+	表示测试运行成功；如果返回值为负数，则表示发生了错误，
+	具体的错误代码可以通过errno来获取。
+*/
 int bpf_prog_test_run_opts(int prog_fd, struct bpf_test_run_opts *opts)
 {
 	union bpf_attr attr;
@@ -748,6 +757,7 @@ int bpf_prog_test_run_opts(int prog_fd, struct bpf_test_run_opts *opts)
 	attr.test.data_in = ptr_to_u64(OPTS_GET(opts, data_in, NULL));
 	attr.test.data_out = ptr_to_u64(OPTS_GET(opts, data_out, NULL));
 
+	/* 调用bpf系统调用 进行单元测试 */
 	ret = sys_bpf(BPF_PROG_TEST_RUN, &attr, sizeof(attr));
 	OPTS_SET(opts, data_size_out, attr.test.data_size_out);
 	OPTS_SET(opts, ctx_size_out, attr.test.ctx_size_out);

@@ -20,6 +20,7 @@
 struct sighand_struct {
 	spinlock_t		siglock;
 	refcount_t		count;
+	/* 等待队列 */
 	wait_queue_head_t	signalfd_wqh;
 	/* 保存了该task下各信号的处理函数 */
 	struct k_sigaction	action[_NSIG];
@@ -404,6 +405,10 @@ static inline int signal_pending_state(long state, struct task_struct *p)
  * instead, especially with the case where we've got interrupted with
  * a VM_FAULT_RETRY.
  */
+/* 
+ * 此函数仅应用于缺页处理程序中，用于判断是否应中止当前的缺页处理流程，
+ * 转而优先处理信号。尤其是在被 VM_FAULT_RETRY 中断的情况下。
+*/
 static inline bool fault_signal_pending(vm_fault_t fault_flags,
 					struct pt_regs *regs)
 {

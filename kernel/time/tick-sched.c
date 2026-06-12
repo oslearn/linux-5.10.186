@@ -1328,6 +1328,7 @@ static inline void tick_nohz_activate(struct tick_sched *ts, int mode) { }
 /*
  * Called from irq_enter to notify about the possible interruption of idle()
  */
+/* 由 irq_enter 调用，用于通知 idle() 可能中断。 */
 void tick_irq_enter(void)
 {
 	tick_check_oneshot_broadcast_this_cpu();
