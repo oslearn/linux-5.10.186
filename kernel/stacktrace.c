@@ -132,6 +132,7 @@ EXPORT_SYMBOL_GPL(stack_trace_save);
  *
  * Return: Number of trace entries stored.
  */
+/* 保存任务栈信息到指定的store位置 */
 unsigned int stack_trace_save_tsk(struct task_struct *tsk, unsigned long *store,
 				  unsigned int size, unsigned int skipnr)
 {
@@ -160,6 +161,7 @@ unsigned int stack_trace_save_tsk(struct task_struct *tsk, unsigned long *store,
  *
  * Return: Number of trace entries stored.
  */
+/* 保存栈中的pt_regs到指定位置 */
 unsigned int stack_trace_save_regs(struct pt_regs *regs, unsigned long *store,
 				   unsigned int size, unsigned int skipnr)
 {

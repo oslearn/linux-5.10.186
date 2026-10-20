@@ -924,7 +924,9 @@ static void do_signal(struct pt_regs *regs)
 		case -ERESTARTSYS:
 		case -ERESTARTNOINTR:
 		case -ERESTART_RESTARTBLOCK:
+			/* 恢复系统调用参数0 */
 			regs->regs[0] = regs->orig_x0;
+			/* 修改pc的地址为系统调用的地址，重新进入系统调用 */
 			regs->pc = restart_addr;
 			break;
 		}

@@ -932,8 +932,11 @@ struct rq {
 #define UCLAMP_FLAG_IDLE 0x01
 #endif
 
+	/* 完全公平调度队列 */
 	struct cfs_rq		cfs;
+	/* 实时调度队列 */
 	struct rt_rq		rt;
+	/* deadline 调度队列 */
 	struct dl_rq		dl;
 
 #ifdef CONFIG_FAIR_GROUP_SCHED
@@ -950,6 +953,7 @@ struct rq {
 	 */
 	unsigned long		nr_uninterruptible;
 
+	/* 运行队列中正在运行的任务 */
 	struct task_struct __rcu	*curr;
 	struct task_struct	*idle;
 	struct task_struct	*stop;
@@ -1862,9 +1866,11 @@ extern struct sched_class __end_sched_classes[];
 #define sched_class_highest (__end_sched_classes - 1)
 #define sched_class_lowest  (__begin_sched_classes - 1)
 
+/* 依次从高调度策略到低调度策略进行遍历 */
 #define for_class_range(class, _from, _to) \
 	for (class = (_from); class != (_to); class--)
 
+/* 依次从__stop_sched_class调度策略到__idle_sched_class调度策略进行遍历 */
 #define for_each_class(class) \
 	for_class_range(class, sched_class_highest, sched_class_lowest)
 

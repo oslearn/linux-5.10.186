@@ -903,6 +903,7 @@ static void do_handle_IPI(int ipinr)
 	if ((unsigned)ipinr < NR_IPI)
 		trace_ipi_entry_rcuidle(ipi_types[ipinr]);
 
+	/* IPI中断类型 */
 	switch (ipinr) {
 	case IPI_RESCHEDULE:
 		scheduler_ipi();
@@ -996,6 +997,9 @@ static void ipi_teardown(int cpu)
 }
 #endif
 
+/*注册n个ipi中断 
+ipi_base：从设备树中获取的sgi寄存器基地址
+*/
 void __init set_smp_ipi_range(int ipi_base, int n)
 {
 	int i;

@@ -76,6 +76,7 @@ static int smp_spin_table_cpu_prepare(unsigned int cpu)
 	 * existing linear mapping, we can use it to cover both cases. In
 	 * either case the memory will be MT_NORMAL.
 	 */
+	/* 地址映射，release地址在设备树中配置 */
 	release_addr = ioremap_cache(cpu_release_addr[cpu],
 				     sizeof(*release_addr));
 	if (!release_addr)

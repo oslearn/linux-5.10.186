@@ -1391,6 +1391,11 @@ static bool is_chained_work(struct workqueue_struct *wq)
  * by wq_unbound_cpumask.  Otherwise, round robin among the allowed ones to
  * avoid perturbing sensitive tasks.
  */
+/*
+ * 当把一个 unbound work item 入队到 workqueue 时，
+ * 如果 workqueue 的 wq_unbound_cpumask 允许，则优先选择本地 CPU。
+ * 否则，就在允许的 CPU 之间轮询选择，以避免干扰对时延敏感的任务。
+ */
 static int wq_select_unbound_cpu(int cpu)
 {
 	static bool printed_dbg_warning;
@@ -1459,6 +1464,7 @@ retry:
 	 * running there, in which case the work needs to be queued on that
 	 * pool to guarantee non-reentrancy.
 	 */
+	/* 检查该work是否还在其他pool中执行 */
 	last_pool = get_work_pool(work);
 	if (last_pool && last_pool != pwq->pool) {
 		struct worker *worker;
@@ -1485,6 +1491,16 @@ retry:
 	 * without another pwq replacing it in the numa_pwq_tbl or while
 	 * work items are executing on it, so the retrying is guaranteed to
 	 * make forward-progress.
+	 */
+	/*
+	* pwq 已经确定并加锁。
+	* 对于 unbound pool，我们可能与 pwq 的释放发生了竞争，
+	* 因而它此时可能已经失效（dead）。
+	* 如果它的 refcnt 为 0，就重新执行 pwq 选择。
+	*
+	* 需要注意的是，pwq 不会在没有其他 pwq 接替它的情况下死亡，
+	* 也不会在仍有 work item 正在其上执行时死亡。
+	* 因此，这种重试机制一定能够继续向前推进，不会卡死。
 	 */
 	if (unlikely(!pwq->refcnt)) {
 		if (wq->flags & WQ_UNBOUND) {
@@ -2485,6 +2501,26 @@ sleep:
  *
  * Return: 0
  */
+/**
+ * rescuer_thread - 兜底线程的线程函数
+ * @__rescuer: 自身
+ *
+ * workqueue 的 rescuer（救援者）线程函数。
+ * 对于每一个设置了 WQ_MEM_RECLAIM 的 workqueue，都会有一个 rescuer。
+ *
+ * 在某个 pool 上进行常规 work 处理时，可能会因为尝试创建新的 worker
+ * 而阻塞；而创建 worker 需要使用 GFP_KERNEL 分配，这在极少数情况下
+ * 可能演变成死锁：如果同一个队列上当前还有一些 work 必须先被处理，
+ * 才能满足这次 GFP_KERNEL 分配，就会出现问题。rescuer 解决的正是这个问题。
+ *
+ * 当这种情况有可能发生时，pool 会唤醒所有那些在该 pool 上有 work
+ * 排队的 workqueue 的 rescuer，让它们去处理这些 work，从而保证系统
+ * 能够继续向前推进（forward progress）。
+ *
+ * 这种情况应该非常少见。
+ *
+ * 返回值：0
+ */
 static int rescuer_thread(void *__rescuer)
 {
 	struct worker *rescuer = __rescuer;
@@ -3376,6 +3412,15 @@ void free_workqueue_attrs(struct workqueue_attrs *attrs)
  *
  * Return: The allocated new workqueue_attr on success. %NULL on failure.
  */
+/**
+ * alloc_workqueue_attrs - 分配一个 workqueue_attrs
+ *
+ * 分配一个新的 workqueue_attrs，对其进行默认设置初始化，
+ * 并返回该对象。
+ *
+ * 返回值：成功时返回新分配的 workqueue_attrs；
+ * 失败时返回 %NULL。
+ */
 struct workqueue_attrs *alloc_workqueue_attrs(void)
 {
 	struct workqueue_attrs *attrs;
@@ -3734,6 +3779,16 @@ static void pwq_unbound_release_workfn(struct work_struct *work)
  * workqueue's saved_max_active and activate inactive work items
  * accordingly.  If @pwq is freezing, clear @pwq->max_active to zero.
  */
+/**
+ * pwq_adjust_max_active - 将 pwq 的 max_active 更新为当前设置
+ * @pwq: 目标 pool_workqueue
+ *
+ * 如果 @pwq 不是处于 freezing 状态，则将 @pwq->max_active
+ * 设置为其关联 workqueue 的 saved_max_active，并据此激活
+ * 相应的 inactive work 项。
+ *
+ * 如果 @pwq 处于 freezing 状态，则将 @pwq->max_active 清零。
+ */
 static void pwq_adjust_max_active(struct pool_workqueue *pwq)
 {
 	struct workqueue_struct *wq = pwq->wq;
@@ -3817,6 +3872,7 @@ static void link_pwq(struct pool_workqueue *pwq)
 	pwq_adjust_max_active(pwq);
 
 	/* link in @pwq */
+	////将该pwd加入到wq的pwqs链表中
 	list_add_rcu(&pwq->pwqs_node, &wq->pwqs);
 }
 
@@ -4090,6 +4146,26 @@ static int apply_workqueue_attrs_locked(struct workqueue_struct *wq,
  *
  * Return: 0 on success and -errno on failure.
  */
+/**
+ * apply_workqueue_attrs - 将新的 workqueue_attrs 应用到一个 unbound workqueue 上
+ * @wq: 目标 workqueue
+ * @attrs: 要应用的 workqueue_attrs，由 alloc_workqueue_attrs() 分配
+ *
+ * 将 @attrs 应用到一个 unbound workqueue @wq 上。
+ * 除非被禁用，在 NUMA 机器上，这个函数会根据 @attrs->cpumask 中
+ * 的可用 CPU，为每个 NUMA 节点映射一个单独的 pwq，
+ * 使得 work item 倾向于与其发起时所在的 NUMA 节点保持亲和性。
+ *
+ * 旧的 pwq 会在其上的 in-flight work item 执行完成后释放。
+ * 注意：如果某个 work item 反复连续地自行重新排队，
+ * 它会一直留在当前的 pwq 上。
+ *
+ * 该函数会进行 GFP_KERNEL 分配。
+ *
+ * 调用者需要保证 CPU hotplug 的读侧排除，即已调用 get_online_cpus()。
+ *
+ * 返回值：成功返回 0，失败返回 -errno。
+ */
 int apply_workqueue_attrs(struct workqueue_struct *wq,
 			  const struct workqueue_attrs *attrs)
 {
@@ -4288,6 +4364,13 @@ struct workqueue_struct *alloc_workqueue(const char *fmt,
 	 * alloc_ordered_workqueue() is the right way to create an ordered
 	 * workqueue, keep the previous behavior to avoid subtle breakages
 	 * on NUMA.
+	 */
+	/*
+	* 以前，Unbound 且 max_active == 1 通常意味着 ordered（有序执行），
+	* 但在 NUMA 机器上，由于存在按节点划分的 pool，这种含义已经不再成立。
+	*
+	* 虽然使用 alloc_ordered_workqueue() 才是创建有序 workqueue 的正确方式，
+	* 但为了避免在 NUMA 系统上引入微妙的兼容性破坏，仍然保留了之前的行为。
 	 */
 	if ((flags & WQ_UNBOUND) && max_active == 1)
 		flags |= __WQ_ORDERED;
@@ -6055,6 +6138,7 @@ void __init workqueue_init_early(void)
  * are no kworkers executing the work items yet.  Populate the worker pools
  * with the initial workers and enable future kworker creations.
  */
+/* 工作队列初始化 */
 void __init workqueue_init(void)
 {
 	struct workqueue_struct *wq;
@@ -6075,6 +6159,7 @@ void __init workqueue_init(void)
 	mutex_lock(&wq_pool_mutex);
 
 	for_each_possible_cpu(cpu) {
+		/* 遍历每个cpu对应的pool，这里每个cpu有两个pool */
 		for_each_cpu_worker_pool(pool, cpu) {
 			pool->node = cpu_to_node(cpu);
 		}
@@ -6093,6 +6178,7 @@ void __init workqueue_init(void)
 	for_each_online_cpu(cpu) {
 		for_each_cpu_worker_pool(pool, cpu) {
 			pool->flags &= ~POOL_DISASSOCIATED;
+			/* 为每个cpu的两个pool创建对一个呢的worker */
 			BUG_ON(!create_worker(pool));
 		}
 	}

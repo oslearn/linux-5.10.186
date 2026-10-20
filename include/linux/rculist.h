@@ -161,6 +161,28 @@ static inline void list_add_tail_rcu(struct list_head *new,
  * or call_rcu() must be used to defer freeing until an RCU
  * grace period has elapsed.
  */
+/* 
+list_del_rcu —— 从链表中删除一个节点，但不重新初始化该节点
+@entry：要从链表中删除的元素。
+注意： 在执行此操作之后，对 entry 调用 list_empty() 不会返回 true，
+因为该节点处于一种未定义状态。
+这种做法适用于基于 RCU 的无锁遍历。
+特别地，这意味着我们不能把 forward 指针（前向指针）置为“毒值”，
+因为这些指针仍然可能会被用来继续遍历链表。
+调用者必须采取必要的保护措施
+（例如持有适当的锁），以避免与同一链表上的其他修改操作发生竞争，
+比如 list_del_rcu() 或 list_add_rcu()。
+但是，它可以与 _rcu 版本的链表遍历操作并发执行，
+例如 list_for_each_entry_rcu()。
+另外要注意，调用者不允许立即释放刚删除的节点。
+必须使用 synchronize_rcu() 或 call_rcu()，
+将释放操作延迟到一个 RCU 宽限期（grace period） 结束之后再进行。
+
+LQ:有个疑问，就是删除该节点后，是否还可以通过该节点进行前向和后向的遍历？？？这里都已经将prev指针置为LIST_POISON2了？
+后向的链表，如果其中也存在部分节点被删除了呢？？？？？是否也遍历不到了？
+
+
+删除rcu管理的链表对象 */
 static inline void list_del_rcu(struct list_head *entry)
 {
 	__list_del_entry(entry);

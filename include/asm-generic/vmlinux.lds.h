@@ -125,6 +125,7 @@
  * used to determine the order of the priority of each sched class in
  * relation to each other.
  */
+/* 这里调度类按优先级从低到高，因此遍历的时候是从高优先级的调度策略对应的队列中优先选择任务 */
 #define SCHED_DATA				\
 	STRUCT_ALIGN();				\
 	__begin_sched_classes = .;		\

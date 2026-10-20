@@ -4365,6 +4365,7 @@ static inline void schedule_debug(struct task_struct *prev, bool preempt)
 	schedstat_inc(this_rq()->sched_count);
 }
 
+/* 调度平衡？？？？？ */
 static void put_prev_task_balance(struct rq *rq, struct task_struct *prev,
 				  struct rq_flags *rf)
 {
@@ -4390,6 +4391,7 @@ static void put_prev_task_balance(struct rq *rq, struct task_struct *prev,
 /*
  * Pick up the highest-prio task:
  */
+/* 会进行调度类以及调度类中任务的选择 */
 static inline struct task_struct *
 pick_next_task(struct rq *rq, struct task_struct *prev, struct rq_flags *rf)
 {
@@ -4402,6 +4404,18 @@ pick_next_task(struct rq *rq, struct task_struct *prev, struct rq_flags *rf)
 	 * higher scheduling class, because otherwise those loose the
 	 * opportunity to pull in more work from other CPUs.
 	 */
+	/*
+	* 优化：我们知道，如果所有任务都属于公平调度类，
+	* 就可以直接调用那个函数；但前提是 @prev 任务不是更高优先级的调度类，
+	* 因为否则这些调度类就会失去从其他 CPU 拉取更多工作负载的机会。
+	*/
+
+	/* 
+	这里为优化路径，非通用路径
+	也即判断当前调度队列中的任务数与cfs中的待调度数是否一致，如果一致则说明目前仅有cfs调度队列中存在任务待调度
+	因此可以直接走cfs调度流程
+	这里prev->sched_class <= &fair_sched_class则说明当前任务为cfs或idle任务
+	 */
 	if (likely(prev->sched_class <= &fair_sched_class &&
 		   rq->nr_running == rq->cfs.h_nr_running)) {
 
@@ -4412,6 +4426,7 @@ pick_next_task(struct rq *rq, struct task_struct *prev, struct rq_flags *rf)
 		/* Assumes fair_sched_class->next == idle_sched_class */
 		if (!p) {
 			put_prev_task(rq, prev);
+			/* 选择idle为下一个待调度的任务 */
 			p = pick_next_task_idle(rq);
 		}
 
@@ -4421,6 +4436,7 @@ pick_next_task(struct rq *rq, struct task_struct *prev, struct rq_flags *rf)
 restart:
 	put_prev_task_balance(rq, prev, rf);
 
+	/* 依次遍历各调度策略，选择该调度队列中的下一个待调度的任务 */
 	for_each_class(class) {
 		p = class->pick_next_task(rq);
 		if (p)
@@ -4513,6 +4529,7 @@ static void __sched notrace __schedule(bool preempt)
 	int cpu;
 
 	cpu = smp_processor_id();
+	/* 获取当前cpu的运行队列 */
 	rq = cpu_rq(cpu);
 	prev = rq->curr;
 
@@ -4540,6 +4557,7 @@ static void __sched notrace __schedule(bool preempt)
 	 * after coming from user-space, before storing to rq->curr.
 	 */
 	rq_lock(rq, &rf);
+	/* 这里spinlock会关中断 */
 	smp_mb__after_spinlock();
 
 	/* Promote REQ to ACT */
@@ -4589,6 +4607,7 @@ static void __sched notrace __schedule(bool preempt)
 		switch_count = &prev->nvcsw;
 	}
 
+	/* 会进行调度类以及该调度类中任务的选择 */
 	next = pick_next_task(rq, prev, &rf);
 	clear_tsk_need_resched(prev);
 	clear_preempt_need_resched();

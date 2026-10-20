@@ -245,6 +245,7 @@ static void flush_arg_page(struct linux_binprm *bprm, unsigned long pos,
 	flush_cache_page(bprm->vma, pos, page_to_pfn(page));
 }
 
+/* 为二进制文件加载分配一个vma，用于在exec过程中记录分配的临时栈page */
 static int __bprm_mm_init(struct linux_binprm *bprm)
 {
 	int err;
@@ -365,6 +366,7 @@ static int bprm_mm_init(struct linux_binprm *bprm)
 	int err;
 	struct mm_struct *mm = NULL;
 
+	/* 分配页表 */
 	bprm->mm = mm = mm_alloc();
 	err = -ENOMEM;
 	if (!mm)
@@ -375,6 +377,7 @@ static int bprm_mm_init(struct linux_binprm *bprm)
 	bprm->rlim_stack = current->signal->rlim[RLIMIT_STACK];
 	task_unlock(current->group_leader);
 
+	/* 分配vma结构体 */
 	err = __bprm_mm_init(bprm);
 	if (err)
 		goto err;
@@ -575,6 +578,7 @@ static int copy_strings(int argc, struct user_arg_ptr argv,
 			if (!kmapped_page || kpos != (pos & PAGE_MASK)) {
 				struct page *page;
 
+				/* 也即从vma中分配虚拟内存以及物理内存 */
 				page = get_arg_page(bprm, pos, 1);
 				if (!page) {
 					ret = -E2BIG;
@@ -1490,6 +1494,7 @@ static void free_bprm(struct linux_binprm *bprm)
 	kfree(bprm);
 }
 
+/* 分配二进制文件参数结构体 */
 static struct linux_binprm *alloc_bprm(int fd, struct filename *filename)
 {
 	struct linux_binprm *bprm = kzalloc(sizeof(*bprm), GFP_KERNEL);

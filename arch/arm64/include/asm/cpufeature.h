@@ -302,10 +302,13 @@ extern struct arm64_ftr_reg arm64_ftr_reg_ctrel0;
 #define ARM64_CPUCAP_BOOT_CPU_FEATURE                  \
 	(ARM64_CPUCAP_SCOPE_BOOT_CPU | ARM64_CPUCAP_PERMITTED_FOR_LATE_CPU)
 
+/* 标识cpu支持的能力特性 */
 struct arm64_cpu_capabilities {
 	const char *desc;
 	u16 capability;
+	/* `type` 编码探测范围与迟到核策略 */
 	u16 type;
+	/* `matches()` 判断本核是否具备/中招 */
 	bool (*matches)(const struct arm64_cpu_capabilities *caps, int scope);
 	/*
 	 * Take the appropriate actions to configure this capability
@@ -319,6 +322,7 @@ struct arm64_cpu_capabilities {
 	 * is required only if the CPU has the capability, then the
 	 * routine must check it before taking any action.
 	 */
+	/* `cpu_enable()` 在每个核上做开启动作 */
 	void (*cpu_enable)(const struct arm64_cpu_capabilities *cap);
 	union {
 		struct {	/* To be used for erratum handling only */

@@ -250,7 +250,7 @@ static u64 __calc_delta(u64 delta_exec, unsigned long weight, struct load_weight
 	return mul_u64_u32_shr(delta_exec, fact, shift);
 }
 
-
+/* 公平调度的调度类 里面包括了该调度类的具体调度实现 */
 const struct sched_class fair_sched_class;
 
 /**************************************************************
@@ -7252,6 +7252,7 @@ preempt:
 		set_last_buddy(se);
 }
 
+/* 从cfs中选择下一个待运行的任务 */
 struct task_struct *
 pick_next_task_fair(struct rq *rq, struct task_struct *prev, struct rq_flags *rf)
 {

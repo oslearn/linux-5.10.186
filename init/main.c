@@ -1480,6 +1480,7 @@ static void __init do_pre_smp_initcalls(void)
 		do_one_initcall(initcall_from_entry(fn));
 }
 
+/* 运行init进程 */
 static int run_init_process(const char *init_filename)
 {
 	const char *const *p;
@@ -1507,6 +1508,7 @@ static int run_init_process(const char *init_filename)
 	pr_debug("  with environment:\n");
 	for (p = envp_init; *p; p++)
 		pr_debug("    %s\n", *p);
+	/* 对进程1进行execve */
 	return kernel_execve(init_filename, argv_init, envp_init);
 }
 
@@ -1625,6 +1627,7 @@ static int __ref kernel_init(void *unused)
 	 * 如果我们正在尝试恢复一台真正损坏的机器，
 	 * 可以使用 Bourne shell 来代替 init 进程。
 	 */
+	/* __setup("init=", init_setup); */
 	if (execute_command) {
 		ret = run_init_process(execute_command);
 		/* 返回值为0，也即执行成功，则直接退出了 */
@@ -1695,6 +1698,7 @@ static noinline void __init kernel_init_freeable(void)
 
 	smp_prepare_cpus(setup_max_cpus);
 
+	/* 工作队列初始化 */
 	workqueue_init();
 
 	init_mm_internals();

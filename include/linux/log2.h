@@ -170,6 +170,15 @@ unsigned long __rounddown_pow_of_two(unsigned long n)
  * - the result is undefined when n == 0
  * - this can be used to initialise global variables from constant data
  */
+/**
+ * roundup_pow_of_two - 将给定值向上取整到最接近的 2 的幂
+ * @n: 参数
+ *
+ * 将给定值向上取整到最接近的 2 的幂
+ * - 当 n == 0 时，结果是未定义的
+ * - 该宏可用于（在编译期）用常量数据初始化全局变量
+ */
+
 #define roundup_pow_of_two(n)			\
 (						\
 	__builtin_constant_p(n) ? (		\

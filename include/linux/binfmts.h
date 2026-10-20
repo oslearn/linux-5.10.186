@@ -14,6 +14,7 @@ struct filename;
 /*
  * This structure is used to hold the arguments that are used when loading binaries.
  */
+/* 用于保存二进制加载时的相关参数 */
 struct linux_binprm {
 #ifdef CONFIG_MMU
 	struct vm_area_struct *vma;
@@ -63,6 +64,7 @@ struct linux_binprm {
 
 	struct rlimit rlim_stack; /* Saved RLIMIT_STACK used during exec. */
 
+	/* 256字节？ 可执行文件头部 (256 字节) */
 	char buf[BINPRM_BUF_SIZE];
 } __randomize_layout;
 

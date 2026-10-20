@@ -2062,6 +2062,12 @@ config SLUB_CPU_PARTIAL
 	  in the latency of the free. On overflow these caches will be cleared
 	  which requires the taking of locks that may cause latency spikes.
 	  Typically one would choose no for a realtime system.
+	  per-CPU partial 缓存能够加速那些"处理器本地"的对象分配与释放，
+	  但代价是释放操作的延迟更加不确定（不可预测）。
+	  当这些缓存溢出时会被清空，而清空过程需要获取锁，
+	  这可能造成延迟尖峰。
+	  对于实时系统，通常应当选择 no（关闭该选项）。
+
 
 config MMAP_ALLOW_UNINITIALIZED
 	bool "Allow mmapped anonymous memory to be uninitialized"

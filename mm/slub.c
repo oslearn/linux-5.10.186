@@ -163,6 +163,11 @@ static inline bool kmem_cache_has_cpu_partial(struct kmem_cache *s)
  * Mininum number of partial slabs. These will be left on the partial
  * lists even if they are empty. kmem_cache_shrink may reclaim them.
  */
+/*
+ * partial slab 的最小数量。即使这些 slab 已经变空，也会被保留在
+ * partial 链表上。kmem_cache_shrink() 可以回收它们。
+ */
+
 #define MIN_PARTIAL 5
 
 /*
@@ -170,6 +175,12 @@ static inline bool kmem_cache_has_cpu_partial(struct kmem_cache *s)
  * The existence of more partial slabs makes kmem_cache_shrink
  * sort the partial list by the number of objects in use.
  */
+/*
+ * 期望的 partial slab 的最大数量。
+ * 一旦 partial slab 的数量超过这个值，kmem_cache_shrink()
+ * 就会按照"正在使用中的对象数"对 partial 链表重新排序。
+ */
+
 #define MAX_PARTIAL 10
 
 #define DEBUG_DEFAULT_FLAGS (SLAB_CONSISTENCY_CHECKS | SLAB_RED_ZONE | \
@@ -299,12 +310,14 @@ static inline void *get_freepointer_safe(struct kmem_cache *s, void *object)
 
 static inline void set_freepointer(struct kmem_cache *s, void *object, void *fp)
 {
+	/* 计算freelist的地址 */
 	unsigned long freeptr_addr = (unsigned long)object + s->offset;
 
 #ifdef CONFIG_SLAB_FREELIST_HARDENED
 	BUG_ON(object == fp); /* naive detection of double free or corruption */
 #endif
 
+	/* 修改当前obj的freelist位置指向fp */
 	*(void **)freeptr_addr = freelist_ptr(s, fp, freeptr_addr);
 }
 
@@ -355,6 +368,15 @@ static __always_inline void slab_unlock(struct page *page)
 }
 
 /* Interrupts must be disabled (for the fallback code to work right) */
+/* 
+用于原子地比较并交换 slab 页面中的两个字段：
+	page->freelist
+	page->counters
+如果这两个字段的当前值分别等于传入的 freelist_old 和 counters_old，那么就把它们同时更新为：
+	freelist_new
+	counters_new
+返回 true 表示更新成功；返回 false 表示失败。
+*/
 static inline bool __cmpxchg_double_slab(struct kmem_cache *s, struct page *page,
 		void *freelist_old, unsigned long counters_old,
 		void *freelist_new, unsigned long counters_new,
@@ -392,6 +414,7 @@ static inline bool __cmpxchg_double_slab(struct kmem_cache *s, struct page *page
 	return false;
 }
 
+/* 更新slab page中freelist与counter信息 */
 static inline bool cmpxchg_double_slab(struct kmem_cache *s, struct page *page,
 		void *freelist_old, unsigned long counters_old,
 		void *freelist_new, unsigned long counters_new,
@@ -2085,6 +2108,12 @@ static void *get_partial(struct kmem_cache *s, gfp_t flags, int node,
  * during cmpxchg. The transactions start with the cpu number and are then
  * incremented by CONFIG_NR_CPUS.
  */
+/*
+ * 计算下一个全局唯一的事务号（transaction），用于在 cmpxchg 时区分不同的事务。
+ * 事务号以 cpu 号作为起始值，之后每次都按 CONFIG_NR_CPUS 递增。
+ */
+/* 这里使用roundup_pow_of_two，是为了确保TID_STEP是2的幂
+然后每次增长都是固定的值，因此不同cpu上的tid是肯定不可能相同的 */
 #define TID_STEP  roundup_pow_of_two(CONFIG_NR_CPUS)
 #else
 /*
@@ -2100,11 +2129,13 @@ static inline unsigned long next_tid(unsigned long tid)
 }
 
 #ifdef SLUB_DEBUG_CMPXCHG
+/* tid获取cpu值 */
 static inline unsigned int tid_to_cpu(unsigned long tid)
 {
 	return tid % TID_STEP;
 }
 
+/* 事件数 */
 static inline unsigned long tid_to_event(unsigned long tid)
 {
 	return tid / TID_STEP;
@@ -2144,6 +2175,7 @@ static void init_kmem_cache_cpus(struct kmem_cache *s)
 {
 	int cpu;
 
+	/* percpu的tid初始值为cpu id */
 	for_each_possible_cpu(cpu)
 		per_cpu_ptr(s->cpu_slab, cpu)->tid = init_tid(cpu);
 }
@@ -2151,6 +2183,14 @@ static void init_kmem_cache_cpus(struct kmem_cache *s)
 /*
  * Remove the cpu slab
  */
+/* 
+一、一句话功能
+把本 CPU 独占（frozen）的 slab 归还给 node：先将 per-cpu freelist 上的对象逐个还回 page->freelist
+并修正 inuse，再原子地 unfreeze 并把它挂到正确的链表（n->partial / n->full / 直接还给伙伴系统），
+最后清空 c->page、c->freelist、递增 c->tid。
+
+它是 acquire_slab()（获取+冻结）与 get_freelist()（收割）的对偶操作 —— SLUB 所有权协议中的"交还"环节。
+*/
 static void deactivate_slab(struct kmem_cache *s, struct page *page,
 				void *freelist, struct kmem_cache_cpu *c)
 {
@@ -2574,11 +2614,13 @@ static inline void *new_slab_objects(struct kmem_cache *s, gfp_t flags,
 
 	WARN_ON_ONCE(s->ctor && (flags & __GFP_ZERO));
 
+	/* 从nede中获取一个partial */
 	freelist = get_partial(s, flags, node, c);
 
 	if (freelist)
 		return freelist;
 
+	/* 分配空间 */
 	page = new_slab(s, flags, node);
 	if (page) {
 		c = raw_cpu_ptr(s->cpu_slab);
@@ -2618,6 +2660,18 @@ static inline bool pfmemalloc_match(struct page *page, gfp_t gfpflags)
  *
  * This function must be called with interrupt disabled.
  */
+/*
+ * 检查一个页面的 page->freelist，
+ * 并且要么把 freelist 转移到 per-cpu freelist，
+ * 要么将这个页面置为非活跃（deactivate）。
+ *
+ * 如果返回值不是 NULL，说明该页面仍然处于 frozen 状态。
+ *
+ * 如果这个函数返回 NULL，那么该页面已经被解冻（unfrozen）。
+ *
+ * 这个函数必须在关闭中断的情况下调用。
+ */
+
 static inline void *get_freelist(struct kmem_cache *s, struct page *page)
 {
 	struct page new;
@@ -2726,8 +2780,13 @@ redo:
 	if (freelist)
 		goto load_freelist;
 
+	//也即freelist为NULL的情况
+
+	/* 获取当前page对应的freelist */
 	freelist = get_freelist(s, page);
 
+	/* freelist为NULL，则需要重新分配page
+	不为NULL，则说明从page中获取了新的obj并放到freelist中 */
 	if (!freelist) {
 		c->page = NULL;
 		c->tid = next_tid(c->tid);
@@ -2750,6 +2809,10 @@ load_freelist:
 
 new_slab:
 
+	/* 
+	#ifdef CONFIG_SLUB_CPU_PARTIAL
+	#define slub_percpu_partial(c)		((c)->partial)
+	*/
 	if (slub_percpu_partial(c)) {
 		page = c->page = slub_percpu_partial(c);
 		slub_set_percpu_partial(c, page);
@@ -2806,6 +2869,11 @@ static void *__slab_alloc(struct kmem_cache *s, gfp_t gfpflags, int node,
  * If the object has been wiped upon free, make sure it's fully initialized by
  * zeroing out freelist pointer.
  */
+/*
+ * 如果对象在释放时已被擦除（wipe），那么要通过把 freelist 指针位置清零，
+ * 来确保该对象是完全初始化（全零）的。
+ */
+
 static __always_inline void maybe_wipe_obj_freeptr(struct kmem_cache *s,
 						   void *obj)
 {
@@ -2823,6 +2891,17 @@ static __always_inline void maybe_wipe_obj_freeptr(struct kmem_cache *s,
  *
  * Otherwise we can simply pick the next object from the lockless free list.
  */
+/*
+ * 内联的快速路径（fastpath），使得各个分配函数（kmalloc、kmem_cache_alloc）
+ * 都把快速路径直接折叠（内联）进自身的函数体中。这样，凡是能在快速路径上
+ * 就得到满足的分配请求，都不必付出函数调用的开销。
+ *
+ * 快速路径的工作方式是：首先检查是否可以使用无锁 freelist（lockless freelist）。
+ * 若不能，就调用 __slab_alloc() 进行慢速处理。
+ *
+ * 否则，我们只需简单地从无锁空闲链表中取出下一个对象即可。
+ */
+
 static __always_inline void *slab_alloc_node(struct kmem_cache *s,
 		gfp_t gfpflags, int node, unsigned long addr)
 {
@@ -2846,12 +2925,37 @@ redo:
 	 * the same cpu. It could be different if CONFIG_PREEMPTION so we need
 	 * to check if it is matched or not.
 	 */
+	/*
+	 * 必须通过 this_cpu_ptr 来读取 kmem_cache 的 per-cpu 数据。此时抢占是打开的，
+	 * 因此在读取某个 cpu 的 per-cpu 区域的过程中，我们可能会在多个 cpu 之间来回
+	 * 切换。这没有关系 —— 只要在执行 cmpxchg 的那一刻，我们最终又回到了最初那个
+	 * cpu 上即可。
+	 *
+	 * 我们应当保证 tid 和 kmem_cache（的 per-cpu 数据）是在同一个 cpu 上取得的。
+	 * 在开启 CONFIG_PREEMPTION 的情况下，两者可能来自不同的 cpu，所以需要检查它们
+	 * 是否匹配。
+	 */
+
 	do {
+		/* 当前cpu上对应的tid，该值在不同cpu上是不可能相同的 */
 		tid = this_cpu_read(s->cpu_slab->tid);
 		c = raw_cpu_ptr(s->cpu_slab);
 	} while (IS_ENABLED(CONFIG_PREEMPTION) &&
 		 unlikely(tid != READ_ONCE(c->tid)));
 
+	/* 
+	1. 为啥这里获取两个变量的值后，需要进行判断检查，确认属于同一个cpu下的值？
+		- 因为这里没有锁，因此在过程中是可能发生切换的，因此导致tid与c不是同一个cpu的信息
+		- 而后续获取的obj、page都是基于的c，这样的话就会导致tid与后续的数据不是同一个CPU的
+		- 而这里之所以可以通过比较tid的值，是因为不同cpu上tid的值是不可能相同的
+	2. 为啥这里需要使用了两个变量，且后续原子修改也是两个变量一起判断？
+		- tid决定了需要获取的obj，而c用于确定了page以及freelsit的值，如果任意一个内容发生了变化，那么都说明
+		获取过程中被抢占了，因此需要重新获取
+
+	3. 在该版本5.15中对该循环判断进行了取消，先获取c，然后基于c获取的tid，保证了c和tid肯定是同一cpu的；
+		而关于c/tid是否是当前cpu，则有this_cpu_cmpxchg_double进行判断了。
+
+	*/
 	/*
 	 * Irqless object alloc/free algorithm used here depends on sequence
 	 * of fetching cpu_slab's data. tid should be fetched before anything
@@ -2871,6 +2975,7 @@ redo:
 
 	object = c->freelist;
 	page = c->page;
+	/* object为空：则需要进行慢路径处理 */
 	if (unlikely(!object || !page || !node_match(page, node))) {
 		object = __slab_alloc(s, gfpflags, node, addr, c);
 	} else {
@@ -2890,6 +2995,7 @@ redo:
 		 * against code executing on this cpu *not* from access by
 		 * other cpus.
 		 */
+		/* 快路径：将objetc与tid与前面获取的值进行判断，确认过程中没有发生迁移 */
 		if (unlikely(!this_cpu_cmpxchg_double(
 				s->cpu_slab->freelist, s->cpu_slab->tid,
 				object, tid,
@@ -3002,12 +3108,17 @@ static void __slab_free(struct kmem_cache *s, struct page *page,
 		}
 		prior = page->freelist;
 		counters = page->counters;
+		/* 修改freelist */
 		set_freepointer(s, tail, prior);
+		/* 复制 */
 		new.counters = counters;
 		was_frozen = new.frozen;
+		/* 更新该page中使用的obj对象个数 */
 		new.inuse -= cnt;
+		/* inuse为0或者prior为空（该slab完全为空了或从full到partial状态） 且 该page 没有被冻结（不属于percpu中的） */
 		if ((!new.inuse || !prior) && !was_frozen) {
 
+			/* 是能了percpu的partial，且是从full到partial，则进行冻结，后续直接加入到percpu的partial */
 			if (kmem_cache_has_cpu_partial(s) && !prior) {
 
 				/*
@@ -3016,10 +3127,12 @@ static void __slab_free(struct kmem_cache *s, struct page *page,
 				 * We can defer the list move and instead
 				 * freeze it.
 				 */
+				/* 该page中obj非空，且是能了percpu的partial，则进行冻结延迟释放 */
 				new.frozen = 1;
 
 			} else { /* Needs to be taken off a list */
 
+				/* 获取该page的node */
 				n = get_node(s, page_to_nid(page));
 				/*
 				 * Speculatively acquire the list_lock.
@@ -3034,6 +3147,7 @@ static void __slab_free(struct kmem_cache *s, struct page *page,
 			}
 		}
 
+	/* 对page中的freelist与counter信息进行更新，如果该page最终属于node，则需要关中断 */
 	} while (!cmpxchg_double_slab(s, page,
 		prior, counters,
 		head, new.counters,
@@ -3041,6 +3155,7 @@ static void __slab_free(struct kmem_cache *s, struct page *page,
 
 	if (likely(!n)) {
 
+		/* 也即该page属于当前正在使用的slab page或percpu的partial中 */
 		if (likely(was_frozen)) {
 			/*
 			 * The list lock was not taken therefore no list
@@ -3048,17 +3163,22 @@ static void __slab_free(struct kmem_cache *s, struct page *page,
 			 */
 			stat(s, FREE_FROZEN);
 		} else if (new.frozen) {
+		/* 该page本次被冻结 */
 			/*
 			 * If we just froze the page then put it onto the
 			 * per cpu partial list.
 			 */
+			/* 放到percpu的partial list */
 			put_cpu_partial(s, page, 1);
 			stat(s, CPU_PARTIAL_FREE);
-		}
+		} 
 
 		return;
 	}
 
+	/* 也即该page目前没有别任何percpu冻结，因此需要放到node的partial中 */
+
+	/* 该page未被使用，且node中已经有足够的slab了 */
 	if (unlikely(!new.inuse && n->nr_partial >= s->min_partial))
 		goto slab_empty;
 
@@ -3066,6 +3186,7 @@ static void __slab_free(struct kmem_cache *s, struct page *page,
 	 * Objects left in the slab. If it was not on the partial list before
 	 * then add it.
 	 */
+	/* 部分使用的slab，如果未使能percpu的partial 且 之前为FULL状态（完全被使用），则重新加入到node的partial list */
 	if (!kmem_cache_has_cpu_partial(s) && unlikely(!prior)) {
 		remove_full(s, n, page);
 		add_partial(n, page, DEACTIVATE_TO_TAIL);
@@ -3074,20 +3195,26 @@ static void __slab_free(struct kmem_cache *s, struct page *page,
 	spin_unlock_irqrestore(&n->list_lock, flags);
 	return;
 
+	/* 释放slab到伙伴系统 */
 slab_empty:
+	/* 原来为partial的slab */
 	if (prior) {
 		/*
 		 * Slab on the partial list.
 		 */
+		/* 清空page的slab_list，从链表中删除，并且s中的partial数量-- */
 		remove_partial(n, page);
 		stat(s, FREE_REMOVE_PARTIAL);
 	} else {
+	/* 原来为使用满的slab，这里直接清空所有 */
 		/* Slab must be on the full list */
+		/* 依赖debug，将page的slab_list从链表中删除 */
 		remove_full(s, n, page);
 	}
 
 	spin_unlock_irqrestore(&n->list_lock, flags);
 	stat(s, FREE_SLAB);
+	/* 释放slab空间到伙伴系统 */
 	discard_slab(s, page);
 }
 
@@ -3106,6 +3233,22 @@ slab_empty:
  * same page) possible by specifying head and tail ptr, plus objects
  * count (cnt). Bulk free indicated by tail pointer being set.
  */
+/*
+ * 通过强制内联实现的快速路径，
+ * 使 kfree 和 kmem_cache_free 能够在不额外调用函数的情况下
+ * 直接走快速释放流程。
+ *
+ * 只有在释放到当前处理器的 cpu slab 时，快速路径才可能成立。
+ * 这种情况通常发生在我们刚刚分配完这个对象之后。
+ *
+ * 如果不能走快速路径，就退回到 __slab_free，
+ * 在那里处理各种特殊情况。
+ *
+ * 还可以一次性释放一个 freelist 中的多个对象（它们都指向同一个 page），
+ * 只需通过 head 和 tail 指针以及对象数量（cnt）来指定。
+ * 当 tail 指针被设置时，就表示这是批量释放。
+ */
+
 static __always_inline void do_slab_free(struct kmem_cache *s,
 				struct page *page, void *head, void *tail,
 				int cnt, unsigned long addr)
@@ -3173,6 +3316,7 @@ void ___cache_free(struct kmem_cache *cache, void *x, unsigned long addr)
 
 void kmem_cache_free(struct kmem_cache *s, void *x)
 {
+	/* 通过obj获取kmem_cache */
 	s = cache_from_obj(s, x);
 	if (!s)
 		return;
@@ -3624,6 +3768,7 @@ static void set_min_partial(struct kmem_cache *s, unsigned long min)
 
 static void set_cpu_partial(struct kmem_cache *s)
 {
+	/* 每cpu的partial值 */
 #ifdef CONFIG_SLUB_CPU_PARTIAL
 	/*
 	 * cpu_partial determined the maximum number of objects kept in the
@@ -3828,6 +3973,11 @@ static int kmem_cache_open(struct kmem_cache *s, slab_flags_t flags)
 	 * The larger the object size is, the more pages we want on the partial
 	 * list to avoid pounding the page allocator excessively.
 	 */
+	/*
+	 * 对象的尺寸越大，我们就希望 partial 链表上保留更多的页，
+	 * 以避免过于频繁地冲击（频繁调用）页分配器。
+	 */
+
 	set_min_partial(s, ilog2(s->size) / 2);
 
 	set_cpu_partial(s);

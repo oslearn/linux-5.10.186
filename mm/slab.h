@@ -458,6 +458,7 @@ static __always_inline void unaccount_slab_page(struct page *page, int order,
 			    -(PAGE_SIZE << order));
 }
 
+/* 通过obj获得对应的kmem_cache */
 static inline struct kmem_cache *cache_from_obj(struct kmem_cache *s, void *x)
 {
 	struct kmem_cache *cachep;
@@ -466,6 +467,7 @@ static inline struct kmem_cache *cache_from_obj(struct kmem_cache *s, void *x)
 	    !kmem_cache_debug_flags(s, SLAB_CONSISTENCY_CHECKS))
 		return s;
 
+	/* 通过虚拟地址获取该地址对应的kmem_cache */
 	cachep = virt_to_cache(x);
 	if (WARN(cachep && cachep != s,
 		  "%s: Wrong slab cache. %s but object is from %s\n",
@@ -576,7 +578,9 @@ struct kmem_cache_node {
 #endif
 
 #ifdef CONFIG_SLUB
+	/* slub页表数量 */
 	unsigned long nr_partial;
+	/* slub页表链表 */
 	struct list_head partial;
 #ifdef CONFIG_SLUB_DEBUG
 	atomic_long_t nr_slabs;

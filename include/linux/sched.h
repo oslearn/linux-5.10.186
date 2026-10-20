@@ -457,6 +457,7 @@ struct sched_statistics {
 #endif
 };
 
+/* cfs中用于表示可调度实体 */
 struct sched_entity {
 	/* For load-balancing: */
 	struct load_weight		load;
@@ -696,11 +697,14 @@ struct task_struct {
 	unsigned int			rt_priority;
 
 	const struct sched_class	*sched_class;
+	/* cfs调度实体 用于加入到cfs调度队列中 */
 	struct sched_entity		se;
+	/* rt调度实体 用于加入到rt调度队列中 */
 	struct sched_rt_entity		rt;
 #ifdef CONFIG_CGROUP_SCHED
 	struct task_group		*sched_task_group;
 #endif
+	/* deadline 调度实体，用于加入到deadline调度队列 */
 	struct sched_dl_entity		dl;
 
 #ifdef CONFIG_UCLAMP_TASK
@@ -1376,6 +1380,7 @@ struct task_struct {
 	randomized_struct_fields_end
 
 	/* CPU-specific state of this task: */
+	/* 线程相关结构体 */
 	struct thread_struct		thread;
 
 	/*
@@ -1878,7 +1883,10 @@ extern int _cond_resched(void);
 static inline int _cond_resched(void) { return 0; }
 #endif
 
-/* 会执行调度点检查？ */
+/* 会执行调度点检查？
+在未使能CONFIG_DEBUG_ATOMIC_SLEEP宏时为NULL
+_cond_resched依赖CONFIG_PREEMPTION，配置该宏时，该函数返回0
+*/
 #define cond_resched() ({			\
 	___might_sleep(__FILE__, __LINE__, 0);	\
 	_cond_resched();			\
